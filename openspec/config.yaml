@@ -1,0 +1,47 @@
+schema: spec-driven
+
+# 项目上下文：只放摘要与文档路径，完整规范以 docs/ 下的文件为准。
+# 本字段的字节数上限和其中引用的路径由 npm run check:governance 检查。
+context: |
+  项目：AI TestOps，AI 原生、可独立运行的企业级自动化测试基础设施。
+  分工：AI 负责分析、规划、生成、调度；执行、断言、证据、统计、质量门禁由确定性程序负责。
+  技术栈：TypeScript（严格模式、ESM）、Node.js >=22.12.0、npm（package-lock.json）、Vitest、ESLint、dependency-cruiser。
+  结构：单包分层，src/interfaces -> src/core|adapters|integrations -> src/shared；core 不依赖外层。
+  分发：分阶段双渠道。当前为渠道 A（预构建 dist/ 入库，Git 地址安装无需编译与开发依赖，禁止 prepare 等安装时构建脚本）；正式渠道 D 为带 SHA-256 的预构建 tarball，后续实现。暂不发布 npm registry。
+  构建：修改 src/ 后运行 npm run build:dist，dist/ 禁止手工修改，由 npm run check:dist 校验。
+  语言：文档、OpenSpec 产出物、代码注释使用中文；标识符、协议字段、命令使用英文。
+  统一验证：npm run verify；安装路径改动另需 npm run verify:install。
+  规范文档：
+    - docs/standards/00-vision-and-scope.md
+    - docs/standards/01-architecture-principles.md
+    - docs/standards/02-development.md
+    - docs/standards/03-testing.md
+    - docs/standards/04-security.md
+    - docs/standards/05-evidence-and-data.md
+    - docs/standards/06-api-and-cli.md
+    - docs/standards/07-skills-and-agents.md
+    - docs/standards/08-install-and-distribution.md
+    - docs/standards/09-versioning-and-extension.md
+    - docs/standards/10-documentation.md
+    - docs/standards/11-quality-gates.md
+    - docs/standards/12-forbidden.md
+  架构决策：docs/adr/（模板 docs/adr/template.md）
+  路线图：docs/roadmap.md（状态需与 OpenSpec 实际状态一致）
+
+rules:
+  proposal:
+    - 必须说明对独立运行、零侵入、安装体验三项原则的影响；无影响时写明"无"
+    - 列出新增的运行时依赖及其许可证；没有则写明"无新增运行时依赖"
+    - 涉及外部服务、真实数据、凭证或远程操作时，明确写出需要用户授权的点
+  specs:
+    - 需求只描述可观测行为与外部契约，不写库名和内部函数名
+    - 涉及测试结论的需求必须写明证据要求，以及未执行、跳过、阻塞时如何统计
+    - 涉及外部输入（网页、文档、接口返回、AI 产出）的需求必须包含不可信输入的处理场景
+  design:
+    - 每个关键决策列出至少一个备选方案及放弃理由；需要长期生效的决策同步新增 ADR
+    - 新增依赖必须写明版本、许可证和维护状态
+    - 写明对分层边界的影响，以及是否改变 CLI、JSON 输出、Schema 等公开契约
+  tasks:
+    - 每个任务写明验证方式；测试和文档随所在任务组一起完成
+    - 最后一个任务组必须包含 npm run verify、openspec-cn validate --strict，以及在 Change 目录下编写 verification.md 记录真实输出与未验证项
+    - 完成后同步更新 docs/roadmap.md 中该 Change 的状态与 CHANGELOG.md

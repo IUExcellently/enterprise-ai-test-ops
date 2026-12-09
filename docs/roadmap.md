@@ -1,0 +1,53 @@
+# 产品路线图
+
+本路线图由 OpenSpec 驱动。表格中的"状态"必须与 OpenSpec 实际状态一致，由 `npm run check:governance` 检查：`in-progress` 表示 `openspec/changes/<name>/` 存在，`archived` 表示已归档，`planned` 表示尚未创建。
+
+只有状态为 `archived` 且验证记录齐全的 Change 才代表已交付的能力。
+
+## Change 列表
+
+| Change | 状态 | 依赖 | 目标版本 | 说明 |
+|---|---|---|---|---|
+| establish-project-foundation | archived | - | v0.1 | 项目级规范、ADR、路线图、工程基线、最小 CLI、Git 安装冒烟验证 |
+| define-core-test-asset-model | planned | establish-project-foundation | v0.1 | 需求、验收标准、用例、执行记录、证据、缺陷、门禁策略的 Schema 与稳定 ID |
+| add-demo-target-app | planned | establish-project-foundation | v0.1 | 示例企业应用与可开关的预埋缺陷、已知缺陷清单 |
+| add-playwright-execution-and-evidence | planned | define-core-test-asset-model, add-demo-target-app | v0.1 | Playwright 执行适配器、自定义 Reporter、不可变证据目录与脱敏 |
+| add-quality-gate-and-reports | planned | add-playwright-execution-and-evidence | v0.1 | 确定性门禁、例外放行记录、HTML/Markdown/JSON/JUnit 报告 |
+| add-cli-and-install-lifecycle | planned | add-quality-gate-and-reports | v0.1 | 完整 CLI 契约与安装、升级、修复、诊断、卸载、回滚 |
+| add-agent-skills-and-tool-adapters | planned | add-cli-and-install-lifecycle | v0.1 | 通用 Skill 与 Claude Code、Codex、Kiro、Qoder 适配及实测记录 |
+| add-ai-case-generation-and-traceability | planned | add-agent-skills-and-tool-adapters | v0.2 | 需求到用例和脚本的生成、草稿审核、追溯查询 |
+| add-defect-triage-and-regression | planned | add-ai-case-generation-and-traceability | v0.2 | 失败分类、有限次复现、缺陷去重、基于变更的回归范围 |
+| add-visual-and-responsive-testing | planned | add-playwright-execution-and-evidence | v0.2 | 视觉回归、响应式布局检查、设备与浏览器矩阵 |
+| add-figma-design-fidelity | planned | add-visual-and-responsive-testing | v0.3 | Figma 节点与页面元素、计算样式的比对 |
+| add-uat-workflow-and-manual-signoff | planned | add-ai-case-generation-and-traceability | v0.3 | UAT 业务场景、人工验收流程与签字记录 |
+| add-multica-and-notification-integrations | planned | add-defect-triage-and-regression | v0.3 | Multica 任务与缺陷同步、飞书通知、CI 模板 |
+| add-mobile-device-testing | planned | add-visual-and-responsive-testing | v0.4 | Appium 接入、模拟器与真机测试 |
+| add-enterprise-and-offline-distribution | planned | add-cli-and-install-lifecycle | v0.4 | 正式分发渠道 D：CI 构建与质量门禁、预构建 tarball、GitHub Release 与企业制品仓库、版本固定、SHA-256 与发布清单、第三方依赖与许可证声明、供应链安全、升级与回滚、企业内网与离线安装（含运行时依赖、浏览器、系统依赖） |
+
+后续 Change 的名称和拆分会在进入时根据实际情况调整，调整后同步更新本表。
+
+## 版本完成定义
+
+### v0.1：最小可用闭环
+
+在示例应用上真实跑通以下流程，并保存验证证据：
+
+1. 通过 Git 地址完成授权安装，`testops doctor` 报告环境可用。
+2. 至少一个真实 AI 工具能识别并调用本项目的 Skill。
+3. 用结构化用例驱动 Playwright 脚本执行，每条用例都有执行记录和证据。
+4. 预埋缺陷被发现，生成含复现步骤、预期、实际和证据的缺陷报告。
+5. 质量门禁拦截不满足规则的结果；修复后重新执行，门禁通过。
+6. 不依赖任何 AI 模型时，执行、报告、门禁仍可独立运行。
+
+### v0.2 至 v0.4
+
+在 v0.1 交付后细化，每个版本的完成定义必须可实际验证。
+
+## 已知问题与技术债务
+
+- TypeScript 锁定在 6.0.x：`typescript-eslint` 8.75 尚不支持 TypeScript 7。升级条件是其 peer 依赖范围覆盖 7.x。
+- `skills` CLI 1.10.1 要求 Node 22.20.0 以上，本机开发环境为 22.18.0。在 `add-agent-skills-and-tool-adapters` 中处理。
+- CI 配置 `.github/workflows/ci.yml` 暂未推送到远程仓库：推送用的 GitHub Token 缺少 `workflow` 权限，经用户决定暂不推送该文件，文件只保留在维护者本地。因此 `engineering-baseline` 中的"跨平台持续集成配置"需求在远程仓库中暂未满足，远程 CI 从未运行，跨平台兼容只在本机 macOS 和 Node 22 上验证过。Token 具备 `workflow` 权限后单独提交该文件。
+- npm 10 在 `npm install -g git+<地址>` 时不会为 `prepare` 安装开发依赖（本机复现，见 ADR-0003）。当前通过渠道 A（`dist/` 入库）解决，正式渠道 D 在 `add-enterprise-and-offline-distribution` 中实现。
+- 渠道 A 当前只验证了"无需编译""无需开发依赖"两种场景；"企业内网""完全离线"两种场景在引入运行时依赖和浏览器后需要重新设计，尚未声明支持。
+- npm 11 下的 Git 安装行为尚未验证（本机拉取 npm 11 时网络超时）。

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webm binary
+*.zip binary
+# dist/ 由 npm run build:dist 生成，禁止人工修改；强制 LF 以保证跨平台一致性检查
+dist/** text eol=lf linguist-generated=true

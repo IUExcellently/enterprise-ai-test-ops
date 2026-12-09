@@ -1,0 +1,19 @@
+{
+  "$comment": "第三方依赖许可证策略，对应 docs/adr/0006-license-policy.md。只检查随产品分发的依赖（npm ls --omit=dev）。exceptions 的 versionRange 支持 *、精确版本，以及 4.* / 4.14.* 这类通配。",
+  "allow": [
+    "MIT",
+    "ISC",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "BlueOak-1.0.0",
+    "CC0-1.0",
+    "Python-2.0"
+  ],
+  "conditional": {
+    "MPL-2.0": "仅以依赖方式使用，不修改其源文件"
+  },
+  "deny": ["GPL", "AGPL", "LGPL", "SSPL"],
+  "exceptions": []
+}

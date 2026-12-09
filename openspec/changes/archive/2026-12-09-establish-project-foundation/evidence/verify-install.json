@@ -1,0 +1,86 @@
+{
+  "generatedAt": "2026-12-09T01:06:21.194Z",
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v22.18.0",
+    "npm": "10.9.3",
+    "git": "git version 2.50.1 (Apple Git-155)",
+    "minimalPath": true
+  },
+  "scenarios": [
+    {
+      "name": "Git 安装（无需编译、无需开发依赖、不访问 registry）",
+      "ok": true,
+      "details": [
+        "临时缓存中没有任何开发依赖的下载记录",
+        "安装目录 8 个文件，必需文件齐全，无源码/测试/OpenSpec/示例/source map，无 node_modules",
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2"
+      ]
+    },
+    {
+      "name": "指定 Commit 安装",
+      "ok": true,
+      "details": [
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2",
+        "按 Commit 21e30e717b0e 安装得到版本 0.0.0",
+        "对照：按 HEAD 安装得到版本 0.0.0-commit-probe"
+      ]
+    },
+    {
+      "name": "npm pack 生成 tarball 并检查清单",
+      "ok": true,
+      "details": [
+        "tarball ai-testops-0.0.0.tgz，8 个文件：CHANGELOG.md, LICENSE, README.md, bin/node-version.js, bin/testops.js, dist/interfaces/cli/main.js, dist/shared/exit-codes.js, package.json",
+        "SHA-256 1ac433eb40ba095231e7a2b5d2b895f4fb8d1bf7adfe5298234867fe76fe6c36",
+        "npm integrity sha512-JFKizKEcdX7ccyswCsStC4LkKtckxImwSSRTaMjBS2sBmZoru96m0QIdxky9rH3xPOYd7YLm6MFVz+JAVMmU2w=="
+      ]
+    },
+    {
+      "name": "本地 tarball 安装（不访问 registry）",
+      "ok": true,
+      "details": [
+        "安装目录 8 个文件，必需文件齐全，无源码/测试/OpenSpec/示例/source map，无 node_modules",
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2"
+      ]
+    },
+    {
+      "name": "重复安装（幂等）",
+      "ok": true,
+      "details": [
+        "连续安装两次均成功，前缀中只有一份产品包",
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2"
+      ]
+    },
+    {
+      "name": "安装失败：不存在的 Git 地址",
+      "ok": true,
+      "details": [
+        "安装以退出码 128 失败，前缀中无残留"
+      ]
+    },
+    {
+      "name": "安装失败：损坏的 tarball",
+      "ok": true,
+      "details": [
+        "安装以退出码 251 失败，前缀中无残留"
+      ]
+    },
+    {
+      "name": "对业务目录与用户 npm 配置无侵入",
+      "ok": true,
+      "details": [
+        "业务项目目录 3 个文件前后一致，未生成 node_modules 或 package-lock.json",
+        "用户级 npm 配置 ~/.npmrc 前后一致"
+      ]
+    },
+    {
+      "name": "清理与真实全局环境",
+      "ok": true,
+      "details": [
+        "临时目录已删除",
+        "真实全局 npm 前缀 ~/.npm-global 前后一致"
+      ]
+    }
+  ]
+}

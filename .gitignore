@@ -1,0 +1,20 @@
+# 依赖与测试覆盖率（dist/ 是入库的构建产物，见 docs/adr/0003-distribution-via-git.md，不能忽略）
+node_modules/
+coverage/
+
+# 运行时产物（测试执行记录、证据、报告默认不入库，后续 Change 会细化）
+.testops-runs/
+*.log
+npm-debug.log*
+
+# 本地环境与密钥
+.env
+.env.*
+!.env.example
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
