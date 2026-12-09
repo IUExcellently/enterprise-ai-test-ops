@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:evidence:1",
+  "title": "Evidence",
+  "description": "证据元数据。证据文件本身位于运行目录的 artifacts/ 下；写入、摘要计算与脱敏由证据能力实现。事实记录，不带审核状态。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "Evidence" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/evidenceId" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "run": { "$ref": "urn:ai-testops:schema:common:1#/$defs/recordRef" },
+    "execution": { "$ref": "urn:ai-testops:schema:common:1#/$defs/recordRef" },
+    "attempt": { "type": "integer", "minimum": 1, "maximum": 20 },
+    "step": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "assertion": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "type": { "$ref": "urn:ai-testops:schema:common:1#/$defs/evidenceType" },
+    "nature": { "description": "raw 原始采集；derived 程序加工；ai-generated AI 生成，不能当作原始证据。", "enum": ["raw", "derived", "ai-generated"] },
+    "description": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+    "createdAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "recordedBy": { "$ref": "urn:ai-testops:schema:common:1#/$defs/actor" },
+    "location": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "相对运行目录的位置，必须位于 artifacts/ 下；不允许绝对路径、..、反斜杠和以 . 开头的路径段。",
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^artifacts(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$"
+        }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "mediaType": { "type": "string", "maxLength": 127, "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$" },
+    "size": { "type": "integer", "minimum": 0 },
+    "digest": { "$ref": "urn:ai-testops:schema:common:1#/$defs/digest" },
+    "redaction": {
+      "type": "object",
+      "properties": {
+        "status": { "enum": ["not-required", "redacted", "unredacted", "pending"] },
+        "method": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "classification": { "enum": ["public", "internal", "confidential", "restricted"] },
+    "retainUntil": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" }
+  },
+  "required": ["schemaVersion", "kind", "id", "run", "type", "nature", "createdAt", "recordedBy", "location", "mediaType", "size", "digest", "redaction", "classification"],
+  "dependentRequired": {
+    "attempt": ["execution"],
+    "step": ["attempt"],
+    "assertion": ["step"]
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "classification": { "const": "public" } }, "required": ["classification"] },
+      "then": { "properties": { "redaction": { "type": "object", "properties": { "status": { "enum": ["not-required", "redacted"] } } } } }
+    }
+  ]
+}

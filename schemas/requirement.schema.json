@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:requirement:1",
+  "title": "Requirement",
+  "description": "需求。规范类资产，带内容版本与审核状态。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "Requirement" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/requirementId" },
+    "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/version" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "title": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+    "description": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+    "priority": { "$ref": "urn:ai-testops:schema:common:1#/$defs/priority" },
+    "category": { "enum": ["functional", "non-functional", "constraint"] },
+    "parent": { "$ref": "urn:ai-testops:schema:common:1#/$defs/ref" },
+    "labels": { "$ref": "urn:ai-testops:schema:common:1#/$defs/labels" },
+    "links": { "$ref": "urn:ai-testops:schema:common:1#/$defs/links" },
+    "origin": { "$ref": "urn:ai-testops:schema:common:1#/$defs/origin" },
+    "review": { "$ref": "urn:ai-testops:schema:common:1#/$defs/review" }
+  },
+  "required": ["schemaVersion", "kind", "id", "version", "title", "priority", "origin", "review"],
+  "additionalProperties": false
+}

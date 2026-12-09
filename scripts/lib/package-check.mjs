@@ -10,6 +10,17 @@ export const FORBIDDEN_SCRIPTS = ['prepare', 'prepack', 'preinstall', 'install',
 /** 运行时依赖中不允许出现的来源：Git、GitHub 简写、本地路径、链接、URL 与 tarball。 */
 const NON_REGISTRY_SPEC = /^(git(\+[a-z]+)?:|git@|github:|gitlab:|bitbucket:|file:|link:|https?:)|\.t(ar\.)?gz$|^[\w.-]+\/[\w.-]+(#.*)?$/i;
 
+/** 精确版本号：x.y.z，可带预发布标识。范围、标签、通配都不是精确版本。 */
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/**
+ * 取依赖声明中的版本部分：npm 别名写法 npm:<包名>@<版本> 取最后一个 @ 之后的内容。
+ * @param {string} spec
+ */
+function versionPart(spec) {
+  return spec.startsWith('npm:') ? spec.slice(spec.lastIndexOf('@') + 1) : spec;
+}
+
 /**
  * 收集包清单中所有入口引用的文件路径（去掉开头的 ./）。
  * @param {Record<string, unknown>} manifest
@@ -76,6 +87,9 @@ export function checkPackageManifest({ manifest, packedFiles, exists }) {
     for (const [name, spec] of Object.entries(deps)) {
       if (typeof spec === 'string' && NON_REGISTRY_SPEC.test(spec.trim())) {
         problems.push(`${field}.${name} 使用了非注册表来源 "${spec}"：运行时依赖必须来自 npm 注册表或企业镜像，便于固定版本和完整性校验`);
+      } else if (field !== 'peerDependencies' && (typeof spec !== 'string' || !EXACT_VERSION.test(versionPart(spec.trim())))) {
+        // Git 安装时 package-lock.json 对安装方不生效，直接依赖只能靠精确版本号固定（design D14）
+        problems.push(`${field}.${name} 的版本 "${String(spec)}" 不是精确版本号：运行时依赖必须使用精确版本，例如 1.2.3，不能使用 ^、~、范围或标签`);
       }
     }
   }

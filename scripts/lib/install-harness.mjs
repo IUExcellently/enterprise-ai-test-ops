@@ -141,3 +141,62 @@ export function diffSnapshots(before, after) {
   const keys = new Set([...before.keys(), ...after.keys()]);
   return [...keys].filter((k) => before.get(k) !== after.get(k)).sort();
 }
+/** 预置运行时依赖缓存时使用的公网 registry。这是安装验证中唯一允许的网络访问，只读取公开包。 */
+export const PUBLIC_REGISTRY = 'https://registry.npmjs.org/';
+/**
+ * 从 package-lock.json 读出运行时依赖闭包（非 dev 的包），按包名排序。
+ * @param {unknown} lock package-lock.json 内容
+ * @returns {{ name: string, version: string }[]}
+ */
+export function runtimeClosure(lock) {
+  const packages = /** @type {Record<string, { version?: string, dev?: boolean }>} */ (
+    (lock && typeof lock === 'object' && 'packages' in lock ? lock.packages : undefined) ?? {}
+  );
+  /** @type {Map<string, { name: string, version: string }>} */
+  const out = new Map();
+  for (const [key, info] of Object.entries(packages)) {
+    if (key === '' || info.dev === true || !info.version) continue;
+    const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    out.set(`${name}@${info.version}`, { name, version: info.version });
+  }
+  return [...out.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+/**
+ * 列出安装目录 node_modules 中实际安装的包（含嵌套与带作用域的包），返回 name@version，按字典序排序。
+ * @param {string} modulesDir
+ * @returns {string[]}
+ */
+export function installedPackages(modulesDir) {
+  /** @type {string[]} */
+  const out = [];
+  /** @param {string} dir */
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith('.')) continue;
+      if (name.startsWith('@')) {
+        for (const sub of readdirSync(join(dir, name))) visit(join(dir, name, sub), `${name}/${sub}`);
+      } else visit(join(dir, name), name);
+    }
+  };
+  /** @param {string} pkgDir @param {string} name */
+  const visit = (pkgDir, name) => {
+    const manifest = join(pkgDir, 'package.json');
+    if (existsSync(manifest)) {
+      /** @type {unknown} */
+      const raw = JSON.parse(readFileSync(manifest, 'utf8'));
+      out.push(`${name}@${String(/** @type {{ version?: unknown }} */ (raw).version)}`);
+    }
+    walk(join(pkgDir, 'node_modules'));
+  };
+  walk(modulesDir);
+  return out.sort();
+}
+/**
+ * 离线安装参数：隔离前缀与缓存，强制离线（npm 保证不发出网络请求），registry 与预置缓存时一致以便命中缓存键。
+ * @param {string} prefix
+ * @param {string} cache
+ */
+export function offlineNpmArgs(prefix, cache) {
+  return ['--prefix', prefix, '--cache', cache, '--offline', '--registry', PUBLIC_REGISTRY, '--no-audit', '--no-fund'];
+}

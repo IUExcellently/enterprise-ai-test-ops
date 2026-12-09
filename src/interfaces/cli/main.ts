@@ -1,17 +1,11 @@
 import { parseArgs } from 'node:util';
 
 import { ExitCode } from '../../shared/exit-codes.js';
+import type { CliContext, CliIo } from './io.js';
+import { runValidate } from './validate.js';
 
-/** CLI 运行所需的外部输入，便于在测试中替换输出流而不真正写终端。 */
-export interface CliIo {
-  readonly stdout: (text: string) => void;
-  readonly stderr: (text: string) => void;
-}
-
-export interface CliContext {
-  readonly name: string;
-  readonly version: string;
-}
+// 类型原先定义在本文件，移到 io.ts 是为了避免与 validate.ts 形成循环依赖；这里保留导出，已有导入方不受影响
+export type { CliContext, CliIo } from './io.js';
 
 const HELP_TEXT = (ctx: CliContext): string =>
   [
@@ -19,12 +13,16 @@ const HELP_TEXT = (ctx: CliContext): string =>
     '',
     '用法：',
     '  testops [选项]',
+    '  testops <命令> [参数]',
+    '',
+    '命令：',
+    '  validate <path> [--json]   校验测试资产文件（运行 testops validate --help 查看说明）',
     '',
     '选项：',
     '  -v, --version   输出版本号',
     '  -h, --help      输出本帮助',
     '',
-    '当前为工程骨架版本，测试能力尚未提供。',
+    '当前只提供资产校验，测试执行能力尚未提供。',
     '',
   ].join('\n');
 
@@ -33,6 +31,8 @@ const HELP_TEXT = (ctx: CliContext): string =>
  * 本函数不调用 process.exit，由入口脚本决定何时退出，便于测试。
  */
 export function runCli(argv: readonly string[], ctx: CliContext, io: CliIo): ExitCode {
+  // 子命令自己解析参数；这里只做分发，不引入 CLI 框架（完整的命令体系由后续 Change 建设）
+  if (argv[0] === 'validate') return runValidate(argv.slice(1), ctx, io);
   let parsed: ReturnType<typeof parse>;
   try {
     parsed = parse(argv);

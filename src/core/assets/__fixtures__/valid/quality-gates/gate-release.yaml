@@ -1,0 +1,25 @@
+schemaVersion: 1
+kind: QualityGatePolicy
+id: gate-release
+version: 1
+title: 发布门禁
+rules:
+  - { id: critical-cases, type: cases-passed, level: blocking, params: { priorities: [critical] } }
+  - { id: coverage, type: requirements-covered, level: blocking, params: { priorities: [critical, high] } }
+  - { id: no-not-run, type: status-limit, level: blocking, params: { status: Not Run, max: 0 } }
+  - { id: flaky-limit, type: status-limit, level: warning, params: { status: Flaky, max: 2 } }
+  - { id: no-critical-defects, type: no-open-defects, level: blocking, params: { minSeverity: major } }
+  - id: ui-screenshots
+    type: required-evidence
+    level: blocking
+    params: { testTypes: [ui], evidenceTypes: [screenshot], statuses: [Passed, Failed] }
+origin:
+  method: manual
+  createdBy: { type: human, id: alice }
+  createdAt: 2026-12-01T11:00:00+08:00
+review:
+  status: approved
+  approval:
+    by: { type: human, id: carol }
+    at: 2026-12-02T11:00:00+08:00
+    scope: single

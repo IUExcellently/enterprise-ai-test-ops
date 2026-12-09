@@ -9,7 +9,7 @@
 | Change | 状态 | 依赖 | 目标版本 | 说明 |
 |---|---|---|---|---|
 | establish-project-foundation | archived | - | v0.1 | 项目级规范、ADR、路线图、工程基线、最小 CLI、Git 安装冒烟验证 |
-| define-core-test-asset-model | planned | establish-project-foundation | v0.1 | 需求、验收标准、用例、执行记录、证据、缺陷、门禁策略的 Schema 与稳定 ID |
+| define-core-test-asset-model | archived | establish-project-foundation | v0.1 | 需求、验收标准、用例、执行记录、证据、缺陷、门禁策略的 Schema 与稳定 ID |
 | add-demo-target-app | planned | establish-project-foundation | v0.1 | 示例企业应用与可开关的预埋缺陷、已知缺陷清单 |
 | add-playwright-execution-and-evidence | planned | define-core-test-asset-model, add-demo-target-app | v0.1 | Playwright 执行适配器、自定义 Reporter、不可变证据目录与脱敏 |
 | add-quality-gate-and-reports | planned | add-playwright-execution-and-evidence | v0.1 | 确定性门禁、例外放行记录、HTML/Markdown/JSON/JUnit 报告 |
@@ -51,3 +51,6 @@
 - npm 10 在 `npm install -g git+<地址>` 时不会为 `prepare` 安装开发依赖（本机复现，见 ADR-0003）。当前通过渠道 A（`dist/` 入库）解决，正式渠道 D 在 `add-enterprise-and-offline-distribution` 中实现。
 - 渠道 A 当前只验证了"无需编译""无需开发依赖"两种场景；"企业内网""完全离线"两种场景在引入运行时依赖和浏览器后需要重新设计，尚未声明支持。
 - npm 11 下的 Git 安装行为尚未验证（本机拉取 npm 11 时网络超时）。
+- 自 `define-core-test-asset-model` 起有 7 个运行时依赖包，Git 安装需要访问 npm registry 或镜像。Git 安装时 `package-lock.json` 对安装方不生效，直接依赖已精确锁定，但 `ajv` 的 4 个传递依赖按版本范围解析；在 `add-enterprise-and-offline-distribution` 中用 `npm-shrinkwrap.json` 或预打包处理（ADR-0007）。
+- 资产中的批准记录是文件里的声明，不等同于身份认证；签名或提交者核对尚未设计（ADR-0008）。
+- 运行快照（`runs/<run-id>/snapshot/`）的写入由 `add-playwright-execution-and-evidence` 实现；在此之前，历史运行只有手工保留快照或 `history/` 归档才能通过校验。

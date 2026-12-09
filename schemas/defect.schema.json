@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:defect:1",
+  "title": "Defect",
+  "description": "缺陷。有自己的处理生命周期和内容版本；AI 的分析结论只能以未确认的分析条目存在。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "Defect" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/defectId" },
+    "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/version" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "title": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+    "description": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+    "severity": { "$ref": "urn:ai-testops:schema:common:1#/$defs/severity" },
+    "status": { "enum": ["open", "confirmed", "in-progress", "fixed", "verified", "closed", "rejected", "duplicate"] },
+    "reportedBy": { "$ref": "urn:ai-testops:schema:common:1#/$defs/actor" },
+    "reportedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "reproduction": {
+      "type": "object",
+      "properties": {
+        "steps": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" } },
+        "expected": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+        "actual": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" }
+      },
+      "required": ["steps", "expected", "actual"],
+      "additionalProperties": false
+    },
+    "foundIn": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/executionLink" } },
+    "evidence": { "type": "array", "maxItems": 500, "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/recordRef" } },
+    "testCase": { "$ref": "urn:ai-testops:schema:common:1#/$defs/ref" },
+    "requirement": { "$ref": "urn:ai-testops:schema:common:1#/$defs/ref" },
+    "environment": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+    "analysis": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/analysis" } },
+    "fix": {
+      "type": "object",
+      "properties": {
+        "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+        "revision": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "verification": { "$ref": "#/$defs/executionLink" },
+    "duplicateOf": { "$ref": "urn:ai-testops:schema:common:1#/$defs/recordRef" },
+    "labels": { "$ref": "urn:ai-testops:schema:common:1#/$defs/labels" },
+    "links": { "$ref": "urn:ai-testops:schema:common:1#/$defs/links" }
+  },
+  "required": ["schemaVersion", "kind", "id", "version", "title", "severity", "status", "reportedBy", "reportedAt", "reproduction"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "duplicate" } }, "required": ["status"] },
+      "then": { "required": ["duplicateOf"] }
+    },
+    {
+      "if": { "properties": { "status": { "const": "verified" } }, "required": ["status"] },
+      "then": { "required": ["verification"] }
+    }
+  ],
+  "$defs": {
+    "executionLink": {
+      "title": "DefectExecutionLink",
+      "type": "object",
+      "properties": {
+        "run": { "$ref": "urn:ai-testops:schema:common:1#/$defs/recordRef" },
+        "execution": { "$ref": "urn:ai-testops:schema:common:1#/$defs/recordRef" }
+      },
+      "required": ["run", "execution"],
+      "additionalProperties": false
+    },
+    "analysis": {
+      "title": "DefectAnalysis",
+      "description": "分析条目。只有人类参与者可以把分析标为已确认。",
+      "type": "object",
+      "properties": {
+        "by": { "$ref": "urn:ai-testops:schema:common:1#/$defs/actor" },
+        "at": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+        "content": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+        "confidence": { "enum": ["low", "medium", "high"] },
+        "confirmed": { "type": "boolean" }
+      },
+      "required": ["by", "at", "content", "confirmed"],
+      "additionalProperties": false,
+      "if": { "properties": { "confirmed": { "const": true } }, "required": ["confirmed"] },
+      "then": { "properties": { "by": { "type": "object", "properties": { "type": { "const": "human" } } } } }
+    }
+  }
+}

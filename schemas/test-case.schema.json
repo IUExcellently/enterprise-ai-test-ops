@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:test-case:1",
+  "title": "TestCase",
+  "description": "测试用例。规范类资产，引用它覆盖的验收标准。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "TestCase" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/testCaseId" },
+    "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/version" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "title": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+    "description": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+    "testType": { "$ref": "urn:ai-testops:schema:common:1#/$defs/testType" },
+    "priority": { "$ref": "urn:ai-testops:schema:common:1#/$defs/priority" },
+    "covers": {
+      "description": "覆盖的验收标准。探索性用例可以为空。",
+      "type": "array",
+      "maxItems": 200,
+      "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/ref" }
+    },
+    "preconditions": {
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": { "$ref": "#/$defs/caseStep" }
+    },
+    "automation": {
+      "type": "object",
+      "properties": {
+        "status": { "enum": ["none", "planned", "automated"] },
+        "entry": {
+          "description": "自动化脚本相对项目根目录的位置，仅作记录，校验时不读取。",
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$"
+        }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "labels": { "$ref": "urn:ai-testops:schema:common:1#/$defs/labels" },
+    "links": { "$ref": "urn:ai-testops:schema:common:1#/$defs/links" },
+    "origin": { "$ref": "urn:ai-testops:schema:common:1#/$defs/origin" },
+    "review": { "$ref": "urn:ai-testops:schema:common:1#/$defs/review" }
+  },
+  "required": ["schemaVersion", "kind", "id", "version", "title", "testType", "priority", "covers", "steps", "origin", "review"],
+  "additionalProperties": false,
+  "$defs": {
+    "caseStep": {
+      "title": "TestCaseStep",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+        "action": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+        "expected": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" }
+      },
+      "required": ["id", "action"],
+      "additionalProperties": false
+    }
+  }
+}

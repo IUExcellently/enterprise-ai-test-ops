@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "kind": "TestRun",
+  "id": "run-01jf3k8z9q4w7m2n5p6r8t0v1x",
+  "title": "登录模块 SIT 正式运行",
+  "purpose": "formal",
+  "stage": "sit",
+  "state": "completed",
+  "createdAt": "2026-12-05T09:00:00+08:00",
+  "startedAt": "2026-12-05T09:00:05+08:00",
+  "finishedAt": "2026-12-05T09:10:00+08:00",
+  "recordedBy": { "type": "program", "id": "ai-testops", "tool": "ai-testops" },
+  "trigger": { "type": "ci", "by": { "type": "program", "id": "gitlab-ci" } },
+  "build": { "version": "1.4.0", "revision": "9f2c1ab" },
+  "environment": { "id": "sit", "name": "SIT 环境", "baseUrl": "https://sit.example.test/" },
+  "configurations": [
+    { "id": "chromium-desktop", "browser": { "name": "chromium", "version": "131" }, "os": { "name": "linux" }, "viewport": { "width": 1280, "height": 800 } },
+    { "id": "webkit-iphone", "browser": { "name": "webkit" }, "device": { "name": "iPhone 15", "category": "mobile", "emulated": true }, "viewport": { "width": 393, "height": 852 } }
+  ],
+  "plan": [
+    { "testCase": { "id": "tc-login-001", "version": 1, "digest": "sha256:e0596f1adbbd6b79423415290fa594044fd3018ad7416d0a9439f6094e0cfe07" }, "configurations": ["chromium-desktop", "webkit-iphone"] }
+  ],
+  "baseline": {
+    "qualityGatePolicy": { "id": "gate-release", "version": 1, "digest": "sha256:b3eb2887ac322f6f81d11eadf07c9cc24ff38b824479fb718f83c57304252f57" },
+    "requirements": [{ "id": "req-login", "version": 1, "digest": "sha256:8e9c43aa6f3016a26df2b5fd36ae4dc398b667e6de1a7c73cb9ac977edbb7baa" }],
+    "acceptanceCriteria": [{ "id": "ac-login-001", "version": 1, "digest": "sha256:f63174082f1aa50098ed2ba8a0ded15814029b06fbafc1ac0ed2495dbeedd852" }]
+  }
+}

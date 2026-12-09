@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "Evidence",
+  "id": "ev-01jf3k8zac4w7m2n5p6r8t0v1c",
+  "run": { "id": "run-01jf3k8z9q4w7m2n5p6r8t0v1x" },
+  "execution": { "id": "exe-01jf3k8zaa4w7m2n5p6r8t0v1a" },
+  "attempt": 1,
+  "step": "submit",
+  "assertion": "a2",
+  "type": "screenshot",
+  "nature": "raw",
+  "createdAt": "2026-12-05T09:01:39+08:00",
+  "recordedBy": { "type": "program", "id": "playwright-worker-1" },
+  "location": { "path": "artifacts/exe-01jf3k8zaa4w7m2n5p6r8t0v1a/attempt-1/submit.png" },
+  "mediaType": "image/png",
+  "size": 48213,
+  "digest": "sha256:3f1d2c9a7b6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5c4",
+  "redaction": { "status": "redacted", "method": "mask-credentials" },
+  "classification": "internal"
+}

@@ -1,0 +1,110 @@
+{
+  "generatedAt": "2026-12-09T08:20:07.748Z",
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v22.18.0",
+    "npm": "10.9.3",
+    "git": "git version 2.50.1 (Apple Git-155)",
+    "minimalPath": true,
+    "runtimeDependencies": [
+      "ajv@8.20.0",
+      "ajv-formats@3.0.1",
+      "fast-deep-equal@3.1.3",
+      "fast-uri@3.1.9",
+      "json-schema-traverse@1.0.0",
+      "require-from-string@2.0.2",
+      "yaml@2.9.1"
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "预置运行时依赖缓存（唯一的网络访问）",
+      "ok": true,
+      "details": [
+        "从 https://registry.npmjs.org/ 预置 7 个运行时依赖：ajv@8.20.0、ajv-formats@3.0.1、fast-deep-equal@3.1.3、fast-uri@3.1.9、json-schema-traverse@1.0.0、require-from-string@2.0.2、yaml@2.9.1"
+      ]
+    },
+    {
+      "name": "Git 安装（无需编译、无需开发依赖、离线安装运行时依赖）",
+      "ok": true,
+      "details": [
+        "临时缓存中没有任何开发依赖的下载记录",
+        "安装目录 37 个产品文件，必需文件齐全，无源码/测试/夹具/OpenSpec/示例/source map",
+        "node_modules 恰好是运行时依赖闭包：ajv-formats@3.0.1、ajv@8.20.0、fast-deep-equal@3.1.3、fast-uri@3.1.9、json-schema-traverse@1.0.0、require-from-string@2.0.2、yaml@2.9.1",
+        "安装目录中 9 个 Schema 文件均可解析，$id 与文件名一致",
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2",
+        "validate 合法样例退出码 0（15 个文档），非法样例退出码 1，两者输出均为可解析的 JSON"
+      ]
+    },
+    {
+      "name": "指定 Commit 安装",
+      "ok": true,
+      "details": [
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2",
+        "validate 合法样例退出码 0（15 个文档），非法样例退出码 1，两者输出均为可解析的 JSON",
+        "按 Commit 2f2d8dd37bd5 安装得到版本 0.0.0",
+        "对照：按 HEAD 安装得到版本 0.0.0-commit-probe"
+      ]
+    },
+    {
+      "name": "npm pack 生成 tarball 并检查清单",
+      "ok": true,
+      "details": [
+        "tarball ai-testops-0.0.0.tgz，37 个文件：CHANGELOG.md, LICENSE, README.md, bin/node-version.js, bin/testops.js, dist/adapters/fs-asset-source/index.js, dist/adapters/fs-asset-source/scan.js, dist/core/assets/collection.js, dist/core/assets/digest.js, dist/core/assets/document-rules.js, dist/core/assets/generated/schemas.js, dist/core/assets/generated/types.js, dist/core/assets/ids.js, dist/core/assets/index.js, dist/core/assets/issues.js, dist/core/assets/kinds.js, dist/core/assets/limits.js, dist/core/assets/parse.js, dist/core/assets/references.js, dist/core/assets/schema.js, dist/core/assets/status.js, dist/core/assets/validate.js, dist/interfaces/cli/io.js, dist/interfaces/cli/main.js, dist/interfaces/cli/validate.js, dist/shared/exit-codes.js, package.json, schemas/acceptance-criterion.schema.json, schemas/common.schema.json, schemas/defect.schema.json, schemas/evidence.schema.json, schemas/execution-record.schema.json, schemas/quality-gate-policy.schema.json, schemas/README.md, schemas/requirement.schema.json, schemas/test-case.schema.json, schemas/test-run.schema.json",
+        "SHA-256 003e68bada730b09b461c5af918c467d1af1ee5b8c98d3e316fc9186aaa71c3b",
+        "npm integrity sha512-/EK9Lem1WQHJej1fZf7kVMoUjkeCldrGwUxIm3/BGjPqyrxlm2ikWW/zhMgiFAcdAOC3Zv4fLJ9FuidaomG5uA=="
+      ]
+    },
+    {
+      "name": "本地 tarball 安装（离线安装运行时依赖）",
+      "ok": true,
+      "details": [
+        "安装目录 37 个产品文件，必需文件齐全，无源码/测试/夹具/OpenSpec/示例/source map",
+        "node_modules 恰好是运行时依赖闭包：ajv-formats@3.0.1、ajv@8.20.0、fast-deep-equal@3.1.3、fast-uri@3.1.9、json-schema-traverse@1.0.0、require-from-string@2.0.2、yaml@2.9.1",
+        "安装目录中 9 个 Schema 文件均可解析，$id 与文件名一致",
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2",
+        "validate 合法样例退出码 0（15 个文档），非法样例退出码 1，两者输出均为可解析的 JSON"
+      ]
+    },
+    {
+      "name": "重复安装（幂等）",
+      "ok": true,
+      "details": [
+        "连续安装两次均成功，前缀中只有一份产品包",
+        "testops --version=0.0.0，--help 退出码 0，未知命令退出码 2",
+        "validate 合法样例退出码 0（15 个文档），非法样例退出码 1，两者输出均为可解析的 JSON"
+      ]
+    },
+    {
+      "name": "安装失败：不存在的 Git 地址",
+      "ok": true,
+      "details": [
+        "安装以退出码 128 失败，前缀中无残留"
+      ]
+    },
+    {
+      "name": "安装失败：损坏的 tarball",
+      "ok": true,
+      "details": [
+        "安装以退出码 251 失败，前缀中无残留"
+      ]
+    },
+    {
+      "name": "对业务目录与用户 npm 配置无侵入",
+      "ok": true,
+      "details": [
+        "业务项目目录 3 个文件前后一致，未生成 node_modules 或 package-lock.json",
+        "用户级 npm 配置 /Users/yanzu/.npmrc 前后一致"
+      ]
+    },
+    {
+      "name": "清理与真实全局环境",
+      "ok": true,
+      "details": [
+        "临时目录已删除",
+        "真实全局 npm 前缀 /Users/yanzu/.npm-global 前后一致"
+      ]
+    }
+  ]
+}

@@ -71,7 +71,16 @@ describe('安装清单检查', () => {
     };
     const problems = check({ ...base(), dependencies: deps });
     expect(problems).toHaveLength(6);
-    expect(check({ ...base(), dependencies: { ok: '^1.2.3', scoped: 'npm:@x/y@1.0.0' } })).toEqual([]);
+    expect(check({ ...base(), dependencies: { ok: '1.2.3', pre: '2.0.0-rc.1', scoped: 'npm:@x/y@1.0.0' } })).toEqual([]);
+  });
+  it('场景：运行时依赖使用版本范围 —— 指明该依赖必须使用精确版本号', () => {
+    for (const spec of ['^8.20.0', '~8.20.0', '>=8', '8.x', 'latest', '*', 'npm:@x/y@^1.0.0']) {
+      const problems = check({ ...base(), dependencies: { ajv: spec } });
+      expect(problems, spec).toHaveLength(1);
+      expect(problems[0]).toContain('dependencies.ajv');
+      expect(problems[0]).toContain('精确版本');
+    }
+    expect(check({ ...base(), optionalDependencies: { x: '^1.0.0' } })).toHaveLength(1);
   });
 });
 

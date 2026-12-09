@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-login-001
+version: 1
+requirement: { id: req-login }
+title: 正确的账号密码可以登录
+statement: |
+  假设用户已注册
+  当用户输入正确的账号和密码并提交
+  那么页面跳转到首页并显示用户名
+priority: critical
+verification: automated
+origin:
+  method: manual
+  createdBy: { type: human, id: alice }
+  createdAt: 2026-12-01T09:30:00+08:00
+review:
+  status: approved
+  approval:
+    by: { type: human, id: bob }
+    at: 2026-12-02T10:00:00+08:00
+    scope: batch
+    batchId: login-batch-1

@@ -1,0 +1,22 @@
+schemaVersion: 1
+kind: Requirement
+id: req-login
+version: 1
+title: 用户可以用账号密码登录
+description: 已注册用户输入正确的账号和密码后进入首页。
+priority: critical
+category: functional
+labels: [auth]
+links:
+  - system: jira
+    key: DEMO-101
+origin:
+  method: manual
+  createdBy: { type: human, id: alice }
+  createdAt: 2026-12-01T09:00:00+08:00
+review:
+  status: approved
+  approval:
+    by: { type: human, id: bob }
+    at: 2026-12-02T10:00:00+08:00
+    scope: single

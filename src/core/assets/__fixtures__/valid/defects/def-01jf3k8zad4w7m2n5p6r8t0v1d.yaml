@@ -1,0 +1,30 @@
+schemaVersion: 1
+kind: Defect
+id: def-01jf3k8zad4w7m2n5p6r8t0v1d
+version: 1
+title: 首次提交登录偶发停留在登录页
+severity: major
+status: open
+reportedBy: { type: ai, id: claude-code, tool: claude-code }
+reportedAt: 2026-12-05T09:15:00+08:00
+reproduction:
+  steps:
+    - 打开登录页
+    - 输入 demo-user 的正确密码并提交
+  expected: 跳转到首页
+  actual: 停留在登录页，第二次提交才成功
+foundIn:
+  - run: { id: run-01jf3k8z9q4w7m2n5p6r8t0v1x }
+    execution: { id: exe-01jf3k8zaa4w7m2n5p6r8t0v1a }
+evidence:
+  - { id: ev-01jf3k8zac4w7m2n5p6r8t0v1c }
+testCase: { id: tc-login-001, version: 1 }
+requirement: { id: req-login }
+analysis:
+  - by: { type: ai, id: claude-code }
+    at: 2026-12-05T09:16:00+08:00
+    content: 推测登录接口在冷启动时响应超时，需要查看服务端日志确认。
+    confidence: low
+    confirmed: false
+links:
+  - { system: jira, key: DEMO-230 }

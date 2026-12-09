@@ -1,0 +1,18 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-login-002
+version: 1
+requirement: { id: req-login, version: 1 }
+title: 错误的密码不能登录
+statement: 输入错误密码时停留在登录页并提示"账号或密码错误"。
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: codex, tool: codex }
+  createdAt: 2026-12-01T09:40:00+08:00
+review:
+  status: approved
+  approval:
+    by: { type: human, id: bob }
+    at: 2026-12-02T10:00:00+08:00
+    scope: batch
+    batchId: login-batch-1

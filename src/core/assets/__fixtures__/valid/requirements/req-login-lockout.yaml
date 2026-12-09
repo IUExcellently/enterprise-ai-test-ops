@@ -1,0 +1,13 @@
+schemaVersion: 1
+kind: Requirement
+id: req-login-lockout
+version: 1
+title: 连续输错密码后锁定账号
+priority: high
+parent: { id: req-login }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: claude-code, tool: claude-code, model: claude }
+  createdAt: 2026-12-03T09:00:00+08:00
+review:
+  status: draft

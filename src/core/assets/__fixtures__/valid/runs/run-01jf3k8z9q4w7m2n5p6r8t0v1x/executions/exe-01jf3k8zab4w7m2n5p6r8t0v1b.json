@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "kind": "ExecutionRecord",
+  "id": "exe-01jf3k8zab4w7m2n5p6r8t0v1b",
+  "run": { "id": "run-01jf3k8z9q4w7m2n5p6r8t0v1x" },
+  "testCase": { "id": "tc-login-001", "version": 1, "digest": "sha256:e0596f1adbbd6b79423415290fa594044fd3018ad7416d0a9439f6094e0cfe07" },
+  "configuration": "webkit-iphone",
+  "status": "Passed",
+  "executedBy": { "type": "program", "id": "playwright-worker-2", "tool": "playwright" },
+  "recordedAt": "2026-12-05T09:02:30+08:00",
+  "attempts": [
+    {
+      "number": 1,
+      "status": "Passed",
+      "startedAt": "2026-12-05T09:01:00+08:00",
+      "finishedAt": "2026-12-05T09:02:30+08:00",
+      "steps": [
+        { "id": "submit", "caseStep": "submit", "title": "提交账号密码", "status": "Passed",
+          "assertions": [{ "id": "a2", "description": "跳转到首页", "expected": "/home", "actual": "/home", "passed": true }] }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-login-001
+version: 2
+title: 正确账号密码登录成功并显示用户名
+testType: ui
+priority: critical
+covers:
+  - { id: ac-login-001 }
+preconditions:
+  - 测试账号 demo-user 已注册
+steps:
+  - { id: open, action: 打开登录页 }
+  - { id: submit, action: 输入正确的账号和密码并提交, expected: 跳转到首页 }
+  - { id: check-name, action: 查看页面右上角, expected: 显示用户名 demo-user }
+automation: { status: automated, entry: tests/login.spec.ts }
+origin:
+  method: manual
+  createdBy: { type: human, id: alice }
+  createdAt: 2026-12-01T10:00:00+08:00
+review:
+  status: in-review

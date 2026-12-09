@@ -1,16 +1,21 @@
 import { parseArgs } from 'node:util';
 import { ExitCode } from '../../shared/exit-codes.js';
+import { runValidate } from './validate.js';
 const HELP_TEXT = (ctx) => [
     `${ctx.name} ${ctx.version}`,
     '',
     '用法：',
     '  testops [选项]',
+    '  testops <命令> [参数]',
+    '',
+    '命令：',
+    '  validate <path> [--json]   校验测试资产文件（运行 testops validate --help 查看说明）',
     '',
     '选项：',
     '  -v, --version   输出版本号',
     '  -h, --help      输出本帮助',
     '',
-    '当前为工程骨架版本，测试能力尚未提供。',
+    '当前只提供资产校验，测试执行能力尚未提供。',
     '',
 ].join('\n');
 /**
@@ -18,6 +23,9 @@ const HELP_TEXT = (ctx) => [
  * 本函数不调用 process.exit，由入口脚本决定何时退出，便于测试。
  */
 export function runCli(argv, ctx, io) {
+    // 子命令自己解析参数；这里只做分发，不引入 CLI 框架（完整的命令体系由后续 Change 建设）
+    if (argv[0] === 'validate')
+        return runValidate(argv.slice(1), ctx, io);
     let parsed;
     try {
         parsed = parse(argv);

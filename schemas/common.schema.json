@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:common:1",
+  "title": "AI TestOps 公共定义",
+  "description": "各资产 Schema 共用的类型定义。本文件不对应任何资产文档，只被其他 Schema 通过 $ref 引用。",
+  "$defs": {
+    "slug": {
+      "description": "局部标识：小写字母、数字和单个连字符，用于步骤、规则、配置、项目等。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "assetId": {
+      "description": "任意资产的 ID，用于引用。具体种类由前缀决定。",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64,
+      "pattern": "^(?:req|ac|tc|gate|run|exe|ev|def)-[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "requirementId": { "type": "string", "maxLength": 64, "pattern": "^req-[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "acceptanceCriterionId": { "type": "string", "maxLength": 64, "pattern": "^ac-[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "testCaseId": { "type": "string", "maxLength": 64, "pattern": "^tc-[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "qualityGatePolicyId": { "type": "string", "maxLength": 64, "pattern": "^gate-[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "testRunId": { "description": "run- 加 26 位小写 Crockford Base32 ULID。", "type": "string", "pattern": "^run-[0-9a-hjkmnp-tv-z]{26}$" },
+    "executionRecordId": { "type": "string", "pattern": "^exe-[0-9a-hjkmnp-tv-z]{26}$" },
+    "evidenceId": { "type": "string", "pattern": "^ev-[0-9a-hjkmnp-tv-z]{26}$" },
+    "defectId": { "type": "string", "pattern": "^def-[0-9a-hjkmnp-tv-z]{26}$" },
+    "version": { "description": "内容修订号，从 1 开始。", "type": "integer", "minimum": 1, "maximum": 1000000 },
+    "digest": { "description": "sha256: 加 64 位小写十六进制。", "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "timestamp": { "description": "带时区的 RFC 3339 日期时间。", "type": "string", "format": "date-time", "maxLength": 64 },
+    "shortText": {
+      "description": "单行文本，不含控制字符。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+    },
+    "text": {
+      "description": "多行文本，允许换行和制表符，不含其他控制字符。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000,
+      "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+    },
+    "uri": { "description": "外部地址，只做格式检查，产品不会访问。", "type": "string", "format": "uri", "maxLength": 2048 },
+    "labels": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:-]*$" }
+    },
+    "priority": { "enum": ["critical", "high", "medium", "low"] },
+    "severity": { "enum": ["critical", "major", "minor", "trivial"] },
+    "testType": { "enum": ["ui", "api", "e2e", "manual"] },
+    "evidenceType": { "enum": ["screenshot", "video", "trace", "log", "network", "dom-snapshot", "report", "other"] },
+    "testStatus": {
+      "description": "执行记录的最终状态。只有 Passed 计为通过。",
+      "enum": ["Passed", "Failed", "Error", "Blocked", "Skipped", "Not Run", "Flaky"]
+    },
+    "attemptStatus": { "description": "单次尝试的状态。", "enum": ["Passed", "Failed", "Error", "Blocked", "Skipped"] },
+    "stepStatus": { "description": "步骤状态。", "enum": ["Passed", "Failed", "Error", "Blocked", "Skipped", "Not Run"] },
+    "actor": {
+      "description": "参与者：人、AI 或确定性程序。",
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["human", "ai", "program"] },
+        "id": { "$ref": "#/$defs/shortText" },
+        "name": { "$ref": "#/$defs/shortText" },
+        "tool": { "$ref": "#/$defs/shortText" },
+        "model": { "$ref": "#/$defs/shortText" }
+      },
+      "required": ["type", "id"],
+      "additionalProperties": false
+    },
+    "humanActor": {
+      "description": "必须是人类的参与者，用于批准与确认。",
+      "type": "object",
+      "properties": {
+        "type": { "const": "human" },
+        "id": { "$ref": "#/$defs/shortText" },
+        "name": { "$ref": "#/$defs/shortText" }
+      },
+      "required": ["type", "id"],
+      "additionalProperties": false
+    },
+    "externalLink": {
+      "description": "指向外部系统或其他项目的关联，产品不解析、不访问。",
+      "type": "object",
+      "properties": {
+        "system": { "$ref": "#/$defs/slug" },
+        "key": { "$ref": "#/$defs/shortText" },
+        "uri": { "$ref": "#/$defs/uri" },
+        "title": { "$ref": "#/$defs/shortText" }
+      },
+      "required": ["system"],
+      "anyOf": [{ "required": ["key"] }, { "required": ["uri"] }],
+      "additionalProperties": false
+    },
+    "links": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/externalLink" } },
+    "ref": {
+      "description": "结构化引用。只写 id 时指向最新版本。",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/assetId" },
+        "version": { "$ref": "#/$defs/version" },
+        "digest": { "$ref": "#/$defs/digest" }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "pinnedRef": {
+      "description": "固定引用：执行时真实使用的版本与内容摘要。",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/assetId" },
+        "version": { "$ref": "#/$defs/version" },
+        "digest": { "$ref": "#/$defs/digest" }
+      },
+      "required": ["id", "version", "digest"],
+      "additionalProperties": false
+    },
+    "recordRef": {
+      "description": "对事实记录或缺陷的引用。",
+      "type": "object",
+      "properties": { "id": { "$ref": "#/$defs/assetId" } },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "reason": {
+      "description": "阻塞、跳过、未执行、出错或中止的原因。",
+      "type": "object",
+      "properties": {
+        "category": { "$ref": "#/$defs/slug" },
+        "message": { "$ref": "#/$defs/text" }
+      },
+      "required": ["category", "message"],
+      "additionalProperties": false
+    },
+    "origin": {
+      "description": "规范类资产的来源。",
+      "type": "object",
+      "properties": {
+        "method": { "enum": ["manual", "ai-generated", "imported"] },
+        "createdBy": { "$ref": "#/$defs/actor" },
+        "createdAt": { "$ref": "#/$defs/timestamp" },
+        "importedFrom": { "$ref": "#/$defs/externalLink" }
+      },
+      "required": ["method", "createdBy", "createdAt"],
+      "additionalProperties": false
+    },
+    "approval": {
+      "description": "批准记录。批准人必须是人类；这是文件中的声明，不等同于身份认证。",
+      "type": "object",
+      "properties": {
+        "by": { "$ref": "#/$defs/humanActor" },
+        "at": { "$ref": "#/$defs/timestamp" },
+        "scope": { "enum": ["single", "batch"] },
+        "batchId": { "$ref": "#/$defs/slug" },
+        "note": { "$ref": "#/$defs/text" }
+      },
+      "required": ["by", "at", "scope"],
+      "if": { "properties": { "scope": { "const": "batch" } }, "required": ["scope"] },
+      "then": { "required": ["batchId"] },
+      "additionalProperties": false
+    },
+    "review": {
+      "description": "规范类资产的审核状态。审核信息不计入内容摘要。",
+      "type": "object",
+      "properties": {
+        "status": { "enum": ["draft", "in-review", "approved", "rejected", "deprecated"] },
+        "approval": { "$ref": "#/$defs/approval" },
+        "note": { "$ref": "#/$defs/text" }
+      },
+      "required": ["status"],
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "approved" } }, "required": ["status"] },
+          "then": { "required": ["approval"] }
+        },
+        {
+          "if": { "properties": { "status": { "enum": ["draft", "in-review", "rejected"] } }, "required": ["status"] },
+          "then": { "not": { "required": ["approval"] } }
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

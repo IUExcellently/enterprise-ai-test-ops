@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:test-run:1",
+  "title": "TestRun",
+  "description": "测试运行清单：一次完整测试运行的环境、配置矩阵、计划范围与基线版本。属于执行记录资产，是事实记录，不带审核状态。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "TestRun" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/testRunId" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "title": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+    "purpose": { "description": "formal 可作为正式验收依据；exploratory 用于探索，可以使用草稿用例。", "enum": ["formal", "exploratory"] },
+    "stage": { "description": "测试阶段，例如 sit、uat、regression。", "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "state": { "enum": ["running", "completed", "aborted"] },
+    "createdAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "startedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "finishedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "recordedBy": { "$ref": "urn:ai-testops:schema:common:1#/$defs/actor" },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["manual", "ci", "schedule", "agent"] },
+        "by": { "$ref": "urn:ai-testops:schema:common:1#/$defs/actor" }
+      },
+      "required": ["type", "by"],
+      "additionalProperties": false
+    },
+    "build": {
+      "description": "被测对象的代码或部署版本。",
+      "type": "object",
+      "properties": {
+        "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+        "revision": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+        "deployment": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+        "name": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+        "baseUrl": { "$ref": "urn:ai-testops:schema:common:1#/$defs/uri" }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "configurations": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/configuration" } },
+    "plan": { "type": "array", "minItems": 1, "maxItems": 10000, "items": { "$ref": "#/$defs/planItem" } },
+    "baseline": {
+      "description": "运行时生效的规范类资产版本。正式运行必须固定门禁策略。",
+      "type": "object",
+      "properties": {
+        "qualityGatePolicy": { "$ref": "urn:ai-testops:schema:common:1#/$defs/pinnedRef" },
+        "requirements": { "type": "array", "maxItems": 10000, "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/pinnedRef" } },
+        "acceptanceCriteria": { "type": "array", "maxItems": 10000, "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/pinnedRef" } }
+      },
+      "additionalProperties": false
+    },
+    "abortReason": { "$ref": "urn:ai-testops:schema:common:1#/$defs/reason" },
+    "labels": { "$ref": "urn:ai-testops:schema:common:1#/$defs/labels" },
+    "links": { "$ref": "urn:ai-testops:schema:common:1#/$defs/links" }
+  },
+  "required": ["schemaVersion", "kind", "id", "purpose", "state", "createdAt", "startedAt", "recordedBy", "trigger", "environment", "configurations", "plan"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "purpose": { "const": "formal" } }, "required": ["purpose"] },
+      "then": { "required": ["baseline"], "properties": { "baseline": { "type": "object", "required": ["qualityGatePolicy"] } } }
+    },
+    {
+      "if": { "properties": { "state": { "enum": ["completed", "aborted"] } }, "required": ["state"] },
+      "then": { "required": ["finishedAt"] }
+    },
+    {
+      "if": { "properties": { "state": { "const": "aborted" } }, "required": ["state"] },
+      "then": { "required": ["abortReason"] }
+    }
+  ],
+  "$defs": {
+    "configuration": {
+      "title": "RunConfiguration",
+      "description": "配置矩阵中的一项：浏览器、操作系统、设备与视口的组合。",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+        "browser": {
+          "type": "object",
+          "properties": {
+            "name": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+            "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" }
+          },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "os": {
+          "type": "object",
+          "properties": {
+            "name": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+            "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" }
+          },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "device": {
+          "type": "object",
+          "properties": {
+            "name": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+            "category": { "enum": ["desktop", "mobile", "tablet"] },
+            "emulated": { "description": "true 表示模拟设备，不得描述为真机结果。", "type": "boolean" }
+          },
+          "required": ["name", "category", "emulated"],
+          "additionalProperties": false
+        },
+        "viewport": {
+          "type": "object",
+          "properties": {
+            "width": { "type": "integer", "minimum": 1, "maximum": 20000 },
+            "height": { "type": "integer", "minimum": 1, "maximum": 20000 }
+          },
+          "required": ["width", "height"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "planItem": {
+      "title": "RunPlanItem",
+      "type": "object",
+      "properties": {
+        "testCase": { "$ref": "urn:ai-testops:schema:common:1#/$defs/pinnedRef" },
+        "configurations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" }
+        }
+      },
+      "required": ["testCase", "configurations"],
+      "additionalProperties": false
+    }
+  }
+}

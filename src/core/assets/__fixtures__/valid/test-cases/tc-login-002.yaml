@@ -1,0 +1,17 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-login-002
+version: 1
+title: 错误密码登录失败
+testType: ui
+priority: high
+covers:
+  - { id: ac-login-002 }
+steps:
+  - { id: submit, action: 输入错误的密码并提交, expected: 提示"账号或密码错误" }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: codex, tool: codex }
+  createdAt: 2026-12-01T10:30:00+08:00
+review:
+  status: draft

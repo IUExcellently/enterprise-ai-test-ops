@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:quality-gate-policy:1",
+  "title": "QualityGatePolicy",
+  "description": "质量门禁策略。规范类资产，只定义规则，规则的求值由门禁能力实现。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "QualityGatePolicy" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/qualityGatePolicyId" },
+    "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/version" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "title": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+    "description": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+    "rules": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/rule" } },
+    "labels": { "$ref": "urn:ai-testops:schema:common:1#/$defs/labels" },
+    "links": { "$ref": "urn:ai-testops:schema:common:1#/$defs/links" },
+    "origin": { "$ref": "urn:ai-testops:schema:common:1#/$defs/origin" },
+    "review": { "$ref": "urn:ai-testops:schema:common:1#/$defs/review" }
+  },
+  "required": ["schemaVersion", "kind", "id", "version", "title", "rules", "origin", "review"],
+  "additionalProperties": false,
+  "$defs": {
+    "priorities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/priority" }
+    },
+    "rule": {
+      "title": "QualityGateRule",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+        "type": { "enum": ["cases-passed", "requirements-covered", "status-limit", "no-open-defects", "required-evidence"] },
+        "level": { "enum": ["blocking", "warning"] },
+        "description": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+        "params": { "type": "object" }
+      },
+      "required": ["id", "type", "level", "params"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "cases-passed" } }, "required": ["type"] },
+          "then": { "properties": { "params": { "$ref": "#/$defs/casesPassedParams" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "requirements-covered" } }, "required": ["type"] },
+          "then": { "properties": { "params": { "$ref": "#/$defs/requirementsCoveredParams" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "status-limit" } }, "required": ["type"] },
+          "then": { "properties": { "params": { "$ref": "#/$defs/statusLimitParams" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "no-open-defects" } }, "required": ["type"] },
+          "then": { "properties": { "params": { "$ref": "#/$defs/noOpenDefectsParams" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "required-evidence" } }, "required": ["type"] },
+          "then": { "properties": { "params": { "$ref": "#/$defs/requiredEvidenceParams" } } }
+        }
+      ]
+    },
+    "casesPassedParams": {
+      "title": "CasesPassedParams",
+      "description": "选中的用例在每个配置下的最终状态都必须是 Passed。",
+      "type": "object",
+      "properties": {
+        "priorities": { "$ref": "#/$defs/priorities" },
+        "labels": { "$ref": "urn:ai-testops:schema:common:1#/$defs/labels" }
+      },
+      "additionalProperties": false
+    },
+    "requirementsCoveredParams": {
+      "title": "RequirementsCoveredParams",
+      "description": "选中的需求都必须有已批准的验收标准，且每条验收标准都被 Passed 的执行覆盖。",
+      "type": "object",
+      "properties": { "priorities": { "$ref": "#/$defs/priorities" } },
+      "additionalProperties": false
+    },
+    "statusLimitParams": {
+      "title": "StatusLimitParams",
+      "description": "某种非通过状态的执行数量上限。",
+      "type": "object",
+      "properties": {
+        "status": { "enum": ["Failed", "Error", "Blocked", "Skipped", "Not Run", "Flaky"] },
+        "max": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["status", "max"],
+      "additionalProperties": false
+    },
+    "noOpenDefectsParams": {
+      "title": "NoOpenDefectsParams",
+      "description": "不允许存在达到该严重程度且未关闭的缺陷。",
+      "type": "object",
+      "properties": { "minSeverity": { "$ref": "urn:ai-testops:schema:common:1#/$defs/severity" } },
+      "required": ["minSeverity"],
+      "additionalProperties": false
+    },
+    "requiredEvidenceParams": {
+      "title": "RequiredEvidenceParams",
+      "description": "指定测试类型的执行必须具备的证据类型。",
+      "type": "object",
+      "properties": {
+        "testTypes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/testType" }
+        },
+        "evidenceTypes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/evidenceType" }
+        },
+        "statuses": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ai-testops:schema:common:1#/$defs/testStatus" }
+        }
+      },
+      "required": ["testTypes", "evidenceTypes"],
+      "additionalProperties": false
+    }
+  }
+}

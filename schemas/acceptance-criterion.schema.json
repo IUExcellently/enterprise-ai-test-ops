@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:acceptance-criterion:1",
+  "title": "AcceptanceCriterion",
+  "description": "验收标准。规范类资产，引用它所属的需求。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "AcceptanceCriterion" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/acceptanceCriterionId" },
+    "version": { "$ref": "urn:ai-testops:schema:common:1#/$defs/version" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "requirement": { "$ref": "urn:ai-testops:schema:common:1#/$defs/ref" },
+    "title": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+    "statement": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+    "priority": { "$ref": "urn:ai-testops:schema:common:1#/$defs/priority" },
+    "verification": { "enum": ["automated", "manual", "either"] },
+    "labels": { "$ref": "urn:ai-testops:schema:common:1#/$defs/labels" },
+    "links": { "$ref": "urn:ai-testops:schema:common:1#/$defs/links" },
+    "origin": { "$ref": "urn:ai-testops:schema:common:1#/$defs/origin" },
+    "review": { "$ref": "urn:ai-testops:schema:common:1#/$defs/review" }
+  },
+  "required": ["schemaVersion", "kind", "id", "version", "requirement", "title", "statement", "origin", "review"],
+  "additionalProperties": false
+}

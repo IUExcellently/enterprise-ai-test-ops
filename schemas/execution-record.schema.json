@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ai-testops:schema:execution-record:1",
+  "title": "ExecutionRecord",
+  "description": "执行记录：一个用例在一次运行中、一个配置下的执行，包含全部尝试、步骤与断言。事实记录，不带审核状态。",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "ExecutionRecord" },
+    "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/executionRecordId" },
+    "project": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "run": { "$ref": "urn:ai-testops:schema:common:1#/$defs/recordRef" },
+    "testCase": { "$ref": "urn:ai-testops:schema:common:1#/$defs/pinnedRef" },
+    "configuration": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+    "status": { "$ref": "urn:ai-testops:schema:common:1#/$defs/testStatus" },
+    "reason": { "$ref": "urn:ai-testops:schema:common:1#/$defs/reason" },
+    "executedBy": { "$ref": "urn:ai-testops:schema:common:1#/$defs/actor" },
+    "recordedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "startedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "finishedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+    "attempts": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/attempt" } }
+  },
+  "required": ["schemaVersion", "kind", "id", "run", "testCase", "configuration", "status", "executedBy", "recordedAt", "attempts"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "enum": ["Error", "Blocked", "Skipped", "Not Run"] } }, "required": ["status"] },
+      "then": { "required": ["reason"] }
+    }
+  ],
+  "$defs": {
+    "attempt": {
+      "title": "ExecutionAttempt",
+      "description": "首次执行或某次重试。编号从 1 连续递增，后续尝试不覆盖之前的尝试。",
+      "type": "object",
+      "properties": {
+        "number": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "status": { "$ref": "urn:ai-testops:schema:common:1#/$defs/attemptStatus" },
+        "startedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+        "finishedAt": { "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp" },
+        "reason": { "$ref": "urn:ai-testops:schema:common:1#/$defs/reason" },
+        "error": {
+          "type": "object",
+          "properties": {
+            "type": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+            "message": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" }
+          },
+          "required": ["message"],
+          "additionalProperties": false
+        },
+        "steps": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/step" } }
+      },
+      "required": ["number", "status", "startedAt", "finishedAt", "steps"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "enum": ["Blocked", "Skipped"] } }, "required": ["status"] },
+          "then": { "required": ["reason"] }
+        },
+        {
+          "if": { "properties": { "status": { "const": "Error" } }, "required": ["status"] },
+          "then": { "required": ["error"] }
+        }
+      ]
+    },
+    "step": {
+      "title": "ExecutionStep",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+        "caseStep": { "description": "对应测试用例中的步骤 ID。", "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+        "title": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+        "status": { "$ref": "urn:ai-testops:schema:common:1#/$defs/stepStatus" },
+        "assertions": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/assertion" } }
+      },
+      "required": ["id", "title", "status"],
+      "additionalProperties": false
+    },
+    "assertion": {
+      "title": "ExecutionAssertion",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "urn:ai-testops:schema:common:1#/$defs/slug" },
+        "description": { "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText" },
+        "expected": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+        "actual": { "$ref": "urn:ai-testops:schema:common:1#/$defs/text" },
+        "passed": { "type": "boolean" }
+      },
+      "required": ["id", "description", "expected", "actual", "passed"],
+      "additionalProperties": false
+    }
+  }
+}

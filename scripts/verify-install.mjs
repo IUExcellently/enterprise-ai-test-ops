@@ -3,7 +3,7 @@
 // npm run verify:install：在隔离环境中真实执行各种安装方式，验证预构建产物无需编译、无需开发依赖即可安装运行。
 // 用法：node scripts/verify-install.mjs [--report <证据 JSON 输出路径>]
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,17 +15,35 @@ import {
   diffSnapshots,
   findCachedPackages,
   globalLayout,
+  installedPackages,
   isolatedEnv,
-  isolatedNpmArgs,
   npmBin,
+  offlineNpmArgs,
+  PUBLIC_REGISTRY,
   run,
+  runtimeClosure,
   whichIn,
 } from './lib/install-harness.mjs';
 
 /** 安装目录中不应出现的内容。 */
 const FORBIDDEN_IN_INSTALL = [/^openspec\//, /^examples\//, /^scripts\//, /^src\//, /^docs\//, /\.test\.[cm]?[jt]s$/, /__fixtures__/, /\.ts$/, /\.map$/];
+/** 随包分发的 Schema 文件。 */
+const SCHEMA_FILES = readdirSync(join(repoRoot, 'schemas'))
+  .filter((f) => f.endsWith('.schema.json'))
+  .sort();
 /** 安装目录中必须存在的内容。 */
-const REQUIRED_IN_INSTALL = ['bin/testops.js', 'bin/node-version.js', 'dist/interfaces/cli/main.js', 'LICENSE', 'README.md', 'package.json'];
+const REQUIRED_IN_INSTALL = [
+  'bin/testops.js',
+  'bin/node-version.js',
+  'dist/interfaces/cli/main.js',
+  'dist/core/assets/validate.js',
+  ...SCHEMA_FILES.map((f) => `schemas/${f}`),
+  'LICENSE',
+  'README.md',
+  'package.json',
+];
+/** 安装冒烟用的合法资产样例（取自源仓库，作为输入数据，不进入安装包）。 */
+const VALID_ASSETS = join(repoRoot, 'src/core/assets/__fixtures__/valid');
 
 const reportArg = process.argv.indexOf('--report');
 const reportPath = reportArg !== -1 ? resolve(process.argv[reportArg + 1] ?? '') : undefined;
@@ -85,6 +103,41 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   const u = run(cmd, ['no-such-command'], { cwd, env });
   assert(u.status === 2, `未知命令的退出码为 ${String(u.status)}，预期 2`);
   details.push(`testops --version=${expectedVersion}，--help 退出码 0，未知命令退出码 2`);
+  const ok = run(cmd, ['validate', VALID_ASSETS, '--json'], { cwd, env });
+  assert(ok.status === 0, `validate 合法样例退出码 ${String(ok.status)}，预期 0：${ok.stderr.slice(0, 500)}`);
+  /** @type {unknown} */
+  const okRaw = JSON.parse(ok.stdout);
+  const okReport = /** @type {{ ok: boolean, summary: { documents: number } }} */ (okRaw);
+  assert(okReport.ok === true, 'validate 合法样例的 JSON 中 ok 不为 true');
+  const bad = join(cwd, '..', `invalid-assets-${Math.random().toString(36).slice(2)}`);
+  mkdirSync(bad, { recursive: true });
+  writeFileSync(join(bad, 'tc-bad.yaml'), 'schemaVersion: 1\nkind: TestCase\nid: tc-bad\nversion: "1"\n');
+  const ko = run(cmd, ['validate', bad, '--json'], { cwd, env });
+  rmSync(bad, { recursive: true, force: true });
+  assert(ko.status === 1, `validate 非法样例退出码 ${String(ko.status)}，预期 1`);
+  /** @type {unknown} */
+  const koRaw = JSON.parse(ko.stdout);
+  const koReport = /** @type {{ ok: boolean }} */ (koRaw);
+  assert(koReport.ok === false, 'validate 非法样例的 JSON 中 ok 不为 false');
+  details.push(`validate 合法样例退出码 0（${okReport.summary.documents} 个文档），非法样例退出码 1，两者输出均为可解析的 JSON`);
+}
+
+/**
+ * 检查安装目录中的 Schema 文件可直接读取，且 $id 与文件名对应的资产种类一致。
+ * @param {string} prefix
+ * @param {string} pkgName
+ * @param {string[]} details
+ */
+function checkInstalledSchemas(prefix, pkgName, details) {
+  const dir = join(globalLayout(prefix).modules, pkgName, 'schemas');
+  for (const f of SCHEMA_FILES) {
+    /** @type {unknown} */
+    const schema = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+    const id = /** @type {{ $id?: unknown }} */ (schema).$id;
+    const expected = `urn:ai-testops:schema:${f.replace('.schema.json', '')}:1`;
+    assert(id === expected, `${f} 的 $id 为 ${String(id)}，预期 ${expected}`);
+  }
+  details.push(`安装目录中 ${SCHEMA_FILES.length} 个 Schema 文件均可解析，$id 与文件名一致`);
 }
 
 /**
@@ -95,14 +148,21 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
  */
 function checkInstalledFiles(prefix, pkgName, details) {
   const dir = join(globalLayout(prefix).modules, pkgName);
-  const files = [...hashTree(dir).keys()];
+  // node_modules 是 npm 装入的运行时依赖，单独按依赖闭包检查；其余是本产品的发布文件
+  const files = [...hashTree(dir).keys()].filter((f) => !f.startsWith('node_modules/'));
   const missing = REQUIRED_IN_INSTALL.filter((f) => !files.includes(f));
   const forbidden = files.filter((f) => FORBIDDEN_IN_INSTALL.some((re) => re.test(f)));
   assert(missing.length === 0, `安装目录缺少：${missing.join('、')}`);
   assert(forbidden.length === 0, `安装目录包含不应分发的文件：${forbidden.join('、')}`);
-  assert(!existsSync(join(dir, 'node_modules')), '安装目录中出现了 node_modules，说明安装了依赖');
-  details.push(`安装目录 ${files.length} 个文件，必需文件齐全，无源码/测试/OpenSpec/示例/source map，无 node_modules`);
+  const installed = installedPackages(join(dir, 'node_modules'));
+  const expected = closure.map((c) => `${c.name}@${c.version}`).sort();
+  assert(JSON.stringify(installed) === JSON.stringify(expected), `安装的依赖为 ${installed.join('、') || '无'}，预期恰好是运行时依赖闭包 ${expected.join('、')}`);
+  details.push(`安装目录 ${files.length} 个产品文件，必需文件齐全，无源码/测试/夹具/OpenSpec/示例/source map`);
+  details.push(`node_modules 恰好是运行时依赖闭包：${installed.join('、')}`);
 }
+
+/** 运行时依赖闭包，取自 package-lock.json。 */
+const closure = runtimeClosure(JSON.parse(readFileSync(join(repoRoot, 'package-lock.json'), 'utf8')));
 
 function main() {
   /** @type {unknown} */
@@ -124,9 +184,13 @@ function main() {
   const npmrcBefore = fileHash(userNpmrc);
 
   let i = 0;
+  // 预置缓存只包含运行时依赖闭包；每个安装场景复制一份，互不影响
+  const provisionCache = join(tmp, 'cache-provisioned');
   const fresh = () => {
     i += 1;
-    return { prefix: join(tmp, `prefix-${i}`), cache: join(tmp, `cache-${i}`) };
+    const cache = join(tmp, `cache-${i}`);
+    if (existsSync(provisionCache)) cpSync(provisionCache, cache, { recursive: true });
+    return { prefix: join(tmp, `prefix-${i}`), cache };
   };
 
   try {
@@ -143,17 +207,28 @@ function main() {
     const gitUrl = `git+${pathToFileURL(repo).href}`;
     log(`隔离环境：临时目录 ${tmp}`);
     log(`  快照仓库 ${snap.fileCount} 个文件，提交 ${snap.sha}`);
-    log(`  registry 指向不可达地址；PATH ${minimalPath ? '已最小化' : '未最小化（Windows）'}；全局 tsc ${whichIn('tsc', env['PATH'] ?? '') ? '可见' : '不可见'}`);
+    log(`  安装一律使用 --offline 与只含运行时依赖闭包的预置缓存；PATH ${minimalPath ? '已最小化' : '未最小化（Windows）'}；全局 tsc ${whichIn('tsc', env['PATH'] ?? '') ? '可见' : '不可见'}`);
     log(`  快照仓库中 node_modules ${existsSync(join(repo, 'node_modules')) ? '存在' : '不存在'}`);
 
-    scenario('Git 安装（无需编译、无需开发依赖、不访问 registry）', (d) => {
+    scenario('预置运行时依赖缓存（唯一的网络访问）', (d) => {
+      for (const c of closure) {
+        const r = run(npmBin, ['cache', 'add', `${c.name}@${c.version}`, '--cache', provisionCache, '--registry', PUBLIC_REGISTRY], { cwd: tmp, env });
+        assert(r.status === 0, `下载 ${c.name}@${c.version} 失败（退出码 ${String(r.status)}），需要能访问 ${PUBLIC_REGISTRY}：${r.stderr.slice(0, 500)}`);
+      }
+      const cachedDev = findCachedPackages(provisionCache, devDeps);
+      assert(cachedDev.length === 0, `预置缓存中出现了开发依赖：${cachedDev.join('、')}`);
+      d.push(`从 ${PUBLIC_REGISTRY} 预置 ${closure.length} 个运行时依赖：${closure.map((c) => `${c.name}@${c.version}`).join('、')}`);
+    });
+
+    scenario('Git 安装（无需编译、无需开发依赖、离线安装运行时依赖）', (d) => {
       const { prefix, cache } = fresh();
-      const r = run(npmBin, ['install', '-g', ...isolatedNpmArgs(prefix, cache), gitUrl], { cwd: biz, env });
+      const r = run(npmBin, ['install', '-g', ...offlineNpmArgs(prefix, cache), gitUrl], { cwd: biz, env });
       assert(r.status === 0, `npm install 退出码 ${String(r.status)}：${r.stderr.slice(0, 2000)}`);
       const cached = findCachedPackages(cache, devDeps);
       assert(cached.length === 0, `临时缓存中出现了开发依赖：${cached.join('、')}`);
       d.push('临时缓存中没有任何开发依赖的下载记录');
       checkInstalledFiles(prefix, pkg.name, d);
+      checkInstalledSchemas(prefix, pkg.name, d);
       smokeCli(prefix, env, biz, pkg.version, d);
     });
 
@@ -173,13 +248,13 @@ function main() {
       const url2 = `git+${pathToFileURL(repo2).href}`;
 
       const pinned = fresh();
-      const r1 = run(npmBin, ['install', '-g', ...isolatedNpmArgs(pinned.prefix, pinned.cache), `${url2}#${snap.sha}`], { cwd: biz, env });
+      const r1 = run(npmBin, ['install', '-g', ...offlineNpmArgs(pinned.prefix, pinned.cache), `${url2}#${snap.sha}`], { cwd: biz, env });
       assert(r1.status === 0, `按 Commit 安装退出码 ${String(r1.status)}：${r1.stderr.slice(0, 2000)}`);
       smokeCli(pinned.prefix, env, biz, pkg.version, d);
       d.push(`按 Commit ${snap.sha.slice(0, 12)} 安装得到版本 ${pkg.version}`);
 
       const head = fresh();
-      const r2 = run(npmBin, ['install', '-g', ...isolatedNpmArgs(head.prefix, head.cache), url2], { cwd: biz, env });
+      const r2 = run(npmBin, ['install', '-g', ...offlineNpmArgs(head.prefix, head.cache), url2], { cwd: biz, env });
       assert(r2.status === 0, `按 HEAD 安装退出码 ${String(r2.status)}：${r2.stderr.slice(0, 2000)}`);
       const v = run(globalLayout(head.prefix).cmd, ['--version'], { cwd: biz, env }).stdout.trim();
       assert(v === probeVersion, `按 HEAD 安装得到版本 "${v}"，预期 "${probeVersion}"`);
@@ -209,20 +284,21 @@ function main() {
       d.push(`npm integrity ${info.integrity}`);
     });
 
-    scenario('本地 tarball 安装（不访问 registry）', (d) => {
+    scenario('本地 tarball 安装（离线安装运行时依赖）', (d) => {
       const tb = tarball;
       assert(tb !== undefined, '前一场景未生成 tarball');
       const { prefix, cache } = fresh();
-      const r = run(npmBin, ['install', '-g', ...isolatedNpmArgs(prefix, cache), tb], { cwd: biz, env });
+      const r = run(npmBin, ['install', '-g', ...offlineNpmArgs(prefix, cache), tb], { cwd: biz, env });
       assert(r.status === 0, `npm install 退出码 ${String(r.status)}：${r.stderr.slice(0, 2000)}`);
       checkInstalledFiles(prefix, pkg.name, d);
+      checkInstalledSchemas(prefix, pkg.name, d);
       smokeCli(prefix, env, biz, pkg.version, d);
     });
 
     scenario('重复安装（幂等）', (d) => {
       const { prefix, cache } = fresh();
       for (const round of [1, 2]) {
-        const r = run(npmBin, ['install', '-g', ...isolatedNpmArgs(prefix, cache), gitUrl], { cwd: biz, env });
+        const r = run(npmBin, ['install', '-g', ...offlineNpmArgs(prefix, cache), gitUrl], { cwd: biz, env });
         assert(r.status === 0, `第 ${round} 次安装退出码 ${String(r.status)}：${r.stderr.slice(0, 2000)}`);
       }
       const entries = readdirSync(globalLayout(prefix).modules).filter((e) => !e.startsWith('.'));
@@ -237,7 +313,7 @@ function main() {
      */
     const expectFailedInstall = (target, d) => {
       const { prefix, cache } = fresh();
-      const r = run(npmBin, ['install', '-g', ...isolatedNpmArgs(prefix, cache), target], { cwd: biz, env, timeoutMs: 60_000 });
+      const r = run(npmBin, ['install', '-g', ...offlineNpmArgs(prefix, cache), target], { cwd: biz, env, timeoutMs: 60_000 });
       assert(r.status !== 0 && r.status !== null, `预期安装失败，实际退出码 ${String(r.status)}`);
       const { modules, cmd } = globalLayout(prefix);
       assert(!existsSync(join(modules, pkg.name)), '失败后前缀中残留了产品包目录');
@@ -286,6 +362,7 @@ function main() {
       npm: run(npmBin, ['--version'], { cwd: repoRoot }).stdout.trim(),
       git: run('git', ['--version'], { cwd: repoRoot }).stdout.trim(),
       minimalPath,
+      runtimeDependencies: closure.map((c) => `${c.name}@${c.version}`),
     };
     writeFileSync(reportPath, `${JSON.stringify({ generatedAt: new Date().toISOString(), environment, scenarios }, null, 2)}\n`);
     log(`证据已写入 ${reportPath}`);
