@@ -18,3 +18,7 @@
 - 资产以文件为准（可纳入 Git 审查），任何索引都必须能从文件重建，见 `docs/adr/0004-file-first-storage.md`。
 - 已有资产按需增量更新，不得每次无条件重新生成全部用例和脚本。
 - 时间统一使用 ISO 8601 带时区；ID 只用小写字母、数字和连字符。
+
+### 本地保留锁
+
+`testops evidence-hold <run-dir> --reason triage|investigation|audit` 默认只预演。经确认才加 `--apply`，登记独立本地保留记录，不改证据或历史。后续 `evidence-retention` 核对侧车：匹配显示持久保留，冲突、损坏或无法核验时不列到期候选。现阶段没有解锁、归档、删除入口；侧车不是组织级授权，也不能用来证明可以删除。

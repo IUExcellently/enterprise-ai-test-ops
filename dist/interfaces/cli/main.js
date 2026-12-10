@@ -15,7 +15,7 @@ import { runApiPlan } from './api-plan.js';
 import { runReviewBundle } from './review-bundle.js';
 import { runTaskSnapshot } from './task-snapshot.js';
 import { runRegression } from './regression.js';
-import { runEvidenceRetention } from './evidence-retention.js';
+import { runEvidenceHold, runEvidenceRetention } from './evidence-retention.js';
 import { runValidate } from './validate.js';
 const HELP_TEXT = (ctx) => [
     `${ctx.name} ${ctx.version}`,
@@ -35,6 +35,7 @@ const HELP_TEXT = (ctx) => [
     '  init <project-dir> [--dry-run] [--json]   创建独立测试区',
     '  doctor [--project <dir>] [--profile core|web] [--json]   只读环境诊断',
     '  regression <before> <after> --case <id> --configuration <id>   只读核验回归',
+    '  evidence-hold <run-dir> --reason <理由> [--apply]   预览或登记本地证据保留锁',
     '  evidence-retention <run-dir> [--hold] [--json]   只读预演证据保留',
     '  gate <run-dir> [--json]     对运行快照执行质量门禁',
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
@@ -77,6 +78,8 @@ export function runCli(argv, ctx, io, signal) {
         return runAssessment(argv[0], argv.slice(1), io);
     if (argv[0] === 'regression')
         return runRegression(argv.slice(1), io);
+    if (argv[0] === 'evidence-hold')
+        return runEvidenceHold(argv.slice(1), io);
     if (argv[0] === 'evidence-retention')
         return runEvidenceRetention(argv.slice(1), io);
     if (argv[0] === 'task-snapshot')
