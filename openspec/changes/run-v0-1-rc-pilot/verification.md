@@ -57,3 +57,5 @@ R3 已修正 Windows 首轮发现的草案目录发布、非 POSIX 的测试退�
 
 - [Debian 同制品复验](cross-platform-alpha-verification.md)：Node 22/24 各通过严格统一验证与安装生命周期；无可用 Chromium，官方浏览器下载返回 403，此项未通过。
 - [alpha.2 Qoder 新会话](../archive/2026-12-10-add-agent-skills-and-tool-adapters/qoder-natural-language-alpha2.md)：实际主动调用并产出合成测试、门禁和证据。只证明已有可信脚本闭环。
+
+- [Windows ARM64 同制品复验](windows-alpha2-verification.md)：双 Node 可安装、Node 22 真实升级回滚通过；严格检查及实际浏览器未全过，虚拟机已恢复挂起。
