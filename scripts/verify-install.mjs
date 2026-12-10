@@ -343,6 +343,14 @@ function main() {
       assert(apiPreview.status === 0 && apiResult.outcome === 'review-required' && apiResult.executed === false,
         '已安装 CLI 未能只读预演公开 v1 样例');
       writeFileSync(outline,blocks[0]); writeFileSync(plan,blocks[1]);
+      const webReview = run(cmd,['web-plan-review',plan,'--target','http://127.0.0.1:43129/profile',
+        '--viewport','375x900','--viewport','1280x900','--json'],{cwd:consumer,env});
+      /** @type {unknown} */
+      const rawWebReview = JSON.parse(webReview.stdout);
+      const webReceipt = /** @type {{outcome?:string,authorization?:string,executed?:boolean,browserStarted?:boolean}} */ (rawWebReview);
+      assert(webReview.status===0 && webReceipt.outcome==='review-only' && webReceipt.authorization==='not-granted' &&
+        webReceipt.executed===false && webReceipt.browserStarted===false,'安装后的 Web 预审没有保持只读边界');
+      d.push('已安装 CLI 的 Web 审核成功；无批准、不启动浏览器。');
       for (const args of [['draft',outline,'--out',dest,'--dry-run','--json'],['plan',plan,'--preview','--json'],['draft',outline,'--out',dest,'--json'],['validate',dest,'--json'],['trace',dest,'--json']]) {
         const result = run(cmd,args,{cwd:consumer,env});
         assert(result.status === 0, '安装包样例失败：' + args[0] + ' ' + result.stderr);

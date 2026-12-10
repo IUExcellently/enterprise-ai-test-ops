@@ -22,6 +22,7 @@
 | run-v0-1-rc-pilot | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution, harden-trusted-execution-integrity | v0.1 | 在独立于本仓库的测试应用上做 RC 试点：干净环境安装、初始化、执行、证据、缺陷报告、门禁、修复后回归、用户配置不被破坏 |
 | add-ai-case-generation-and-traceability | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 需求到用例和脚本的生成、草稿审核、追溯查询 |
 | add-declarative-api-plans | in-progress | add-ai-case-generation-and-traceability, harden-trusted-execution-integrity | v0.2 | 受限合成 GET 已接正式记录、证据、门禁、回归；公开 v1 计划契约且独立合成应用已通过；待获准宿主新会话自主生成验收 |
+| add-web-plan-review | complete | add-ai-case-generation-and-traceability | v0.2 | 受限 Web 计划只读审核；固定页面、视口、操作与拟采证据，不含执行或授权 |
 | add-defect-triage-and-regression | in-progress | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |
 | add-visual-and-responsive-testing | in-progress | add-playwright-execution-and-evidence | v0.2 | 视觉回归、响应式布局检查、设备与浏览器矩阵 |
 | add-evidence-lifecycle | in-progress | add-playwright-execution-and-evidence | v0.2 / 企业试点前 | 容量、保留、归档、锁定和授权清理；保留历史事实 |

@@ -20,3 +20,17 @@
 ## 下一项独立 Web 试点
 
 换用未见过的本地合成应用，由独立评估者保管缺陷答案。向新宿主会话仅提供需求、验收标准、授权目标和合成数据说明；不用 Skill 名称提示，不暴露服务实现。分别记录自然语言触发、草案生成、人工审核、实际执行、证据关联和回归结果。先跑正常对照，再由评估者切换盲测夹具；脚本固定后才揭盲评分。本草案及历史 API 结果均不能替代该试点。
+
+## 离线预审示例：先看范围，不启动 UI
+
+在已安装含此命令的本地工作副本中执行。以下创建一个新的临时计划，不修改旧草案；示例地址无需启动服务。
+
+```sh
+review_dir="$(mktemp -d)"
+cat > "$review_dir/profile.json" <<'JSON'
+{"planVersion":1,"fixture":"profile-v1","steps":[{"op":"fill","role":"textbox","length":8},{"op":"expect-value","role":"textbox","length":8},{"op":"click","role":"button"},{"op":"expect-text","role":"status","text":"Saved"}]}
+JSON
+testops web-plan-review "$review_dir/profile.json" --target http://127.0.0.1:4173/profile --viewport 375x900 --viewport 1280x900 --evidence failure-screenshot --json
+```
+
+核对准确目标、两个视口的顺序、fill/click 的潜在写入及拟采策略。failure-screenshot 不表示已有截图；即便计划只有断言，未来打开页面也可能产生副作用。原始计划字节或审查范围改变应重新预审。此回执不是既有 plan 的执行摘要，不授权浏览器运行，不构成门禁证据。
