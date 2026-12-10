@@ -45,6 +45,8 @@ const REQUIRED_IN_INSTALL = [
   'dist/adapters/playwright/ui-layout.js',
   ...PUBLIC_UI_TYPES,
   'skills/testops-web-sit/SKILL.md',
+  'contracts/api-plan.schema.json',
+  'contracts/README.md',
   ...SCHEMA_FILES.map((f) => `schemas/${f}`),
   'LICENSE',
   'README.md',
@@ -310,6 +312,11 @@ function main() {
         "import {measureHorizontalOverflow} from 'ai-testops/playwright/ui-layout'; if (typeof measureHorizontalOverflow !== 'function') process.exit(1);"],
       { cwd: packageDir, env });
       assert(publicUi.status === 0, '安装后无法使用公开横向溢出子路径');
+      const apiContract = run(process.execPath, ['--input-type=module', '-e',
+        "import {readFileSync} from 'node:fs'; const uri=import.meta.resolve('ai-testops/contracts/api-plan.schema.json'); const schema=JSON.parse(readFileSync(new URL(uri),'utf8')); if(schema.$id!=='urn:ai-testops:contract:api-plan:1'||schema.properties?.version?.const!==1) process.exit(1);"],
+      { cwd: packageDir, env });
+      assert(apiContract.status === 0, '安装后无法解析受限 API 计划 v1 的公开子路径');
+      d.push('已从实际安装包通过 npm 子路径解析并读回受限 API 计划 v1 JSON Schema。');
 
       const productFiles = [...hashTree(packageDir).keys()].filter((f) => !f.startsWith('node_modules/'));
       const broken = checkPackageDocs(productFiles, (file) => readFileSync(join(packageDir, file), 'utf8'));
@@ -327,6 +334,14 @@ function main() {
       const blocks = [...skill.matchAll(/^```json\r?\n([\s\S]*?)^```/gm)].map((m) => m[1]);
       assert(blocks.length === 2 && blocks[0] && blocks[1], '独立安装的 Skill 缺少完整的两个合成输入样例');
       const outline = join(consumer,'outline.json'), plan = join(consumer,'plan.json'), dest = join(consumer,'review-draft');
+      const apiPlan = join(consumer, 'rooms.plan.json');
+      cpSync(join(repoRoot,'openspec','changes','add-declarative-api-plans','rooms-example.json'),apiPlan);
+      const apiPreview = run(cmd, ['api-plan',apiPlan,'--preview'], {cwd:consumer,env});
+      /** @type {unknown} */
+      const rawApiResult = JSON.parse(apiPreview.stdout);
+      const apiResult = /** @type {{outcome?:string,executed?:boolean}} */ (rawApiResult);
+      assert(apiPreview.status === 0 && apiResult.outcome === 'review-required' && apiResult.executed === false,
+        '已安装 CLI 未能只读预演公开 v1 样例');
       writeFileSync(outline,blocks[0]); writeFileSync(plan,blocks[1]);
       for (const args of [['draft',outline,'--out',dest,'--dry-run','--json'],['plan',plan,'--preview','--json'],['draft',outline,'--out',dest,'--json'],['validate',dest,'--json'],['trace',dest,'--json']]) {
         const result = run(cmd,args,{cwd:consumer,env});

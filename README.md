@@ -174,6 +174,8 @@ Windows PowerShell 可调用对应的 `testops.cmd`。普通预构建版本包�
 
 实验命令：先用 \`testops api-plan rooms.json --preview\` 查看同一 IPv4 环回目标的静态 GET 范围和精确原始字节摘要。操作者核对实际计划和合成服务后，可以用 \`--approved-sha256 <摘要>\` 执行。输出是低敏的 HTTP/断言观测，不是正式运行或质量门禁。不支持真实系统、凭证、数据写入、重定向或任意代码。
 
+编辑器或计划生成器可使用 [v1 计划 Schema](contracts/api-plan.schema.json)，安装包子路径为 `ai-testops/contracts/api-plan.schema.json`。Schema 通过只表示结构符合契约，不代表执行批准；原始字节限制、重复键、步骤 ID 唯一性及精确审核仍由 CLI 判断。
+
 需要正式记录时，在合成项目中安装 `@playwright/test`，准备已批准的 API 用例及质量门禁，创建一个资产目录之外的运行目录。使用同一份已人工审核的计划及原始摘要：
 
 ```sh
