@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "synthetic": true,
+  "hostModel": "not-run",
+  "approval": "test-fixture",
+  "preflightRequests": 0,
+  "requests": 6,
+  "runs": [
+    {
+      "variant": "normal",
+      "status": "Passed",
+      "gate": "passed",
+      "evidence": 1,
+      "candidates": 0,
+      "elapsedMs": 2079,
+      "id": "run-01m9fpvh7yzp5bdvrm6fcxmqg5"
+    },
+    {
+      "variant": "fault",
+      "status": "Failed",
+      "gate": "blocked",
+      "evidence": 3,
+      "candidates": 1,
+      "elapsedMs": 2164,
+      "id": "run-01m9fpvkjfw823cxk55fwp370r"
+    },
+    {
+      "variant": "recovered",
+      "status": "Passed",
+      "gate": "passed",
+      "evidence": 1,
+      "candidates": 0,
+      "elapsedMs": 2068,
+      "id": "run-01m9fpvnga3c90t49xt1dm4vnt"
+    }
+  ],
+  "regression": "observed-recovery",
+  "historicalEvidenceUnchanged": true
+}

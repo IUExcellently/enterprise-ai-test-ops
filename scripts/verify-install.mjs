@@ -350,6 +350,22 @@ function main() {
       d.push('独立项目只用安装包完成接入预演、两次应用、从实际安装 Skill 提取两份示例、draft/validate/trace 与 plan 预演；不等同于浏览器或宿主模型实跑。');
     });
 
+    if (process.env.TESTOPS_INDEPENDENT_API_LIVE === '1') {
+      scenario('同源已安装包的独立 API 合成应用验收', (d) => {
+        assert(tarball !== undefined, '缺少同源临时 tarball');
+        const { prefix, cache } = fresh();
+        const install = run(npmBin, ['install', '-g', ...offlineNpmArgs(prefix, cache), tarball], { cwd: biz, env });
+        assert(install.status === 0, '独立验收安装失败：' + install.stderr.slice(0, 1500));
+        const consumer = join(realpathSync(tmp), 'independent-api-consumer');
+        mkdirSync(consumer);
+        const installedBin = join(globalLayout(prefix).modules, pkg.name, 'bin', 'testops.js');
+        const pilot = run(process.execPath, [join(repoRoot,'scripts','verify-independent-api.mjs'),installedBin,consumer],
+          { cwd: consumer, env,timeoutMs:120_000 });
+        assert(pilot.status === 0, '独立验收失败：' + (pilot.stderr || pilot.stdout).slice(0, 2500));
+        d.push(pilot.stdout.trim());
+      });
+    }
+
     scenario('重复安装（幂等）', (d) => {
       const { prefix, cache } = fresh();
       assert(tarball !== undefined, '缺少同源 tarball');

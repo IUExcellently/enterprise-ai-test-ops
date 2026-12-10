@@ -1,0 +1,17 @@
+{
+  "outlineVersion": 1,
+  "sourceId": "DOC-1",
+  "requirements": [
+    {"key": "returns", "title": "查询归还政策和全部样本归还后的业务状态"}
+  ],
+  "criteria": [
+    {"key": "return-policy", "requirement": "returns", "title": "允许归还", "statement": "GET /api/catalog/policy 返回 HTTP 200，响应 JSON 顶层 canReturn 为布尔值 true。", "verification": "automated"},
+    {"key": "returns-complete", "requirement": "returns", "title": "待归还数归零", "statement": "全部样本已完成归还后，GET /api/returns/summary 返回 HTTP 200，响应 JSON 顶层 pendingReturns 为数值 0。", "verification": "automated"}
+  ],
+  "cases": [
+    {"key": "returns-sit", "title": "核对开放归还政策与已归还样本汇总", "testType": "api", "covers": ["return-policy", "returns-complete"], "steps": [
+      {"key": "read-policy", "action": "在已开放归还的合成环境中请求 GET /api/catalog/policy。", "expected": "状态码为 200，JSON 顶层 canReturn 严格等于布尔值 true。"},
+      {"key": "read-summary", "action": "在全部样本均已归还的条件下请求 GET /api/returns/summary。", "expected": "状态码为 200，JSON 顶层 pendingReturns 严格等于数值 0。"}
+    ], "automation": "planned"}
+  ]
+}
