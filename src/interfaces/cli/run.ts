@@ -14,6 +14,7 @@ import {
   type Actor,
   type Evidence,
   type PinnedRef,
+  type Ref,
   type TestCase,
   type TestRun,
   type TestStatus,
@@ -30,6 +31,7 @@ import {
   type ReportedResult,
   type ReporterEvent,
 } from '../../core/run/index.js';
+import { engineAbortReason } from '../../core/run/events.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 import type { CliContext, CliIo } from './io.js';
 
@@ -58,7 +60,7 @@ export const RUN_HELP = [
   '  --retries <0-3>             失败重试次数，默认 0',
   `  --timeout <seconds>         整次执行的超时，默认 ${DEFAULT_TIMEOUT_S}`,
   '  --build-version <v>         被测对象版本；--build-revision <rev> 被测对象提交',
-  '  --secret-env <NAME>         需要在日志中脱敏的环境变量名，可重复',
+  '  --secret-env <NAME>         显式传给测试并在日志脱敏的环境变量，可重复；其他业务变量默认不继承',
   '  --allow-unreviewed          探索运行允许执行未批准的用例',
   '  --json                      标准输出只包含一个 JSON 对象',
   '  -h, --help                  输出本帮助',
@@ -174,12 +176,24 @@ function parseOptions(argv: readonly string[]): Options | 'help' {
 }
 
 /** 同一 ID 的最新版本；同版本有多份副本时优先取不在 runs/ 下的原始文件（作为快照来源）。 */
-function latest(docs: readonly ValidDocument[], kind: ValidDocument['kind'], id: string): ValidDocument | undefined {
+function latest(docs: readonly ValidDocument[], kind: ValidDocument['kind'], id: string, version?: number): ValidDocument | undefined {
   const same = docs.filter((d) => d.kind === kind && d.document.id === id);
   const ver = (d: ValidDocument) => ('version' in d.document ? d.document.version : 0);
   const max = Math.max(...same.map(ver));
-  const top = same.filter((d) => ver(d) === max);
+  const top = same.filter((d) => ver(d) === (version ?? max));
   return top.find((d) => !d.file.startsWith('runs/') && !d.file.includes('/snapshot/')) ?? top[0];
+}
+
+// 不转发未知凭证或宿主的 Node 运行注入配置。两阶段共享相同的最小系统环境。
+function runtimeEnv(names: readonly string[]): NodeJS.ProcessEnv {
+  const keys = [
+    'PATH', 'HOME', 'TMP', 'TEMP', 'TMPDIR', 'SystemRoot', 'WINDIR', 'SystemDrive', 'COMSPEC', 'PATHEXT',
+    'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'LANG', 'LC_ALL', 'TZ', 'DISPLAY', 'PLAYWRIGHT_BROWSERS_PATH',
+    ...names,
+  ];
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of keys) if (process.env[key] !== undefined) env[key] = process.env[key];
+  return env;
 }
 
 const pinned = (d: ValidDocument): PinnedRef => ({ id: d.document.id, version: 'version' in d.document ? d.document.version : 1, digest: d.digest ?? '' });
@@ -280,7 +294,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
       cli: pw.cli,
       cwd: configDir,
       args: ['test', '-c', wrapper, '--list'],
-      env: { ...process.env, TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl },
+      env: { ...runtimeEnv(o.secretEnv), TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl },
       timeoutMs: 120_000,
       ...(signal ? { signal } : {}),
     });
@@ -318,12 +332,26 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
 
   // 6. 基线：用例覆盖的验收标准及其需求
   const chosenCases = plan.items.map((i) => caseDocs.find((d) => d.document.id === i.caseId)).filter((d): d is ValidDocument => !!d);
-  const acDocs = [...new Set(chosenCases.flatMap((d) => (d.document as TestCase).covers.map((c) => c.id)))]
-    .map((id) => latest(docs, 'AcceptanceCriterion', id))
-    .filter((d): d is ValidDocument => !!d);
-  const reqDocs = [...new Set(acDocs.map((d) => (d.document as AcceptanceCriterion).requirement.id))]
-    .map((id) => latest(docs, 'Requirement', id))
-    .filter((d): d is ValidDocument => !!d);
+  const resolveRefs = (kind: 'AcceptanceCriterion' | 'Requirement', refs: readonly Ref[]) => {
+    const unique = new Map<string, ValidDocument>();
+    for (const ref of refs) {
+      const doc = latest(docs, kind, ref.id, ref.version);
+      if (!doc || (ref.digest !== undefined && doc.digest !== ref.digest)) {
+        fail('无法解析基线引用：' + ref.id);
+        continue;
+      }
+      // 门禁策略用稳定 ID 计数；同一运行不能把同 ID 的不同版本合并成覆盖。
+      const previous = unique.get(doc.document.id);
+      if (previous && pinned(previous).version !== pinned(doc).version) {
+        fail('同一运行固定了不同版本：' + ref.id + '；请拆分运行');
+        continue;
+      }
+      unique.set(doc.document.id, doc);
+    }
+    return [...unique.values()];
+  };
+  const acDocs = resolveRefs('AcceptanceCriterion', chosenCases.flatMap((d) => (d.document as TestCase).covers));
+  const reqDocs = resolveRefs('Requirement', acDocs.map((d) => (d.document as AcceptanceCriterion).requirement));
 
   // 7. 脚本摘要：脚本必须位于 Playwright 配置目录内
   const plannedTestIds = new Set(plan.items.flatMap((i) => [...i.tests.values()]));
@@ -401,62 +429,61 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
   const workDir = join(store.dir, '.work');
   const outputDir = join(workDir, 'test-results');
   const eventsFile = join(workDir, 'events.jsonl');
-  store.writeNew('.work/events.jsonl', '');
-  const wrapper = writeWrapperConfig(workDir, o.config, { outputDir, retries: o.retries });
-  const outcome = await executePlaywright({
-    cli: pw.cli,
-    cwd: configDir,
-    args: ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
-    env: { ...process.env, TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
-    timeoutMs: o.timeoutMs,
-    ...(signal ? { signal } : {}),
-  });
-  const { events, rejected } = parseReporterEvents(readFileSync(eventsFile, 'utf8'));
-  if (rejected > 0) report.issues.push({ stage: 'execution', severity: 'warning', message: `Reporter 事件中有 ${rejected} 行无法解析，已丢弃` });
-  const end = events.find((e): e is Extract<ReporterEvent, { type: 'end' }> => e.type === 'end');
-  for (const e of events) if (e.type === 'error') report.issues.push({ stage: 'execution', severity: 'warning', message: `Playwright 报告错误：${redactText(e.message, secretValues(o)).slice(0, 2000)}` });
-  let abortMessage: string | undefined;
-  if (outcome.timedOut) abortMessage = `整次执行超过 ${o.timeoutMs / 1000} 秒，已终止进程组`;
-  else if (outcome.cancelled) abortMessage = '收到中止信号，已终止进程组';
-  else if (!end) abortMessage = `Playwright 没有正常结束（退出码 ${String(outcome.code)}，信号 ${String(outcome.signal)}）`;
-  else if (end.status === 'interrupted' || end.status === 'timedout') abortMessage = `Playwright 运行状态为 ${end.status}`;
-  if (abortMessage) fail(abortMessage, 'execution');
+  try {
+    store.writeNew('.work/events.jsonl', '');
+    const wrapper = writeWrapperConfig(workDir, o.config, { outputDir, retries: o.retries });
+    const outcome = await executePlaywright({
+      cli: pw.cli,
+      cwd: configDir,
+      args: ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
+      env: { ...runtimeEnv(o.secretEnv), TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
+      timeoutMs: o.timeoutMs,
+      ...(signal ? { signal } : {}),
+    });
+    const { events, rejected } = parseReporterEvents(readFileSync(eventsFile, 'utf8'));
+    for (const e of events) if (e.type === 'error') report.issues.push({ stage: 'execution', severity: 'error', message: `Playwright 报告全局错误：${redactText(e.message, secretValues(o)).slice(0, 2000)}` });
+    let abortMessage = engineAbortReason(events, rejected, outcome.code, outcome.signal, plannedTestIds);
+    if (outcome.timedOut) abortMessage = `整次执行超过 ${o.timeoutMs / 1000} 秒，已终止进程组`;
+    else if (outcome.cancelled) abortMessage = '收到中止信号，已终止进程组';
+    if (abortMessage) fail(abortMessage, 'execution');
 
-  // 10. 执行记录与证据
-  const results = new Map<string, ReportedResult[]>();
-  for (const e of events) if (e.type === 'testEnd' && plannedTestIds.has(e.testId)) results.set(e.testId, [...(results.get(e.testId) ?? []), e.result]);
-  const converted = convertRun({
-    runId,
-    ...(projectId ? { project: projectId } : {}),
-    items: plan.items.map((i) => ({ testCase: pinned(chosenCases.find((d) => d.document.id === i.caseId) as ValidDocument), tests: i.tests })),
-    results,
-    completed: abortMessage === undefined,
-    ...(abortMessage ? { abortMessage } : {}),
-    executedBy: program,
-    secrets: secretValues(o),
-    newId: (kind) => createAssetId(kind),
-    now: () => new Date().toISOString(),
-  });
-  for (const exe of converted.executions) {
-    store.writeNew(`executions/${exe.id}.json`, `${JSON.stringify(exe, null, 2)}\n`);
-    report.counts[exe.status] += 1;
-  }
-  for (const planEv of converted.evidence) {
-    const stored = store.storeEvidence(planEv, outputDir);
-    if ('digest' in stored) store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored satisfies Evidence, null, 2)}\n`);
-    else fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
-  }
+    // 10. 执行记录与证据
+    const results = new Map<string, ReportedResult[]>();
+    for (const e of events) if (e.type === 'testEnd' && plannedTestIds.has(e.testId)) results.set(e.testId, [...(results.get(e.testId) ?? []), e.result]);
+    const converted = convertRun({
+      runId,
+      ...(projectId ? { project: projectId } : {}),
+      items: plan.items.map((i) => ({ testCase: pinned(chosenCases.find((d) => d.document.id === i.caseId) as ValidDocument), tests: i.tests })),
+      results,
+      completed: abortMessage === undefined,
+      ...(abortMessage ? { abortMessage } : {}),
+      executedBy: program,
+      secrets: secretValues(o),
+      newId: (kind) => createAssetId(kind),
+      now: () => new Date().toISOString(),
+    });
+    for (const exe of converted.executions) {
+      store.writeNew(`executions/${exe.id}.json`, `${JSON.stringify(exe, null, 2)}\n`);
+      report.counts[exe.status] += 1;
+    }
+    for (const planEv of converted.evidence) {
+      const stored = store.storeEvidence(planEv, outputDir);
+      if ('digest' in stored) store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored satisfies Evidence, null, 2)}\n`);
+      else fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
+    }
 
-  // 11. 运行清单的最终状态
-  const finished: TestRun = {
-    ...manifest,
-    state: abortMessage ? 'aborted' : 'completed',
-    finishedAt: new Date().toISOString(),
-    ...(abortMessage ? { abortReason: { category: outcome.timedOut ? 'timeout' : outcome.cancelled ? 'cancelled' : 'engine-error', message: abortMessage } } : {}),
-  };
-  store.replace(manifestPath, `${JSON.stringify(finished, null, 2)}\n`);
-  store.remove('.work');
-  report.run = { ...report.run, state: finished.state };
+    // 11. 运行清单的最终状态
+    const finished: TestRun = {
+      ...manifest,
+      state: abortMessage ? 'aborted' : 'completed',
+      finishedAt: new Date().toISOString(),
+      ...(abortMessage ? { abortReason: { category: outcome.timedOut ? 'timeout' : outcome.cancelled ? 'cancelled' : 'engine-error', message: abortMessage } } : {}),
+    };
+    store.replace(manifestPath, `${JSON.stringify(finished, null, 2)}\n`);
+    report.run = { ...report.run, state: finished.state };
+  } finally {
+    store.remove('.work');
+  }
 
   // 12. 生成的记录必须通过完整校验：运行目录自带快照，可以单独作为一个资产集合校验
   const check = indexAssets(scanAssetPath(store.dir)).report;

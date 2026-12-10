@@ -5,9 +5,11 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { indexAssets } from '../../core/assets/index.js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { contentDigest, indexAssets } from '../../core/assets/index.js';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
+import { RunStore } from '../../adapters/fs-run-store/index.js';
+import { assess } from '../../core/assessment/model.js';
 import { runRun } from './run.js';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
@@ -161,6 +163,83 @@ describe('testops run：真实执行', { timeout: 120_000 }, () => {
     expect(r.code).toBe(0);
     expect(() => parse(r.stdout)).not.toThrow();
     expect(parse(r.stdout).counts.Passed).toBe(1);
+  });
+
+  it('拒绝重复用例且不创建运行目录', async()=>{
+    const dst=join(root,'runs-duplicate');
+    const result=await run(base(dst,['--case','tc-pass','--case','tc-pass']));
+    expect(result.code).toBe(1);expect(result.stdout).toContain('重复选择用例');
+    expect(existsSync(dst)).toBe(false);
+  });
+  it('正式基线使用引用固定的标准与需求版本和摘要，错误摘要预检不落盘',async()=>{
+    const dir=join(root,'pinned-assets');
+    cpSync(assets,dir,{recursive:true});
+    const origin={method:'manual',createdBy:{type:'human',id:'maintainer'},createdAt:'2026-12-09T00:00:00Z'};
+    const review={status:'approved',approval:{by:{type:'human',id:'maintainer'},at:'2026-12-09T01:00:00Z',scope:'single'}};
+    const req={schemaVersion:1,kind:'Requirement',id:'req-pin',version:1,title:'old',priority:'medium',origin,review};
+    const reqRef={id:req.id,version:1,digest:contentDigest(req)};
+    const ac={schemaVersion:1,kind:'AcceptanceCriterion',id:'ac-pin',version:1,title:'old',statement:'old criterion',requirement:reqRef,origin,review};
+    const acRef={id:ac.id,version:1,digest:contentDigest(ac)};
+    mkdirSync(join(dir,'history'));
+    for(const d of [req,ac]){
+      writeFileSync(join(dir,'history',d.id+'@1.json'),JSON.stringify(d));
+      writeFileSync(join(dir,d.id+'.json'),JSON.stringify({...d,version:2,title:'new'}));
+    }
+    const file=join(dir,'test-cases/tc-pass.yaml');
+    const select=(digest:string)=>writeFileSync(file,tc('tc-pass').replace('covers: []','covers: '+JSON.stringify([{...acRef,digest}])));
+    const args=base(join(root,'runs-pinned'),['--case','tc-pass','--purpose','formal','--gate','gate-it']);args[0]=dir;
+    select(acRef.digest);const result=await run(args);
+    expect(result.code,result.stdout).toBe(0);
+    const report=parse(result.stdout).run!;
+    const manifest=JSON.parse(readFileSync(join(report.dir,report.id+'.json'),'utf8')) as {baseline:{requirements:unknown[];acceptanceCriteria:unknown[]}};
+    expect(manifest.baseline.requirements).toEqual([reqRef]);expect(manifest.baseline.acceptanceCriteria).toEqual([acRef]);
+    expect(readdirSync(join(report.dir,'snapshot'))).toContain('ac-pin@1.json');
+    select('sha256:'+'0'.repeat(64));const rejected=join(root,'runs-bad-digest');args[6]=rejected;
+    expect((await run(args)).code).toBe(1);expect(existsSync(rejected)).toBe(false);
+  });
+  it('预检和执行均不继承未声明的业务变量',async()=>{
+    const config=join(project,'env.config.mjs');
+    writeFileSync(config,"if(process.env.TESTOPS_IT_PRIVATE || process.env.TESTOPS_IT_EXPLICIT!=='shared-for-test')throw Error('env isolation mismatch'); export default {testDir:'./tests',projects:[{name:'node'}]};");
+    vi.stubEnv('TESTOPS_IT_PRIVATE','not-for-child');vi.stubEnv('TESTOPS_IT_EXPLICIT','shared-for-test');
+    try{
+      const args=base(join(root,'runs-env'),['--case','tc-pass','--secret-env','TESTOPS_IT_EXPLICIT']);args[2]=config;
+      const r=await run(args);expect(r.code,r.stdout).toBe(0);
+    }finally{vi.unstubAllEnvs();}
+  });
+  it('正式用例断言通过但全局清理报错：保留观察结果，运行中止且门禁拒绝', async () => {
+    const config=join(project, 'teardown.config.mjs');
+    writeFileSync(config,"export default { testDir: './tests', projects: [{name:'node'}], globalTeardown:'./teardown.mjs' };");
+    writeFileSync(join(project,'teardown.mjs'),"export default function teardown(){throw Error('fixture cleanup unavailable');}");
+    const args=base(join(root,'runs-teardown'),['--purpose','formal','--gate','gate-it','--case','tc-pass']);
+    args[2]=config;
+    const r=await run(args);
+    const report=parse(r.stdout);
+    expect(r.code).toBe(1);
+    expect(report.counts.Passed).toBe(1);
+    expect(report.run?.state).toBe('aborted');
+    expect(report.issues.some(i=>i.severity==='error' && i.message.includes('fixture cleanup unavailable'))).toBe(true);
+    const dir=report.run?.dir??'';
+    const assessment=assess(scanAssetPath(dir));
+    expect(assessment.gate.outcome).toBe('blocked');
+    expect(existsSync(join(dir,'.work'))).toBe(false);
+  });
+
+  it('执行记录写入失败时也清除原始工作目录，不能得到完成状态', async () => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- 调用时显式 original.call(this, ...)
+    const original=RunStore.prototype.writeNew;
+    const fault=vi.spyOn(RunStore.prototype,'writeNew').mockImplementation(function(this:RunStore,path,data){
+      if(path.startsWith('executions/'))throw Error('fixture storage unavailable');
+      return original.call(this,path,data);
+    });
+    try{
+      const r=await run(base(join(root,'runs-store-error'),['--case','tc-pass']));
+      const report=parse(r.stdout);
+      expect(r.code).toBe(1);
+      expect(report.run?.dir).toBeTruthy();
+      const dir=report.run?.dir??'';
+      expect(existsSync(join(dir,'.work'))).toBe(false);
+      expect(assess(scanAssetPath(dir)).gate.outcome).not.toBe('passed');
+    }finally{fault.mockRestore();}
   });
 
   it('整体超时：运行中止，未完成的用例为 Not Run，没有残留进程', async () => {

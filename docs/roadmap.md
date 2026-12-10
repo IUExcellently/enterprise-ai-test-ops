@@ -15,15 +15,22 @@
 | add-quality-gate-and-reports | archived | add-playwright-execution-and-evidence | v0.1 | 确定性门禁、例外放行记录、HTML/Markdown/JSON/JUnit 报告、基于真实失败执行记录的最小缺陷报告 |
 | add-cli-and-install-lifecycle | archived | add-quality-gate-and-reports | v0.1 | 完整 CLI 契约与安装、升级、修复、诊断、卸载、回滚 |
 | add-agent-skills-and-tool-adapters | in-progress | add-cli-and-install-lifecycle | v0.1 | 通用 Skill 与 Claude Code、Codex、Kiro、Qoder 适配及实测记录 |
-| run-v0-1-rc-pilot | in-progress | add-agent-skills-and-tool-adapters | v0.1 | 在独立于本仓库的测试应用上做 RC 试点：干净环境安装、初始化、执行、证据、缺陷报告、门禁、修复后回归、用户配置不被破坏 |
+| prepare-v0-1-versioned-distribution | in-progress | add-cli-and-install-lifecycle | v0.1 | 固定提交、本地预构建包、SHA-256、依赖许可和发布凭证；授权渠道验同一包 |
+| plan-safe-project-setup | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution | v0.1 | 最小接入路径与预演设计，不默认装浏览器、不改配置 |
+| harden-trusted-execution-integrity | in-progress | add-playwright-execution-and-evidence, add-quality-gate-and-reports | v0.1 | 全局执行异常不能放行；显式版本快照、凭证边界和中断清理 |
+| run-v0-1-rc-pilot | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution, harden-trusted-execution-integrity | v0.1 | 在独立于本仓库的测试应用上做 RC 试点：干净环境安装、初始化、执行、证据、缺陷报告、门禁、修复后回归、用户配置不被破坏 |
 | add-ai-case-generation-and-traceability | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 需求到用例和脚本的生成、草稿审核、追溯查询 |
 | add-defect-triage-and-regression | planned | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |
 | add-visual-and-responsive-testing | in-progress | add-playwright-execution-and-evidence | v0.2 | 视觉回归、响应式布局检查、设备与浏览器矩阵 |
+| add-evidence-lifecycle | in-progress | add-playwright-execution-and-evidence | v0.2 / 企业试点前 | 容量、保留、归档、锁定和授权清理；保留历史事实 |
+| validate-isolated-generated-execution | planned | harden-trusted-execution-integrity, add-evidence-lifecycle | v0.2+ / 不可信执行前 | 经过实际验证的隔离；不提前开放任意脚本 |
+| add-ai-test-benchmark | planned | add-demo-target-app, add-ai-case-generation-and-traceability | v0.2 | 人工与 AI 路径分开，隐藏缺陷答案与固定指标分母 |
+| add-enterprise-test-pilot | planned | run-v0-1-rc-pilot, add-evidence-lifecycle, harden-trusted-execution-integrity | v0.2+ | 经授权非生产 SIT/UAT，另验身份、数据、网络、终端与证据管理 |
 | add-figma-design-fidelity | planned | add-visual-and-responsive-testing | v0.3 | Figma 节点与页面元素、计算样式的比对 |
 | add-uat-workflow-and-manual-signoff | planned | add-ai-case-generation-and-traceability | v0.3 | UAT 业务场景、人工验收流程与签字记录 |
 | add-multica-and-notification-integrations | planned | add-defect-triage-and-regression | v0.3 | Multica 任务与缺陷同步、飞书通知、CI 模板 |
 | add-mobile-device-testing | planned | add-visual-and-responsive-testing | v0.4 | Appium 接入、模拟器与真机测试 |
-| add-enterprise-and-offline-distribution | planned | add-cli-and-install-lifecycle | v0.4 | 正式分发渠道 D：CI 构建与质量门禁、预构建 tarball、GitHub Release 与企业制品仓库、版本固定、SHA-256 与发布清单、第三方依赖与许可证声明、供应链安全、升级与回滚、企业内网与离线安装（含运行时依赖、浏览器、系统依赖） |
+| add-enterprise-and-offline-distribution | planned | add-cli-and-install-lifecycle | v0.4 | 企业内网与离线分发（含运行时依赖、浏览器、系统依赖）和企业制品策略，不阻塞 v0.1 普通预构建包 |
 
 后续 Change 的名称和拆分会在进入时根据实际情况调整，调整后同步更新本表。
 
@@ -33,14 +40,17 @@
 
 在示例应用上真实跑通以下流程，并保存验证证据：
 
-1. 通过 Git 地址完成授权安装，`testops doctor` 报告环境可用。
-2. 至少一个真实 AI 工具能识别并调用本项目的 Skill。
+1. 通过实际 HTTPS 或授权制品渠道安装最终版本包，记录 Git 提交、包 SHA-256 与依赖清单；`testops doctor` 和浏览器实际冒烟分别记录。现有固定 Git 安装只能证明现有提交的渠道。
+2. 至少一个真实宿主在独立新会话识别并调用 Skill 完成测试流程；只有安装或发现、需要显式指定子代理、尚未登录的宿主分别记录，不宣称完整支持。
 3. 用结构化用例驱动 Playwright 脚本执行，每条用例都有执行记录和证据。
 4. 预埋缺陷被发现，生成含复现步骤、预期、实际和证据的缺陷报告。
 5. 质量门禁拦截不满足规则的结果；修复后重新执行，门禁通过。
 6. 不依赖任何 AI 模型时，执行、报告、门禁仍可独立运行。
 7. 在 macOS、Linux、Windows 上，以 Node.js 22 与 24 运行统一验证与安装验证，有真实执行记录（远程 CI 或等效的真实环境）；没有证据的平台不声明支持。
-8. `run-v0-1-rc-pilot` 在独立于本仓库的测试应用上完成试点验收。
+8. `run-v0-1-rc-pilot` 在独立于本仓库的测试应用对同一制品完成检查，包括升级/回滚和配置保护；版本变更后重验。
+9. 不可信脚本不得直接执行；异常全局退出、测试资产契约失配或证据无法核验时不得放行。正式远程发布需要单独授权。
+
+上述条件及 P0/P1 缺陷阻塞 RC 放行。草案、追溯、受限计划和视觉切片可随预发布包验证，但完整 v0.2 Change、未申请支持的宿主及企业网络不阻塞 v0.1；企业数据试点必须先通过证据和执行边界审查。
 
 第 4 条的缺陷报告指最小缺陷报告：由确定性程序根据真实失败的执行记录生成，记录关联需求与用例、环境、执行版本、前置条件、复现步骤、预期、实际、失败状态、证据和初步分类；未做重复复现或根因确认时如实标注。AI 缺陷分析、智能去重、自动复现和回归范围分析属于 v0.2。
 
@@ -51,15 +61,14 @@
 ## 已知问题与技术债务
 
 - TypeScript 锁定在 6.0.x：`typescript-eslint` 8.75 尚不支持 TypeScript 7。升级条件是其 peer 依赖范围覆盖 7.x。
-- `skills` CLI 1.10.1 要求 Node 22.20.0 以上，本机开发环境为 22.18.0。在 `add-agent-skills-and-tool-adapters` 中处理。
-- CI 配置 `.github/workflows/ci.yml` 暂未推送到远程仓库：推送用的 GitHub Token 缺少 `workflow` 权限，经用户决定暂不推送该文件，文件只保留在维护者本地。因此 `engineering-baseline` 中的"跨平台持续集成配置"需求在远程仓库中暂未满足，远程 CI 从未运行，跨平台兼容只在本机 macOS 和 Node 22 上验证过。Token 具备 `workflow` 权限后单独提交该文件。
-- npm 10 在 `npm install -g git+<地址>` 时不会为 `prepare` 安装开发依赖（本机复现，见 ADR-0003）。当前通过渠道 A（`dist/` 入库）解决，正式渠道 D 在 `add-enterprise-and-offline-distribution` 中实现。
+- 安装与发现：仓库自带项目适配，不依赖第三方 `skills` CLI。Codex、Claude Code 和 Qoder 有历史真实发现证据，Kiro 发现待登录；逐级见[能力矩阵](v0.1-capability-matrix.md)。
+- 远程工作流尚无已核对的 CI 运行记录。R3 在真实 macOS arm64、Debian x86_64、Windows 11 ARM64 上分别覆盖 Node 22/24，浏览器实跑与条件跳过见试点记录；不能沿用为新版本候选证据。
+- npm 10 在 `npm install -g git+<地址>` 时不会为 `prepare` 安装开发依赖（本机复现，见 ADR-0003）。当前通过渠道 A（`dist/` 入库）解决，普通预构建包在 `prepare-v0-1-versioned-distribution` 实现。
 - 渠道 A 当前只验证了"无需编译""无需开发依赖"两种场景；"企业内网""完全离线"两种场景在引入运行时依赖和浏览器后需要重新设计，尚未声明支持。
-- npm 11 下的 Git 安装行为；2026-12-09 已在本机 macOS 上用 Node 24.23.0（npm 11.21.3）官方二进制通过 `npm run verify` 与 `npm run verify:install`（见 `add-demo-target-app` 的 `verification.md`），其他平台未验证。
-- 真实远程安装：2026-12-09 从 GitHub 按 Commit 安装成功（见 `add-demo-target-app` 的 `baseline-review.md`），但 npm 使用了本机的 SSH 凭证；没有 SSH 凭证时能否回退到 HTTPS 未验证，在 `add-cli-and-install-lifecycle` 中处理。
+- 历史无 SSH 的 HTTPS 验证基于环回服务和预热缓存；当前远程基线和最终版本包的冷安装必须分别记录。
 - 自 `define-core-test-asset-model` 起有 7 个运行时依赖包，Git 安装需要访问 npm registry 或镜像。Git 安装时 `package-lock.json` 对安装方不生效，直接依赖已精确锁定，但 `ajv` 的 4 个传递依赖按版本范围解析；在 `add-enterprise-and-offline-distribution` 中用 `npm-shrinkwrap.json` 或预打包处理（ADR-0007）。
-- 资产中的批准记录是文件里的声明，不等同于身份认证；签名或提交者核对尚未设计（ADR-0008）。
+- 资产中的批准记录是文件里的声明，不等同于身份认证；常规资产审批不是身份认证（ADR-0008）；独立人工例外已支持受信公钥核验，不替代资产审核。
 - 示例应用测试资产由 AI 编写，审核状态为 `in-review`，需要人类维护者批准后才能作为正式运行的依据；在此之前只能用于探索性运行。
 - 执行隔离：`testops run` 在独立进程组中执行、有整体超时，但不是代码沙箱，不拦截浏览器请求、不限制脚本访问网络和文件系统。容器或虚拟机隔离需要容器运行时，本机没有，尚未实现（ADR-0009）。
 - `testops run` 只验证了 Playwright 1.65.2、`.mjs` 配置；macOS 已实测 Chromium、Firefox、WebKit 的交互遮挡对照。TypeScript 配置和真实移动设备仍须专门验证。
-- 证据没有体积上限、保留周期和清理命令。
+- 证据没有完整容量与保留治理；`add-evidence-lifecycle` 在真实企业试点之前完成，不通过删除失败证据减小体积。

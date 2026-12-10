@@ -82,6 +82,7 @@ export function assess(scan: AssetScan) {
   const criteriaById = new Map(criteria.map((a) => [a.id, a]));
   const requirementsById = new Map(requirements.map((r) => [r.id, r]));
   const pinsById = new Map(allPins.map((p) => [p.id, p]));
+  if (pinsById.size !== allPins.length) return invalid(['ambiguous-asset-version']);
   const matches = (r: { id: string; version?: number; digest?: string }, type: 'Requirement' | 'AcceptanceCriterion') => {
     const p = pinsById.get(r.id);
     return (

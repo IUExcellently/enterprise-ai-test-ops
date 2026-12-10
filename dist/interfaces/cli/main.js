@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { ExitCode } from '../../shared/exit-codes.js';
 import { runAssessment } from './assessment.js';
 import { runBootstrap } from './bootstrap.js';
+import { runSetup } from './setup.js';
 import { runSkills } from './skills.js';
 import { runRun } from './run.js';
 import { runTrace } from './trace.js';
@@ -18,6 +19,7 @@ const HELP_TEXT = (ctx) => [
     '  testops <命令> [参数]',
     '',
     '命令：',
+    '  setup --project <dir> --tool <tool> [--apply]   预演或执行项目接入',
     '  skills install|status|uninstall --tool <tool> --project <dir>   项目级 Skill 接入',
     '  lifecycle <操作> --prefix <dir> [--apply]   专用前缀安装管理',
     '  exception <run-dir> --digest | <审签参数>   核验独立例外记录',
@@ -49,6 +51,8 @@ export function runCli(argv, ctx, io, signal) {
         return runException(argv.slice(1), io);
     if (argv[0] === 'plan')
         return runPlan(argv.slice(1), ctx, io);
+    if (argv[0] === 'setup')
+        return runSetup(argv.slice(1), ctx, io);
     if (argv[0] === 'skills')
         return runSkills(argv.slice(1), io);
     if (argv[0] === 'init' || argv[0] === 'doctor')

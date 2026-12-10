@@ -70,7 +70,10 @@ export function buildRunPlan(
   let chosen: CaseCandidate[];
   if (selected.length > 0) {
     chosen = [];
+    const seen = new Set<string>();
     for (const id of selected) {
+      if (seen.has(id)) { problems.push('重复选择用例 ' + id); continue; }
+      seen.add(id);
       const c = caseById.get(id);
       if (!c) problems.push(`用例 ${id} 不存在`);
       else if (!c.automated) problems.push(`用例 ${id} 的自动化状态不是 automated`);

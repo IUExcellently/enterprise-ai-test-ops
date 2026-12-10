@@ -1,0 +1,4 @@
+- [ ] 制作本地候选包，验证版本、来源、摘要、依赖和文件清单。
+- [ ] 用同一制品在真实平台复验安装、升级、回滚和浏览器；跳过单列。
+- [ ] 获授权后在实际 HTTPS 渠道从空缓存验证最终候选包；未授权保持阻塞。
+- [ ] 运行 npm run verify、npm run verify:install 和 openspec-cn validate --strict，记录 verification.md，归档时同步路线图与 CHANGELOG。

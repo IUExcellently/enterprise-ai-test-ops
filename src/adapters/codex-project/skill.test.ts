@@ -51,3 +51,48 @@ describe.each(Object.keys(folders) as SkillTool[])('%s 隔离项目安装与卸�
     expect(readFileSync(join(dest,'SKILL.md'),'utf8')).toBe('用户已修改');
   });
 });
+
+import { createHash } from 'node:crypto';
+describe('带内容摘要的安装收据',()=>{
+  let root:string;
+  const relative='.agents/skills/testops-web-sit/SKILL.md';
+  const current=readFileSync(new URL('../../../skills/testops-web-sit/SKILL.md',import.meta.url));
+  const old=Buffer.from('前一版本的合成 Skill');
+  const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
+  const receipt=(...b:Buffer[])=>'enterprise-ai-test-ops:v2:'+relative+'\n'+b.map(sha).join('\n')+'\n';
+  const path=()=>join(root,'.agents/skills/testops-web-sit');
+  const seed=(bytes:Buffer,stamp:string,name='.testops-managed-v2')=>{
+    mkdirSync(path(),{recursive:true});writeFileSync(join(path(),'SKILL.md'),bytes);writeFileSync(join(path(),name),stamp);
+  };
+  beforeEach(()=>{root=realpathSync(mkdtempSync(join(tmpdir(),'skill-ver-')));});
+  afterEach(()=>rmSync(root,{recursive:true,force:true}));
+  it('按旧版摘要预演、实际升级，或直接卸载内容完好的旧版本',()=>{
+    seed(old,receipt(old));
+    expect(projectSkill('codex',root,'status',false).state).toBe('outdated');
+    expect(projectSkill('codex',root,'install',true).state).toBe('upgrade-planned');
+    expect(readFileSync(join(path(),'SKILL.md'))).toEqual(old);
+    expect(projectSkill('codex',root,'install',false).state).toBe('upgraded');
+    expect(readFileSync(join(path(),'SKILL.md'))).toEqual(current);
+    expect(readFileSync(join(path(),'.testops-managed-v2'),'utf8')).toBe(receipt(current));
+    projectSkill('codex',root,'uninstall',false,true);seed(old,receipt(old));
+    expect(projectSkill('codex',root,'uninstall',false,true).state).toBe('removed');
+  });
+  it('双摘要写入后无论中断在替换前后，重试都收敛为单摘要',()=>{
+    for(const bytes of [old,current]){
+      seed(bytes,receipt(old,current));
+      projectSkill('codex',root,'install',false);
+      expect(readFileSync(join(path(),'.testops-managed-v2'),'utf8')).toBe(receipt(current));
+      projectSkill('codex',root,'uninstall',false,true);
+    }
+  });
+  it('旧版无摘要收据仅在与当前发行内容严格一致时迁移，否则拒绝',()=>{
+    const v1='enterprise-ai-test-ops:v1:'+relative+'\n';
+    seed(old,v1,'.testops-managed-v1');
+    expect(()=>projectSkill('codex',root,'install',false)).toThrow();
+    expect(()=>projectSkill('codex',root,'uninstall',false,true)).toThrow();
+    expect(readFileSync(join(path(),'SKILL.md'))).toEqual(old);
+    writeFileSync(join(path(),'SKILL.md'),current);
+    expect(projectSkill('codex',root,'install',false).state).toBe('migrated');
+    expect(readdirSync(path()).sort()).toEqual(['.testops-managed-v2','SKILL.md']);
+  });
+});

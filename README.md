@@ -4,7 +4,10 @@ AI 原生、可独立运行的企业级自动化测试基础设施。AI 负责�
 
 ## 当前状态
 
-**开发中。** 目前可用：测试资产的数据契约与校验（7 类核心资产的 JSON Schema，见 [schemas/README.md](schemas/README.md)，以及 `testops validate`），和 Playwright 测试执行与证据采集（`testops run`）。质量门禁、报告、缺陷报告和安装管理命令仍在计划中，进度见 [docs/roadmap.md](docs/roadmap.md)。
+**v0.1 预发布开发中，尚未发布。** 核心 CLI 已实现资产校验、可信 Playwright 脚本执行、证据、质量门禁、报告与候选缺陷，以及初始化、诊断和专用前缀安装生命周期。四种宿主可安装项目级 Skill，真实发现和实际调用的证明不同；见[兼容性与能力矩阵](docs/v0.1-capability-matrix.md)。
+
+结构化提纲生成草案、追溯、合成表单计划以及交互/区域像素检查是独立切片，不代表任意需求自动执行、真实业务 SIT/UAT、整页视觉回归或代码沙箱。详见[路线图](docs/roadmap.md)。
+
 ## 校验测试资产
 ```bash
 testops validate <path> [--json]
@@ -28,7 +31,7 @@ testops run <assets-dir> --playwright-config <file> --base-url <url> [--json]
 - 先校验资产目录，检查用例与 Playwright 测试的映射，全部通过后才创建运行目录 `<assets-dir>/runs/<run-id>/`（可用 `--runs-dir` 指定）。
 - Playwright 测试用标签 `@<测试用例 ID>` 声明它实现的用例，例如 `test('正常登录', { tag: '@tc-auth-001' }, ...)`；每个 Playwright 项目是一个配置。
 - Playwright 从 `--playwright-config` 所在项目中解析，AI TestOps 不自带 Playwright 和浏览器。该项目需要 `npm install --save-dev @playwright/test` 和 `npx playwright install chromium`。
-- 运行目录包含运行快照（固定版本的用例、验收标准、需求、门禁策略原样副本）、运行清单、执行记录和证据。截图、Trace 等证据标为机密、未脱敏；文本日志按规则脱敏，`--secret-env NAME` 声明的环境变量值会被替换。
+- 运行目录包含运行快照（固定版本的用例、验收标准、需求、门禁策略原样副本）、运行清单、执行记录和证据。截图、Trace 等证据标为机密、未脱敏；文本日志按规则脱敏。`--secret-env NAME` 显式传递测试所需环境变量并尝试从文本中遮盖其值；非基础运行环境的其他变量默认不传递。不要传入非测试凭证或命令注入型环境选项。
 - 退出码 `0` 只表示自动化测试全部通过，不代表质量门禁通过或业务验收通过。
 
 **安全边界：** 被执行的脚本是你项目中的代码。它们在独立子进程中运行、有整体超时（`--timeout`，默认 1800 秒），超时后整个进程组被终止；生产环境标识（`prod`、`production`、`prd`）会被拒绝。但这不是代码沙箱，不限制脚本访问网络和文件系统，只应执行你信任的脚本。正式运行（`--purpose formal`）只执行已批准的用例；执行未批准的用例需要 `--allow-unreviewed`。设计见 [docs/adr/0009-playwright-execution-architecture.md](docs/adr/0009-playwright-execution-architecture.md)。
@@ -39,7 +42,7 @@ testops run <assets-dir> --playwright-config <file> --base-url <url> [--json]
 node examples/demo-target-app/server/main.mjs --port 4199 --control-token local-demo-token-0001 &
 DEMO_CONTROL_TOKEN=local-demo-token-0001 node bin/testops.js run examples/demo-target-app/testops \
   --playwright-config examples/demo-target-app/playwright.config.mjs --base-url http://127.0.0.1:4199 \
-  --allow-unreviewed --runs-dir /tmp/testops-runs
+  --allow-unreviewed --secret-env DEMO_CONTROL_TOKEN --runs-dir /tmp/testops-runs
 ```
 
 ## 初始化与环境诊断
@@ -53,6 +56,13 @@ testops doctor --project /absolute/path/to/project --profile web --json
 
 使用已存在、没有链接别名的真实项目路径；初始化只创建 `.testops/` 中的清单、指引和目录，不覆盖冲突文件或改项目包配置。诊断只读，不安装、不启动浏览器；浏览器未实测时 Web 检查会明确返回未知，不能视为可运行。
 
+## 项目接入
+```bash
+testops setup --project /absolute/path/to/project --tool codex --profile core --json
+testops setup --project /absolute/path/to/project --tool codex --profile core --apply --json
+```
+默认只读。确认后 `--apply` 仅初始化项目并安装所选 Skill，不安装依赖、不启动浏览器、不修改全局配置。需要检查 Web 清单时改为 `--profile web`；详情见[接入与发布手册](docs/v0.1-release.md)。
+
 ## 项目级测试工作流
 
 ```bash
@@ -64,7 +74,7 @@ testops trace /absolute/path/to/project/.testops/assets --json
 testops draft ./outline.json --out /absolute/path/to/project/.testops/review-draft --dry-run --json
 ```
 
-项目级安装可选 `codex`、`claude`、`kiro` 或 `qoder`。重复安装不会覆盖不同内容；卸载预演后显式 `--apply`，只移除本工具管理且未改动的文件。已在隔离项目验证 Codex、Claude Code、Qoder 可以实际发现 Skill；Kiro 落盘通过，但运行时扫描受登录限制。发现不等于各工具已经完成在线模型调用。`trace` 只读列出需求、验收标准和用例的版本、审核、自动化声明及缺口；不能证明用例已运行。已有可信测试脚本可跟随 Skill 对接用例。只有原始需求时起草用例并保留需确认的预期；未经审核的生成脚本不得自动执行。
+项目级安装可选 `codex`、`claude`、`kiro` 或 `qoder`。重复安装幂等；除非能用安装收据证明是未改动的旧版，否则不会覆盖不同内容。卸载预演后显式 `--apply`，只移除本工具管理且未改动的文件。对无摘要且内容与当前版本不同的历史收据，用原安装版本核对后处理，不会自动接管。已在隔离项目验证 Codex、Claude Code、Qoder 可以实际发现 Skill；Kiro 落盘通过，但运行时扫描受登录限制。发现不等于各工具已经完成在线模型调用。`trace` 只读列出需求、验收标准和用例的版本、审核、自动化声明及缺口；不能证明用例已运行。已有可信测试脚本可跟随 Skill 对接用例。只有原始需求时起草用例并保留需确认的预期；未经审核的生成脚本不得自动执行。
 
 `draft` 接受由 AI 或人整理的受限 JSON 提纲（[示例](openspec/changes/add-ai-case-generation-and-traceability/outline-example.json)）。移除 `--dry-run` 才写入：父目录须已存在，目标目录须不存在。Windows 下草案提交使用系统 PowerShell 的无覆盖目录移动。输出始终为待审草案，不生成可执行脚本或审批，并保留缺少用例的验收项。原始需求的语义提炼由 AI 或人完成，CLI 不直接调用模型。
 
@@ -143,18 +153,14 @@ testops lifecycle install --prefix <existing-empty-dir> --artifact <trusted.tgz>
 
 ## 安装（当前阶段）
 
-当前阶段通过 Git 地址安装。仓库中已包含预构建的 `dist/`，安装时不需要编译，也不需要开发依赖；npm 会从 registry（或你配置的镜像）自动安装 7 个运行时依赖包（`ajv`、`ajv-formats`、`yaml` 及其依赖）：
+现有远程开发基线按已知提交固定（该基线版本为 `0.0.0`，不是新的 alpha 包）。使用专用目录，避免改动全局 npm 安装：
 
 ```bash
-npm install -g git+https://github.com/IUExcellently/enterprise-ai-test-ops.git
-testops --version
+npm install --prefix ./testops-tools --ignore-scripts 'git+https://github.com/IUExcellently/enterprise-ai-test-ops.git#55cc7a45c412737de77c72975987b9ce489e43e6'
+./testops-tools/node_modules/.bin/testops --version
 ```
 
-可以在地址后加 `#<commit>` 或 `#<tag>` 固定版本。如果仓库设为私有，安装前需要本机 Git 已具备该仓库的访问权限。
-
-当前限制：
-- 这只是开发阶段的安装渠道。正式产品会提供带 SHA-256 校验的预构建包，计划中。
-- 企业内网和完全离线安装尚未支持；安装需要能访问 npm registry 或镜像来获取运行时依赖。
+Windows PowerShell 可调用对应的 `testops.cmd`。普通预构建版本包、制品摘要、兼容性和放行记录见[发布手册](docs/v0.1-release.md)。新制品只有获得授权后才会通过正式渠道分发。运行时依赖需要 npm registry 或批准的镜像；企业内网镜像和完全离线交付不属于 v0.1。
 
 ## 从源码开发
 

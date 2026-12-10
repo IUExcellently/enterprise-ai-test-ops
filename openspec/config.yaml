@@ -7,7 +7,7 @@ context: |
   分工：AI 负责分析、规划、生成、调度；执行、断言、证据、统计、质量门禁由确定性程序负责。
   技术栈：TypeScript（严格模式、ESM）、Node.js >=22.12.0、npm（package-lock.json）、Vitest、ESLint、dependency-cruiser。
   结构：单包分层，src/interfaces -> src/core|adapters|integrations -> src/shared；core 不依赖外层。
-  分发：分阶段双渠道。当前为渠道 A（预构建 dist/ 入库，Git 地址安装无需编译与开发依赖，禁止 prepare 等安装时构建脚本）；正式渠道 D 为带 SHA-256 的预构建 tarball，后续实现。暂不发布 npm registry。
+  分发：分阶段双渠道。当前为渠道 A（预构建 dist/ 入库，Git 地址安装无需编译与开发依赖，禁止 prepare 等安装时构建脚本）；普通渠道 D 为带 SHA-256 的预构建 tarball；制品实测与授权发布分离，企业内网/离线后续。暂不发布 npm registry。
   构建：修改 src/ 后运行 npm run build:dist，dist/ 禁止手工修改，由 npm run check:dist 校验。
   语言：文档、OpenSpec 产出物、代码注释使用中文；标识符、协议字段、命令使用英文。
   统一验证：npm run verify；安装路径改动另需 npm run verify:install。

@@ -147,7 +147,7 @@ function parseEvent(v: unknown): ReporterEvent | undefined {
     case 'error':
       return { type: 'error', message: str(v['message']) ?? '未知错误' };
     case 'end':
-      return { type: 'end', status: str(v['status'], 64) ?? 'unknown' };
+      return typeof v['status'] === 'string' && ['passed', 'failed', 'interrupted', 'timedout'].includes(v['status']) ? { type: 'end', status: v['status'] } : undefined;
     default:
       return undefined;
   }
@@ -171,4 +171,21 @@ export function parseReporterEvents(text: string): { events: ReporterEvent[]; re
     else rejected += 1;
   }
   return { events, rejected };
+}
+
+/** 全局错误或协议/进程终结不一致时，已观察到的用例仍可报告，但整次运行不可作为完成的正式运行。 */
+export function engineAbortReason(events: readonly ReporterEvent[], rejected: number, code: number | null, signal: string | null, planned: ReadonlySet<string>): string | undefined {
+  if (events.some(e => e.type === 'error')) return 'Playwright 报告全局错误';
+  if (rejected) return 'Reporter 事件不完整或无法解析';
+  if (events[0]?.type !== 'begin' || events.filter(e => e.type === 'begin').length !== 1) return 'Reporter 缺少唯一的开始事件';
+  const end = events.at(-1);
+  if (end?.type !== 'end' || events.filter(e => e.type === 'end').length !== 1) return 'Reporter 缺少唯一且有效的终结事件';
+  if (signal !== null || code === null) return 'Playwright 进程非正常退出';
+  if (end.status === 'passed' && code === 0) return;
+  if (end.status === 'failed' && code === 1) {
+    const final = new Map<string, ReportedResult>();
+    for (const e of events) if (e.type === 'testEnd' && planned.has(e.testId)) final.set(e.testId, e.result);
+    if ([...final.values()].some(r => r.status === 'failed' || r.status === 'timedOut')) return;
+  }
+  return `Playwright 终结状态 ${end.status} 与退出码 ${code} 未形成可核验的测试结论`;
 }

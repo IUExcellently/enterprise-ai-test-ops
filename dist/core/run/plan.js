@@ -42,7 +42,13 @@ export function buildRunPlan(cases, listed, allProjects, selected, projectFilter
     let chosen;
     if (selected.length > 0) {
         chosen = [];
+        const seen = new Set();
         for (const id of selected) {
+            if (seen.has(id)) {
+                problems.push('重复选择用例 ' + id);
+                continue;
+            }
+            seen.add(id);
             const c = caseById.get(id);
             if (!c)
                 problems.push(`用例 ${id} 不存在`);
