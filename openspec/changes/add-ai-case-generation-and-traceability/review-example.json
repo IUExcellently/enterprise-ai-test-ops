@@ -1,0 +1,1 @@
+{"reviewVersion":1,"caseId":"tc-nickname-limit","target":"http://127.0.0.1:4173/profile","operations":["fill","expect-value","click","expect-text"],"includeScript":false}

@@ -12,3 +12,7 @@
 ## 4. 后续范围与集成
 - [ ] 4.1 动态区域/字体漂移策略及真实项目人工基线；按路线图扩展浏览器/设备矩阵，使用真实差异和正常对照验收。
 - [ ] 4.2 完整变更归档前运行 npm run verify、openspec-cn validate add-visual-and-responsive-testing --strict，记录 verification.md；同步路线图和 CHANGELOG。
+
+## 5. 页面整体横向溢出（v0.2 独立切片）
+- [x] 5.1 发布子路径提供只读双样本探测；不把局部滚动、容器裁剪和不可判定混同。
+- [x] 5.2 通过公开子路径，在 Chromium 的两个视口运行正常、故障、恢复及裁剪对照，记录截图和测量结果（见 verification-layout.md）。

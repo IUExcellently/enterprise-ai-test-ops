@@ -168,6 +168,12 @@ npm install --prefix ./testops-tools --ignore-scripts 'git+https://github.com/IU
 
 Windows PowerShell 可调用对应的 `testops.cmd`。普通预构建版本包、制品摘要、兼容性和放行记录见[发布手册](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/v0.1-release.md)。新制品只有获得授权后才会通过正式渠道分发。运行时依赖需要 npm registry 或批准的镜像；企业内网镜像和完全离线交付不属于 v0.1。
 
+### v0.2 开发预览：审核交接与横向溢出
+
+在独立合成项目中，先保留需求原文及生成草案。用 `testops review-bundle review.json --json` 取得绑定需求、用例、目标与文件摘要的只读回执。它不是执行授权；脚本模式只能声明待人工核对的操作，不执行脚本，也不输出文件正文。受限计划批准与本命令的交接摘要不能互换。
+
+`ai-testops/playwright/ui-layout` 提供页面根横向溢出探针：整页超宽、内部滚动区与垂直布局分别判断；裁剪或采样不稳定标为不可判定。当前证据限于合成 Chromium 双视口，不是全量视觉检测或真机验收。
+
 ## 从源码开发
 
 ```bash

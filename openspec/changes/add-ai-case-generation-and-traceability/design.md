@@ -16,3 +16,10 @@ plan 表单层：输入 JSON UTF-8 最大 8192 字节，根只接受 planVersion
 ```
 
 可替换：title（1–48 ASCII 字母、数字或空格）、label（1–40 同类字符）、field name（nick/nickname/value）、maxlength（1–16）、button（见上文）、status（Ready/Saved/Required）。提交只含一个 `name=A...` 合成字段；不会转发用户 cookie 或应用响应头。其他结构、重定向、主动资源拒绝，不回显页面。固定入口无任意 goto。该契约不是通用 HTML 应用录制器或生产测试工具。
+
+### 合成项目审核交接
+在独立合成目录准备 `outline.json`、`plan.json`、`review.json`（格式分别见本 Change 的三个 example），可选择 `generated.spec.ts`。从该目录执行 `testops review-bundle review.json --json`。审核者就地打开原件，核对业务预期、计划与脚本是否一致，并重新生成摘要比较。拒绝符号链接、硬链接、非常规文件、无效或超长输入（清单 4 KiB、提纲 128 KiB、计划 8 KiB、脚本 64 KiB）。不扫描仓库，不执行脚本，不保存审批、不将交接摘要用作执行令牌。单用例范围是审核者待确认的声明，不是对脚本行为的证明；生成期间不应并发修改目录。现有提纲和计划示例仅示范格式，并非业务断言一致的证明。
+
+清单可另设 `includeRequirements: true`，从固定 `requirements.md` 读取最多 128 KiB 原始字节，仅纳入长度与摘要。未选入时不读取，也不声称原始需求已绑定；选择后缺失即失败。此项不推断需求语义覆盖。
+
+对没有受限计划的合成脚本使用 `mode: "script-only"` 并指定 `includeScript: true`；不读取或声称验证 plan.json。此时 operations 仅为作者声明的计划操作（当前枚举 fill、click、expect-value、expect-text），由人按脚本原文核对，不能视为已限制代码能力。生产、业务目标和任意脚本运行均不在范围内。

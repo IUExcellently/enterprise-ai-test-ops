@@ -12,6 +12,7 @@ import { runDraft } from './draft.js';
 import { runLifecycle } from './lifecycle.js';
 import { runException } from './exception.js';
 import { runPlan } from './plan.js';
+import { runReviewBundle } from './review-bundle.js';
 import { runValidate } from './validate.js';
 
 // 类型原先定义在本文件，移到 io.ts 是为了避免与 validate.ts 形成循环依赖；这里保留导出，已有导入方不受影响
@@ -35,6 +36,7 @@ const HELP_TEXT = (ctx: CliContext): string =>
     '  doctor [--project <dir>] [--profile core|web] [--json]   只读环境诊断',
     '  gate <run-dir> [--json]     对运行快照执行质量门禁',
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
+    '  review-bundle review.json [--json]   只读生成审核绑定摘要（不批准、不执行）',
     '  draft <outline.json> --out <new-dir> [--dry-run] [--json]   创建待审资产草案',
     '  trace <assets-dir> [--json]    只读查看需求、验收及用例的追溯关系',
     '  validate <path> [--json]   校验测试资产文件（运行 testops validate --help 查看说明）',
@@ -60,6 +62,7 @@ export function runCli(argv: readonly string[], ctx: CliContext, io: CliIo, sign
   if (argv[0] === 'skills') return runSkills(argv.slice(1),io);
   if (argv[0] === 'init' || argv[0] === 'doctor') return runBootstrap(argv[0], argv.slice(1), io);
   if (argv[0] === 'gate' || argv[0] === 'report') return runAssessment(argv[0],argv.slice(1),io);
+  if (argv[0] === 'review-bundle') return runReviewBundle(argv.slice(1), io);
   if (argv[0] === 'draft') return runDraft(argv.slice(1), ctx, io);
   if (argv[0] === 'trace') return runTrace(argv.slice(1), ctx, io);
   if (argv[0] === 'validate') return runValidate(argv.slice(1), ctx, io);
