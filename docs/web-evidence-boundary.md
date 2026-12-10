@@ -21,3 +21,5 @@
 固定依赖 Playwright Test 1.65.2 的 `lib/index.js` 中，自动 fixture 的 `ArtifactsRecorder.didFinishTest()` 对失败调用 `buildErrorContext`，向测试产物目录写入再附加 `error-context.md`；通用 Reporter 收到该附件后将它传给证据入库。错误摘要可包含异常、源码和可能的可访问性快照；这并不证明两份历史摘要实际含有这些快照。`PLAYWRIGHT_NO_COPY_PROMPT` 只跳过主动页面快照，关闭截图、Trace 和录像也不能关闭整个摘要生成。
 
 修复后采用不加载 Playwright Test 自动 fixture 的固定 Playwright Core Chromium 工作者。工作者以私有临时目录运行，只写声明的观测、失败 PNG；运行结束后清理工作区。入库前同时验证事件状态、名称、准确 MIME、固定视口路径、JSON 字段/摘要或 PNG 字节；未知文件、日志、失效的附件、内容漂移等以无正文的结构化原因阻断运行。入库仍受容量、脱敏及摘要规则约束。操作系统和浏览器内部瞬时文件不属于附件清单，本方案不是系统沙箱。旧执行审核摘要不可用，新执行版本必须独立复验。
+
+修复后的独立审批复验已通过上述证据边界：三轮仅 6 份逐视口观测和 2 张故障截图，未发现额外附件；双视口回归均确认恢复。首次原始记录未修改。该结论适用于已核验的固定 macOS Chromium 合成试点，不推广到任意 Playwright 脚本或其他平台。
