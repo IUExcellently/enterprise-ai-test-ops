@@ -1,6 +1,6 @@
 {
   "name": "ai-testops",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.0-alpha.2",
   "description": "AI 原生企业级自动化测试基础设施：AI 负责分析与生成，确定性引擎负责执行、证据与质量门禁。",
   "license": "Apache-2.0",
   "type": "module",

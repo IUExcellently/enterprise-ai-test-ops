@@ -7,6 +7,26 @@ const statuses = ['Passed', 'Failed', 'Error', 'Blocked', 'Skipped', 'Not Run', 
 export const safeText = (s) => printable(redactText(s, []).replace(/(?:https?:\/\/|(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp|var)\/)|artifacts\/)[^\s<>"']+/gi, '[位置已省略]'), 320);
 const key = (id, config) => id + ':' + config;
 const refKey = (r) => r.id + '@' + r.version + ':' + r.digest;
+// 比较原始记录，避免脱敏或截断导致误归并；原始断言文本不进入分组输出。
+export function correlateCandidates(observations) {
+    const buckets = new Map();
+    for (const item of observations) {
+        if (!item.expected.trim() || !item.actual.trim())
+            continue;
+        const key = JSON.stringify([item.caseId, item.step, item.assertion, item.expected, item.actual]);
+        const members = buckets.get(key) ?? [];
+        members.push(item);
+        buckets.set(key, members);
+    }
+    return [...buckets.values()]
+        .filter((members) => new Set(members.map((m) => m.configuration)).size > 1)
+        .map((members) => ({
+        status: 'suspected',
+        caseId: members[0].caseId,
+        candidateIds: members.map((m) => m.id).sort(compareText),
+        rootCause: null,
+    }));
+}
 export function assess(scan) {
     const { documents, report } = indexAssets(scan);
     const invalid = (reasons) => ({
@@ -84,6 +104,7 @@ export function assess(scan) {
     const counts = Object.fromEntries(statuses.map((s) => [s, 0]));
     const rows = [];
     const candidates = [];
+    const observations = [];
     let attempts = 0, retries = 0, missing = 0;
     for (const item of run.plan)
         for (const configuration of item.configurations) {
@@ -119,8 +140,13 @@ export function assess(scan) {
             });
             if (e?.status === 'Failed') {
                 const attempt = e.attempts.findLast((a) => a.status === 'Failed');
-                const failed = attempt?.steps.flatMap((s) => s.assertions ?? []).find((q) => !q.passed);
-                if (attempt && failed)
+                const step = attempt?.steps.find((s) => s.assertions?.some((q) => !q.passed));
+                const failed = step?.assertions?.find((q) => !q.passed);
+                if (attempt && step && failed) {
+                    observations.push({
+                        id: 'candidate:' + e.id, caseId: c.id, configuration, step: step.id,
+                        assertion: failed.id, expected: failed.expected, actual: failed.actual,
+                    });
                     candidates.push({
                         id: 'candidate:' + e.id,
                         runId: run.id,
@@ -139,6 +165,7 @@ export function assess(scan) {
                         severity: null,
                         evidence: ev.filter((x) => x.attempt === undefined || x.attempt === attempt.number).map((x) => x.id),
                     });
+                }
             }
         }
     const checks = [];
@@ -208,5 +235,6 @@ export function assess(scan) {
         businessAcceptance: 'not-assessed',
         rows,
         candidates,
+        candidateGroups: correlateCandidates(observations),
     };
 }

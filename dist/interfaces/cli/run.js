@@ -4,6 +4,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { hashFile, scanAssetPath, ScanTargetError } from '../../adapters/fs-asset-source/index.js';
 import { readLocalLedger, RunDirectoryExistsError, RunStore } from '../../adapters/fs-run-store/index.js';
+import { checkRunSpace } from '../../adapters/fs-run-store/volume-space.js';
 import { executePlaywright, PlaywrightMissingError, resolvePlaywright, writeWrapperConfig } from '../../adapters/playwright/index.js';
 import { createAssetId, indexAssets, prepareLedger, printable, } from '../../core/assets/index.js';
 import { buildRunPlan, checkTargetEnvironment, configurationsOf, convertRun, grepForCases, parseReporterEvents, redactText, } from '../../core/run/index.js';
@@ -241,6 +242,9 @@ async function execute(o, report, signal) {
     }
     const configDir = dirname(o.config);
     // 4. 列出测试并检查映射（临时目录，前置检查通过前不创建运行目录）
+    const spaceIssue = checkRunSpace(tmpdir(), o.runsDir);
+    if (spaceIssue)
+        return void fail(spaceIssue);
     const listDir = mkdtempSync(join(tmpdir(), 'testops-list-'));
     let begin;
     try {

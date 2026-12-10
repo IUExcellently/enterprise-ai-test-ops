@@ -4,7 +4,7 @@ AI 原生、可独立运行的企业级自动化测试基础设施。AI 负责�
 
 ## 当前状态
 
-**v0.1 预发布开发中，尚未发布。** 核心 CLI 已实现资产校验、可信 Playwright 脚本执行、证据、质量门禁、报告与候选缺陷，以及初始化、诊断和专用前缀安装生命周期。四种宿主可安装项目级 Skill，真实发现和实际调用的证明不同；见[兼容性与能力矩阵](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/v0.1-capability-matrix.md)。
+**v0.1 预发布开发中，尚未发布。** 核心 CLI 已实现资产校验、可信 Playwright 脚本执行、证据、质量门禁、报告与候选缺陷，以及初始化、诊断和专用前缀安装生命周期。四种宿主可安装项目级 Skill，真实发现和实际调用的证明不同；见[兼容性与能力矩阵](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/46ab91008b054e1147e5022f91ebc59364fe509f/docs/v0.1-capability-matrix.md)。
 
 结构化提纲生成草案、追溯、合成表单计划以及交互/区域像素检查是独立切片，不代表任意需求自动执行、真实业务 SIT/UAT、整页视觉回归或代码沙箱。详见[路线图](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/roadmap.md)。
 
@@ -80,7 +80,7 @@ testops trace /absolute/path/to/project/.testops/assets --json
 testops draft ./outline.json --out /absolute/path/to/project/.testops/review-draft --dry-run --json
 ```
 
-项目级安装可选 `codex`、`claude`、`kiro` 或 `qoder`。重复安装幂等；除非能用安装收据证明是未改动的旧版，否则不会覆盖不同内容。卸载预演后显式 `--apply`，只移除本工具管理且未改动的文件。对无摘要且内容与当前版本不同的历史收据，用原安装版本核对后处理，不会自动接管。已在隔离项目验证 Codex、Claude Code、Qoder 可以实际发现 Skill；Kiro 落盘通过，但运行时扫描受登录限制。发现不等于各工具已经完成在线模型调用。`trace` 只读列出需求、验收标准和用例的版本、审核、自动化声明及缺口；不能证明用例已运行。已有可信测试脚本可跟随 Skill 对接用例。只有原始需求时起草用例并保留需确认的预期；未经审核的生成脚本不得自动执行。
+项目级安装可选 `codex`、`claude`、`kiro` 或 `qoder`。重复安装幂等；除非能用安装收据证明是未改动的旧版，否则不会覆盖不同内容。卸载预演后显式 `--apply`，只移除本工具管理且未改动的文件。对无摘要且内容与当前版本不同的历史收据，用原安装版本核对后处理，不会自动接管。Qoder 1.0.46 在 macOS ARM64 的 alpha.2 独立项目中已真实主动调用 Skill 并执行可信合成测试。Codex、Claude Code 记录到真实原生发现，Kiro 仅验证项目落盘。其他宿主属于适配预览，不继承 Qoder 的端到端结果。`trace` 只读列出需求、验收标准和用例的版本、审核、自动化声明及缺口；不能证明用例已运行。已有可信测试脚本可跟随 Skill 对接用例。只有原始需求时起草用例并保留需确认的预期；未经审核的生成脚本不得自动执行。
 
 `draft` 接受由 AI 或人整理的受限 JSON 提纲（[示例](skills/testops-web-sit/SKILL.md)）。移除 `--dry-run` 才写入：父目录须已存在，目标目录须不存在。Windows 下草案提交使用系统 PowerShell 的无覆盖目录移动。输出始终为待审草案，不生成可执行脚本或审批，并保留缺少用例的验收项。原始需求的语义提炼由 AI 或人完成，CLI 不直接调用模型。
 
@@ -159,10 +159,10 @@ testops lifecycle install --prefix <existing-empty-dir> --artifact <trusted.tgz>
 
 ## 安装（当前阶段）
 
-现有公开源码基线按提交固定（`0.1.0-alpha.1`，不是后续本地候选的远程预构建 tarball）。使用专用目录，避免改动全局 npm 安装：
+现有公开源码基线按提交固定（`0.1.0-alpha.2` 固定 Git 源码安装，不是远程预构建 tarball）。使用专用目录，避免改动全局 npm 安装：
 
 ```bash
-npm install --prefix ./testops-tools --ignore-scripts 'git+https://github.com/IUExcellently/enterprise-ai-test-ops.git#6fb2fe42a168248144ca1aea81c4b8a7e50dab17'
+npm install --prefix ./testops-tools --ignore-scripts 'git+https://github.com/IUExcellently/enterprise-ai-test-ops.git#99c69b6a0f806809069a85d53e01b45bf3fe7b82'
 ./testops-tools/node_modules/.bin/testops --version
 ```
 

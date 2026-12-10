@@ -98,6 +98,10 @@ export function renderReport(model, format) {
                 '）'),
         ],
         [
+            '跨配置疑似关联（非根因判断）',
+            model.candidateGroups.map((g) => g.caseId + '：' + g.candidateIds.join('、')),
+        ],
+        [
             '疑似缺陷（未确认）',
             candidates.map((d) => d.id +
                 ' / ' +

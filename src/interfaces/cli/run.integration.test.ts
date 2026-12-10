@@ -1,5 +1,6 @@
 // testops run 的真实集成测试：在临时目录中构造一个独立的"用户项目"，真实启动 Playwright 执行。
 // 测试不使用 page 夹具，因此不需要浏览器；Playwright 通过符号链接从本仓库的 node_modules 解析。
+import * as volume from '../../adapters/fs-run-store/volume-space.js';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -288,6 +289,26 @@ describe('testops run：前置检查失败时不创建运行目录', { timeout: 
     }
   };
 
+  it('低空间拒绝，不加载配置、不新建运行且不改写历史附件', async () => {
+    const history = join(root, 'volume-history');
+    mkdirSync(history);
+    writeFileSync(join(history, 'evidence.log'), '旧失败证据');
+    const runs = join(history, 'new-runs');
+    const before = tree(history);
+    const original = volume.checkRunSpace;
+    const spy = vi.spyOn(volume, 'checkRunSpace').mockImplementation((t,r) => original(t,r,p => p === runs ? 0n : 2n ** 31n));
+    try {
+      const result = await run(base(runs));
+      expect(result.code).toBe(1);
+      const report = parse(result.stdout);
+      expect(report.run).toBeUndefined();
+      expect(report.issues).toHaveLength(1);
+      expect(report.issues[0]).toMatchObject({stage:'preflight', severity:'error'});
+      expect(report.issues[0]?.message).toContain('运行目录所在卷可用空间不足');
+      expect(existsSync(runs)).toBe(false);
+      expect(tree(history)).toEqual(before);
+    } finally { spy.mockRestore(); }
+  });
   it('生产环境', () => noRun(['--env', 'production'], '生产环境'));
   it('正式运行包含未批准用例', () =>
     noRun(['--purpose', 'formal', '--gate', 'gate-it'], '以下用例未批准', 1, () => {
