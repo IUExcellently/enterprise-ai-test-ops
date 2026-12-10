@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, opendirSync, realpathSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { contentDigest, indexAssets } from '../../core/assets/index.js';
+import { archiveFingerprint } from '../../core/evidence-archive/index.js';
 import { assess } from '../../core/assessment/model.js';
 import { scanAssetPath } from '../fs-asset-source/index.js';
 
@@ -60,6 +61,6 @@ export function rehearseFormalClosure(root: string, expected?: string) {
   const entries = [...inventory.keys()].sort().map(path => ({ path, ...inventory.get(path)! }));
   const closureDigest = contentDigest({ runId: run.id, entries });
   if (expected !== undefined && expected !== closureDigest) no('与独立预演指纹不符');
-  return { runId: run.id, entries, closureDigest, copyReady: false as const,
-    incompatible: ['正式清单名为运行 ID，不是 run.json', '版本化快照路径含 @，合成归档格式不接受'] };
+  const manifest = Buffer.from(JSON.stringify({version:2,runId:run.id,sourceDigest:inventory.get(run.id+'.json')!.digest,entries}));
+  return { runId: run.id, entries, closureDigest, copyReady: true as const, manifest, fingerprint: archiveFingerprint(manifest) };
 }

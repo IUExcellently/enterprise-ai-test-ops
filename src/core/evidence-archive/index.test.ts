@@ -31,3 +31,15 @@ describe('合成归档清单纯规则', () => {
     expect(() => archiveFingerprint(Buffer.alloc(131073))).toThrow();
   });
 });
+
+it('v2 只接受绑定到本次运行的清单，版本例外不扩散到其它路径及 v1', () => {
+  const run = {...a,path:doc.runId+'.json'}, snap = {...b,path:'snapshot/req-login@1.yaml'};
+  const v2 = {...doc,version:2,entries:[run,snap]}, fp = archiveFingerprint(bytes(v2));
+  expect(assessArchiveFacts(bytes(v2),fp,[snap,run])).toBe('matched');
+  expect(()=>archiveFingerprint(bytes({...v2,version:1}))).toThrow();
+  expect(()=>archiveFingerprint(bytes({...v2,sourceDigest:'sha256:'+'b'.repeat(64)}))).toThrow();
+  for (const path of ['run.json','run-'+'1'.repeat(26)+'.json','snapshot/req-login@01.yaml','snapshot/unknown@1.yaml',
+    'snapshot/req-login@1.txt','snapshot/req-login@1.yaml/other','web-scenario-binding.txt','artifacts/exe-'+'0'.repeat(26)+'/a@1.png']) {
+    expect(()=>archiveFingerprint(bytes({...v2,entries:[run,{...snap,path}]}))).toThrow();
+  }
+});

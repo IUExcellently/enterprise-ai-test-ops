@@ -3,6 +3,8 @@ import { constants as c, closeSync, fstatSync, lstatSync, mkdirSync, openSync, o
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { archiveFingerprint } from '../../core/evidence-archive/index.js';
 
+import { rehearseFormalClosure } from './evidence-archive-closure.js';
+
 interface Entry { path: string; size: number; digest: string }
 const fail = (s: string): never => { throw new Error(s); };
 function dir(path: string) {
@@ -57,15 +59,15 @@ function put(path: string, produce: (sink: (part: Buffer) => void) => void) {
 }
 
 /** 仅面向受控 POSIX 临时夹具：调用方保证目录由同一所有者独占且无并发修改，不是安全沙箱。
- * 恢复也输出带完成标记的新容器，data 下是恢复文件；不解释业务资产，不改变正式报告。
+ * 恢复也输出带完成标记的新容器，data 下是恢复文件；v2 在完成标记前复验业务闭包，不改变正式报告。
  */
 export function copySyntheticArchive(mode: 'archive' | 'restore', source: string, destination: string, manifest: Uint8Array, expected: string): void {
   group(source, destination);
   if (manifest.length > 131072) fail('清单超限');
   const bytes = Buffer.from(manifest);
   if (archiveFingerprint(bytes) !== expected) fail('独立指纹不匹配');
-  const spec = JSON.parse(bytes.toString('utf8')) as { entries: Entry[]; sourceDigest: string };
-  if (!spec.entries.some(e => e.path === 'run.json' && e.digest === spec.sourceDigest)) fail('源运行记录未绑定');
+  const spec = JSON.parse(bytes.toString('utf8')) as { version: number; runId: string; entries: Entry[]; sourceDigest: string };
+  if (!spec.entries.some(e => e.path === (spec.version === 2 ? spec.runId + '.json' : 'run.json') && e.digest === spec.sourceDigest)) fail('源运行记录未绑定');
   const start = performance.now(), time = () => { if (performance.now() - start > 30000) fail('复制超时'); };
   const dirs = new Map<string, Set<string>>([['', new Set()]]);
   for (const e of spec.entries) {
@@ -100,7 +102,10 @@ export function copySyntheticArchive(mode: 'archive' | 'restore', source: string
   if (mode !== 'archive' && mode !== 'restore') fail('未知操作');
   if (mode === 'restore') wrapper(source);
   const input = mode === 'archive' ? source : join(source, 'data');
-  verify(input);
+  const formal = (root: string) => {
+    if (spec.version === 2 && rehearseFormalClosure(root).fingerprint !== expected) fail('正式运行闭包与独立指纹不符');
+  };
+  verify(input); formal(input);
   const fs = statfsSync(dirname(destination), { bigint: true });
   const required = BigInt(spec.entries.reduce((n, e) => n + e.size, bytes.length)) +
     (fs.bsize > 4096n ? fs.bsize : 4096n) * BigInt(dirs.size + spec.entries.length + 5) + 1048576n;
@@ -111,5 +116,6 @@ export function copySyntheticArchive(mode: 'archive' | 'restore', source: string
   put(join(destination, 'manifest.json'), sink => sink(bytes));
   verify(input); verify(join(destination, 'data'));
   if (mode === 'restore') wrapper(source);
+  formal(join(destination, 'data'));
   time(); put(join(destination, 'COMPLETE'), sink => sink(Buffer.from(expected)));
 }

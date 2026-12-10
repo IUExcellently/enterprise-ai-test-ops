@@ -13,7 +13,21 @@ function portable(x: unknown): x is string {
     s.length > 0 && s.length <= 96 && !/[^a-zA-Z0-9._-]/.test(s) && !s.startsWith('.') && !s.endsWith('.') &&
     !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(s));
 }
-function entries(input: unknown): Entry[] {
+/** v2 仅放行正式闭包的已知路径，@ 仅在规范资产版本分隔符位置合法。 */
+function allowed(x: unknown, runId?: string): x is string {
+  if (!runId) return portable(x);
+  if (typeof x !== 'string') return false;
+  const snap = /^snapshot\/([a-z0-9-]+)@([1-9][0-9]*)\.(json|yaml|yml)$/.exec(x);
+  if (snap) return portable(x.replace('@','-')) && Number.isSafeInteger(Number(snap[2])) &&
+    (['Requirement','AcceptanceCriterion','QualityGatePolicy','TestCase'] as const).some(k=>isValidAssetId(k,snap[1]!));
+  if (!portable(x)) return false;
+  if (x === runId + '.json') return true;
+  const record = /^(executions|evidence)\/([a-z0-9-]+)\.json$/.exec(x);
+  if (record) return isValidAssetId(record[1] === 'executions' ? 'ExecutionRecord' : 'Evidence',record[2]!);
+  const artifact = /^artifacts\/([^/]+)\/(?:[a-zA-Z0-9_-]+\/)?[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.exec(x);
+  return !!artifact && isValidAssetId('ExecutionRecord',artifact[1]!);
+}
+function entries(input: unknown, runId?: string): Entry[] {
   if (!Array.isArray(input) || input.length === 0 || input.length > LIMIT.files) throw new Error('条目数无效');
   const files = new Set<string>(), directories = new Map<string, string>();
   let total = 0;
@@ -21,7 +35,7 @@ function entries(input: unknown): Entry[] {
   for (const item of input) {
     if (!object(item) || Object.keys(item).sort().join(',') !== 'digest,path,size') throw new Error('条目字段无效');
     const { path, digest, size } = item;
-    if (!portable(path) || !hash(digest) || typeof size !== 'number' || !Number.isSafeInteger(size) ||
+    if (!allowed(path, runId) || !hash(digest) || typeof size !== 'number' || !Number.isSafeInteger(size) ||
       size < 0 || size > LIMIT.file || (total += size) > LIMIT.total) throw new Error('路径、摘要或容量无效');
     const key = path.toLowerCase();
     if (files.has(key) || directories.has(key)) throw new Error('路径冲突');
@@ -42,11 +56,14 @@ export function archiveFingerprint(bytes: Uint8Array): string {
   const doc = parseAssetBytes(bytes, 'archive.json', 'json');
   if (!doc.ok || !object(doc.value)) throw new Error('清单格式无效');
   const v = doc.value;
-  if (Object.keys(v).sort().join(',') !== 'entries,runId,sourceDigest,version' || v.version !== 1 ||
+  if (Object.keys(v).sort().join(',') !== 'entries,runId,sourceDigest,version' || (v.version !== 1 && v.version !== 2) ||
     typeof v.runId !== 'string' || v.runId.length !== 30 || !isValidAssetId('TestRun', v.runId) || !hash(v.sourceDigest)) {
     throw new Error('清单头无效');
   }
-  return contentDigest({ version: 1, runId: v.runId, sourceDigest: v.sourceDigest, entries: entries(v.entries) });
+  const id=v.runId;
+  const items = entries(v.entries, v.version === 2 ? id : undefined);
+  if (v.version === 2 && !items.some(e=>e.path === id + '.json' && e.digest === v.sourceDigest)) throw new Error('源运行记录未绑定');
+  return contentDigest({ version: v.version, runId: v.runId, sourceDigest: v.sourceDigest, entries: items });
 }
 
 /** inventory 必须来自独立完整枚举和逐件读取得到的实测值；纯规则不验证文件系统或还原可用性。 */
@@ -57,8 +74,9 @@ export function assessArchiveFacts(bytes: Uint8Array, expected: string | null, i
     if (inventory === null) return 'unknown';
     const parsed = parseAssetBytes(bytes, 'archive.json', 'json');
     if (!parsed.ok || !object(parsed.value)) return 'rejected';
-    const observed = entries(inventory);
-    if (contentDigest({ entries: observed }) !== contentDigest({ entries: entries(parsed.value.entries) })) return 'rejected';
+    const id = parsed.value.version === 2 ? String(parsed.value.runId) : undefined;
+    const observed = entries(inventory, id);
+    if (contentDigest({ entries: observed }) !== contentDigest({ entries: entries(parsed.value.entries, id) })) return 'rejected';
     return expected === null ? 'unknown' : 'matched';
   } catch { return 'rejected'; }
 }
