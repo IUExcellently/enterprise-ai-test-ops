@@ -14,10 +14,11 @@
 | add-playwright-execution-and-evidence | archived | define-core-test-asset-model, add-demo-target-app | v0.1 | Playwright 执行适配器、自定义 Reporter、不可变证据目录与脱敏 |
 | add-quality-gate-and-reports | archived | add-playwright-execution-and-evidence | v0.1 | 确定性门禁、例外放行记录、HTML/Markdown/JSON/JUnit 报告、基于真实失败执行记录的最小缺陷报告 |
 | add-cli-and-install-lifecycle | archived | add-quality-gate-and-reports | v0.1 | 完整 CLI 契约与安装、升级、修复、诊断、卸载、回滚 |
-| add-agent-skills-and-tool-adapters | in-progress | add-cli-and-install-lifecycle | v0.1 | 通用 Skill 与 Claude Code、Codex、Kiro、Qoder 适配及实测记录 |
+| add-agent-skills-and-tool-adapters | archived | add-cli-and-install-lifecycle | v0.1 | Qoder 为 alpha.2 首个自然语言端到端实证；Codex、Claude Code、Kiro 按兼容层级保留 |
 | prepare-v0-1-versioned-distribution | in-progress | add-cli-and-install-lifecycle | v0.1 | 固定提交、本地预构建包、SHA-256、依赖许可和发布凭证；授权渠道验同一包 |
 | plan-safe-project-setup | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution | v0.1 | 最小接入路径与预演设计，不默认装浏览器、不改配置 |
 | harden-trusted-execution-integrity | archived | add-playwright-execution-and-evidence, add-quality-gate-and-reports | v0.1 | 全局执行异常不能放行；显式版本快照、凭证边界和中断清理 |
+| validate-additional-host-workflows | planned | add-agent-skills-and-tool-adapters | 后续按宿主 | 把其他宿主的适配预览升级为真实新会话端到端支持；需相应模型授权 |
 | run-v0-1-rc-pilot | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution, harden-trusted-execution-integrity | v0.1 | 在独立于本仓库的测试应用上做 RC 试点：干净环境安装、初始化、执行、证据、缺陷报告、门禁、修复后回归、用户配置不被破坏 |
 | add-ai-case-generation-and-traceability | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 需求到用例和脚本的生成、草稿审核、追溯查询 |
 | add-defect-triage-and-regression | planned | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |
@@ -37,6 +38,9 @@
 ## 版本完成定义
 
 ### v0.1：最小可用闭环
+
+
+冻结的 alpha.2 制品来自 `99c69b6a0f806809069a85d53e01b45bf3fe7b82`。后续仅更新核验文档，不重打同版本不同字节，也不混入 v0.2 自主生成开发。Qoder 已在该版的 macOS arm64 独立新会话完成已有可信测试的自然语言闭环，另有安装升级/卸载记录；其他宿主逐项标级，不继承端到端结论。
 
 在示例应用上真实跑通以下流程，并保存验证证据：
 

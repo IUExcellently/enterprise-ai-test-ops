@@ -52,3 +52,8 @@ R3 已修正 Windows 首轮发现的草案目录发布、非 POSIX 的测试退�
 ## 第二次 alpha 的 Mac 试点
 
 固定包摘要见[版本化分发验证](../prepare-v0-1-versioned-distribution/verification.md)。精确 alpha.2 包实跑独立合成表单：桌面及窄屏合计 6/6 → 4/6 并拦截 → 6/6，故障轮有两个配置级候选。证据容量报告的新字段与 22 份附件的实际大小一致；未部署容量硬限制或证据清理，不修改历史包与结论。Linux、Windows、官方宿主模型自动采用及实际制品远程分发仍为独立的 RC 门槛。
+
+## 续验入口
+
+- [Debian 同制品复验](cross-platform-alpha-verification.md)：Node 22/24 各通过严格统一验证与安装生命周期；无可用 Chromium，官方浏览器下载返回 403，此项未通过。
+- [alpha.2 Qoder 新会话](../archive/2026-12-10-add-agent-skills-and-tool-adapters/qoder-natural-language-alpha2.md)：实际主动调用并产出合成测试、门禁和证据。只证明已有可信脚本闭环。
