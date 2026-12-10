@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-demo-create-success
+version: 1
+project: demo-target-app
+requirement: { id: req-demo-user-create }
+title: 新建用户成功
+statement: |
+  当管理员填写合法的姓名、邮箱和角色并保存
+  那么提示创建成功，列表中可以查到该用户
+priority: high
+verification: automated
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

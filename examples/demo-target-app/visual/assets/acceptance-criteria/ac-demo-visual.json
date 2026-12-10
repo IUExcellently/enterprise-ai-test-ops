@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "project": "demo-visual",
+  "kind": "AcceptanceCriterion",
+  "id": "ac-demo-visual",
+  "requirement": {
+    "id": "req-demo-visual"
+  },
+  "title": "无提交验证当前控件的可操作性",
+  "statement": "对当前状态的指定控件验证其能接收交互，能区分正常模态和意外遮挡，保留各视口执行证据。",
+  "priority": "high",
+  "verification": "automated",
+  "origin": {
+    "method": "ai-generated",
+    "createdBy": {
+      "type": "ai",
+      "id": "testops-development",
+      "tool": "codex"
+    },
+    "createdAt": "2026-12-10T02:00:00Z"
+  },
+  "review": {
+    "status": "in-review",
+    "note": "合成样例，等待人工审核，仅供探索运行。"
+  }
+}

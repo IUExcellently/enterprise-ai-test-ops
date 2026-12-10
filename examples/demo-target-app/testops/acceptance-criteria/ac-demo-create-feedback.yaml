@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-demo-create-feedback
+version: 1
+project: demo-target-app
+requirement: { id: req-demo-user-create }
+title: 校验提示随修正更新
+statement: |
+  当表单提交出现错误后用户修正字段
+  那么对应字段的错误提示消失
+priority: medium
+verification: automated
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

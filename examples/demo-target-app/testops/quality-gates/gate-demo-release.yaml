@@ -1,0 +1,25 @@
+schemaVersion: 1
+kind: QualityGatePolicy
+id: gate-demo-release
+version: 1
+project: demo-target-app
+title: 示例应用发布门禁
+rules:
+  - { id: critical-cases, type: cases-passed, level: blocking, params: { priorities: [critical, high] } }
+  - { id: coverage, type: requirements-covered, level: blocking, params: { priorities: [critical] } }
+  - { id: no-failed, type: status-limit, level: blocking, params: { status: Failed, max: 0 } }
+  - { id: no-error, type: status-limit, level: blocking, params: { status: Error, max: 0 } }
+  - { id: no-not-run, type: status-limit, level: blocking, params: { status: Not Run, max: 0 } }
+  - { id: flaky-limit, type: status-limit, level: warning, params: { status: Flaky, max: 0 } }
+  - { id: no-major-defects, type: no-open-defects, level: blocking, params: { minSeverity: major } }
+  - id: ui-screenshots
+    type: required-evidence
+    level: blocking
+    params: { testTypes: [ui], evidenceTypes: [screenshot], statuses: [Failed] }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

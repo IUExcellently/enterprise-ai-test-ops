@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-demo-list-search
+version: 1
+project: demo-target-app
+requirement: { id: req-demo-user-list }
+title: 查询忽略大小写与空白
+statement: |
+  当用带首尾空白的大写关键字查询
+  那么返回姓名或邮箱包含该关键字的用户
+priority: medium
+verification: automated
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

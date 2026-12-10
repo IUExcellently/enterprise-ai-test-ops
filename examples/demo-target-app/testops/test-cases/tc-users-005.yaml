@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-users-005
+version: 1
+project: demo-target-app
+title: 新建用户表单：校验提示在修正后消失
+testType: ui
+priority: medium
+covers:
+  - { id: ac-demo-create-feedback }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: empty, action: 不填写任何字段直接保存, expected: 三个字段都显示错误提示 }
+  - { id: fix, action: 依次修正姓名、角色和邮箱, expected: 每个字段修正后其错误提示消失 }
+automation: { status: automated, entry: tests/users.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

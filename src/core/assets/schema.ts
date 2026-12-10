@@ -18,7 +18,7 @@ export type SchemaResult =
  * strictRequired 关闭，因为 if/then 中按条件追加 required 是标准写法，开启后会误报。
  * 只注册 Schema 实际使用的 date-time（要求带时区）与 uri 两种 format，未注册的 format 会在编译时失败。
  */
-export function createSchemaValidator(): (value: unknown, file: string) => SchemaResult {
+export function createBundledAjv(): Ajv2020 {
   const ajv = new Ajv2020({
     strict: true,
     strictRequired: false,
@@ -32,6 +32,11 @@ export function createSchemaValidator(): (value: unknown, file: string) => Schem
   });
   addFormats(ajv, { mode: 'full', formats: ['date-time', 'uri'] });
   for (const schema of BUNDLED_SCHEMAS) ajv.addSchema(schema);
+  return ajv;
+}
+
+export function createSchemaValidator(): (value: unknown, file: string) => SchemaResult {
+  const ajv=createBundledAjv();
   const validators = new Map<AssetKind, ValidateFunction>();
   for (const kind of ASSET_KINDS) {
     const fn = ajv.getSchema(schemaIdOf(kind));

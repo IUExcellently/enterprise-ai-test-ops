@@ -1,0 +1,87 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { EvidencePlan } from '../../core/run/index.js';
+import { hashFile } from '../fs-asset-source/index.js';
+import { RunDirectoryExistsError, RunStore } from './store.js';
+
+let tmp: string;
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'aitestops-store-'));
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+const RUN = 'run-01jf3k8z9q4w7m2n5p6r8t0v1x';
+const messageOf = (r: object): string => ('message' in r && typeof r.message === 'string' ? r.message : '');
+const plan = (source: EvidencePlan['source'], path = 'artifacts/exe-x/a1/1-shot.png'): EvidencePlan => ({
+    schemaVersion: 1,
+    kind: 'Evidence',
+    id: 'ev-01jf3k8z9q4w7m2n5p6r8t0v1a',
+    run: { id: RUN },
+    type: 'screenshot',
+    nature: 'raw',
+    createdAt: '2026-12-09T10:00:00Z',
+    recordedBy: { type: 'program', id: 'ai-testops' },
+    location: { path },
+    mediaType: 'image/png',
+    redaction: { status: 'unredacted' },
+    classification: 'confidential',
+    source,
+});
+
+describe('运行目录', () => {
+  it('运行目录已存在时拒绝，已有文件不变', () => {
+    const store = RunStore.create(join(tmp, 'runs'), RUN);
+    store.writeNew('a.json', '1');
+    expect(() => RunStore.create(join(tmp, 'runs'), RUN)).toThrow(RunDirectoryExistsError);
+    expect(readFileSync(join(store.dir, 'a.json'), 'utf8')).toBe('1');
+  });
+
+  it('只新建不覆盖；运行清单通过改名替换', () => {
+    const store = RunStore.create(join(tmp, 'runs'), RUN);
+    store.writeNew('x/a.json', '1');
+    expect(() => store.writeNew('x/a.json', '2')).toThrow();
+    store.replace('m.json', 'v1');
+    store.replace('m.json', 'v2');
+    expect(readFileSync(join(store.dir, 'm.json'), 'utf8')).toBe('v2');
+  });
+
+  it.skipIf(process.platform === 'win32')('目录与文件只允许当前用户访问', () => {
+    const store = RunStore.create(join(tmp, 'runs'), RUN);
+    store.writeNew('x/a.json', '1');
+    expect(statSync(store.dir).mode & 0o777).toBe(0o700);
+    expect(statSync(join(store.dir, 'x/a.json')).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('证据写入', () => {
+  it('摘要与大小来自运行目录中的实际文件', () => {
+    const out = join(tmp, 'out');
+    mkdirSync(out);
+    writeFileSync(join(out, 'shot.png'), Buffer.from([1, 2, 3, 4]));
+    const store = RunStore.create(join(tmp, 'runs'), RUN);
+    const ev = store.storeEvidence(plan({ kind: 'file', path: join(out, 'shot.png') }), out);
+    expect('digest' in ev).toBe(true);
+    if (!('digest' in ev)) return;
+    expect({ size: ev.size, digest: ev.digest }).toEqual(hashFile(join(store.dir, ev.location.path)));
+    expect(ev).not.toHaveProperty('source');
+  });
+
+  it('输出目录之外的附件与符号链接不被采集', () => {
+    const out = join(tmp, 'out');
+    mkdirSync(out);
+    writeFileSync(join(tmp, 'secret.txt'), 'x');
+    symlinkSync(join(tmp, 'secret.txt'), join(out, 'link.png'));
+    const store = RunStore.create(join(tmp, 'runs'), RUN);
+    expect(messageOf(store.storeEvidence(plan({ kind: 'file', path: join(tmp, 'secret.txt') }), out))).toContain('之外');
+    expect(messageOf(store.storeEvidence(plan({ kind: 'file', path: join(out, 'link.png') }, 'artifacts/b.png'), out))).toContain('不是普通文件');
+  });
+
+  it('同一位置不会被第二份证据覆盖', () => {
+    const store = RunStore.create(join(tmp, 'runs'), RUN);
+    expect('digest' in store.storeEvidence(plan({ kind: 'text', text: 'a' }, 'artifacts/l.log'), tmp)).toBe(true);
+    expect(messageOf(store.storeEvidence(plan({ kind: 'text', text: 'b' }, 'artifacts/l.log'), tmp))).toContain('EEXIST');
+    expect(readFileSync(join(store.dir, 'artifacts/l.log'), 'utf8')).toBe('a');
+  });
+});

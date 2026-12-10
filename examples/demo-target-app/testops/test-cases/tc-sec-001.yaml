@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-sec-001
+version: 1
+project: demo-target-app
+title: 用户输入的标记按文本显示，不被执行
+testType: ui
+priority: high
+covers:
+  - { id: ac-demo-security-text }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: create, action: 创建姓名为 img 标签的用户, expected: 创建成功 }
+  - { id: view, action: 在列表中查询该用户, expected: 原样显示文本，页面中没有图片元素，脚本未执行 }
+automation: { status: automated, entry: tests/resilience.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

@@ -13,8 +13,8 @@
   "recordedBy": { "type": "program", "id": "playwright-worker-1" },
   "location": { "path": "artifacts/exe-01jf3k8zaa4w7m2n5p6r8t0v1a/attempt-1/submit.png" },
   "mediaType": "image/png",
-  "size": 48213,
-  "digest": "sha256:3f1d2c9a7b6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5c4",
+  "size": 68,
+  "digest": "sha256:63ef318d96b5d0d0ceba6e04a4e622b1158335cdc67c49e27839132c6f655058",
   "redaction": { "status": "redacted", "method": "mask-credentials" },
   "classification": "internal"
 }

@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-auth-003
+version: 1
+project: demo-target-app
+title: 连续 3 次输错密码后账号锁定，正确密码也不能登录
+testType: ui
+priority: high
+covers:
+  - { id: ac-demo-auth-lockout }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: wrong-3, action: 对经理账号连续 3 次输入错误密码, expected: 提示账号已锁定 }
+  - { id: right, action: 输入正确密码并提交, expected: 仍提示账号已锁定 }
+automation: { status: automated, entry: tests/auth.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

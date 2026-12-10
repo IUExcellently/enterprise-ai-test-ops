@@ -1,0 +1,16 @@
+schemaVersion: 1
+kind: Requirement
+id: req-demo-user-create
+version: 1
+project: demo-target-app
+title: 管理员可以新建用户，前端与接口都校验输入
+description: 姓名必填，邮箱格式合法且不重复，角色必选；修正错误后提示消失；接口同样拒绝非法输入。
+priority: high
+category: functional
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

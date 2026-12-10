@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-demo-list-pagination
+version: 1
+project: demo-target-app
+requirement: { id: req-demo-user-list }
+title: 分页正确
+statement: |
+  当打开用户列表并翻到第 2 页
+  那么每页 5 条，第 2 页从第 6 个用户开始，两页之间没有重复
+priority: high
+verification: automated
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

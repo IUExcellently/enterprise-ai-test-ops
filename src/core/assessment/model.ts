@@ -1,0 +1,262 @@
+// 门禁和所有格式共用这一模型；业务断言失败与门禁拒绝、人工验收分别记录。
+import {
+  compareText,
+  indexAssets,
+  printable,
+  type AssetScan,
+  type Evidence,
+  type PinnedRef,
+  type TestStatus,
+  type ValidDocument,
+} from '../assets/index.js';
+import { redactText } from '../run/index.js';
+import { evaluateRules, type Check } from './rules.js';
+
+const statuses: TestStatus[] = ['Passed', 'Failed', 'Error', 'Blocked', 'Skipped', 'Not Run', 'Flaky'];
+export const safeText = (s: string) =>
+  printable(
+    redactText(s, []).replace(
+      /(?:https?:\/\/|(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp|var)\/)|artifacts\/)[^\s<>"']+/gi,
+      '[位置已省略]',
+    ),
+    320,
+  );
+const key = (id: string, config: string) => id + ':' + config;
+const refKey = (r: PinnedRef) => r.id + '@' + r.version + ':' + r.digest;
+export interface Row {
+  caseId: string;
+  version: number;
+  configuration: string;
+  executionId: string | null;
+  title: string;
+  status: TestStatus;
+  attempts: {
+    number: number;
+    status: string;
+    steps: { id: string; title: string; status: string; assertions: { id: string; passed: boolean }[] }[];
+  }[];
+  evidence: { id: string; type: Evidence['type']; nature: Evidence['nature']; classification: Evidence['classification'] }[];
+}
+export function assess(scan: AssetScan) {
+  const { documents, report } = indexAssets(scan);
+  const invalid = (reasons: string[]) => ({
+    reportVersion: 1 as const,
+    valid: false as const,
+    gate: { outcome: 'invalid' as const, reasons: [...new Set(reasons)].sort(compareText) },
+    businessAcceptance: 'not-assessed' as const,
+  });
+  const errors = report.issues
+    .filter((i) => i.severity === 'error' || ['symlink-skipped', 'evidence-file-not-checked'].includes(i.code))
+    .map((i) => i.code + (i.assetId ? ':' + i.assetId : ''));
+  if (scan.mode !== 'collection') errors.push('run-directory-required');
+  const roots = documents.filter((d) => d.kind === 'TestRun');
+  const manifest = roots[0];
+  if (roots.length !== 1 || !manifest || manifest.file.includes('/') || manifest.document.kind !== 'TestRun')
+    return invalid([...errors, 'single-root-run-required']);
+  if (errors.length) return invalid(errors);
+  const run = manifest.document;
+  const snapshots = new Map<string, ValidDocument>();
+  for (const d of documents) {
+    if (d.document.kind === 'TestRun') continue;
+    const prefix = d.document.kind === 'ExecutionRecord' ? 'executions/' : d.document.kind === 'Evidence' ? 'evidence/' : 'snapshot/';
+    if (!d.file.startsWith(prefix)) return invalid(['unexpected-document-location:' + d.document.id]);
+    if ('version' in d.document && d.digest) {
+      const k = refKey({ id: d.document.id, version: d.document.version, digest: d.digest });
+      if (snapshots.has(k)) return invalid(['ambiguous-snapshot:' + d.document.id]);
+      snapshots.set(k, d);
+    }
+  }
+  const allPins = [
+    ...run.plan.map((x) => x.testCase),
+    ...(run.baseline?.requirements ?? []),
+    ...(run.baseline?.acceptanceCriteria ?? []),
+    ...(run.baseline?.qualityGatePolicy ? [run.baseline.qualityGatePolicy] : []),
+  ];
+  const snapshotsUsed = allPins.map((p) => snapshots.get(refKey(p))?.document);
+  if (snapshotsUsed.some((d) => !d)) return invalid(['missing-pinned-snapshot']);
+  const cases = snapshotsUsed.filter((d) => d?.kind === 'TestCase');
+  const criteria = snapshotsUsed.filter((d) => d?.kind === 'AcceptanceCriterion');
+  const requirements = snapshotsUsed.filter((d) => d?.kind === 'Requirement');
+  const policy = snapshotsUsed.find((d) => d?.kind === 'QualityGatePolicy');
+  const casesById = new Map(cases.map((c) => [c.id, c]));
+  const criteriaById = new Map(criteria.map((a) => [a.id, a]));
+  const requirementsById = new Map(requirements.map((r) => [r.id, r]));
+  const pinsById = new Map(allPins.map((p) => [p.id, p]));
+  const matches = (r: { id: string; version?: number; digest?: string }, type: 'Requirement' | 'AcceptanceCriterion') => {
+    const p = pinsById.get(r.id);
+    return (
+      !!p &&
+      snapshots.get(refKey(p))?.document.kind === type &&
+      (r.version === undefined || p.version === r.version) &&
+      (r.digest === undefined || p.digest === r.digest)
+    );
+  };
+  if (
+    cases.some((c) => c.covers.some((a) => !matches(a, 'AcceptanceCriterion'))) ||
+    criteria.some((a) => !matches(a.requirement, 'Requirement'))
+  )
+    return invalid(['incomplete-traceability-snapshot']);
+  const records = new Map(
+    documents
+      .map((d) => d.document)
+      .filter((d) => d.kind === 'ExecutionRecord')
+      .map((d) => [key(d.testCase.id, d.configuration), d]),
+  );
+  const evidence = new Map<string, Evidence[]>();
+  for (const { document: e } of documents)
+    if (e.kind === 'Evidence' && e.execution) {
+      const group = evidence.get(e.execution.id) ?? [];
+      group.push(e);
+      evidence.set(e.execution.id, group);
+    }
+  const counts = Object.fromEntries(statuses.map((s) => [s, 0])) as Record<TestStatus, number>;
+  const rows: Row[] = [];
+  const candidates: {
+    id: string;
+    runId: string;
+    caseId: string;
+    executionId: string;
+    configuration: string;
+    attempt: number;
+    environment: string;
+    criteria: string[];
+    requirements: string[];
+    steps: string[];
+    expected: string;
+    actual: string;
+    source: string;
+    rootCause: null;
+    severity: null;
+    evidence: string[];
+  }[] = [];
+  let attempts = 0,
+    retries = 0,
+    missing = 0;
+  for (const item of run.plan)
+    for (const configuration of item.configurations) {
+      const c = casesById.get(item.testCase.id);
+      if (!c) return invalid(['missing-case-snapshot']);
+      const e = records.get(key(c.id, configuration));
+      if (!e) missing++;
+      const status = e?.status ?? 'Not Run';
+      counts[status]++;
+      attempts += e?.attempts.length ?? 0;
+      retries += Math.max(0, (e?.attempts.length ?? 0) - 1);
+      const ev = (evidence.get(e?.id ?? '') ?? []).sort((a, b) => compareText(a.id, b.id));
+      rows.push({
+        caseId: c.id,
+        version: c.version,
+        configuration,
+        executionId: e?.id ?? null,
+        title: safeText(c.title),
+        status,
+        attempts: (e?.attempts ?? []).map((a) => ({
+          number: a.number,
+          status: a.status,
+          steps: a.steps.map((s) => ({
+            id: s.id,
+            title: safeText(s.title),
+            status: s.status,
+            assertions: (s.assertions ?? []).map((q) => ({ id: q.id, passed: q.passed })),
+          })),
+        })),
+        evidence: ev.map((v) => ({ id: v.id, type: v.type, nature: v.nature, classification: v.classification })),
+      });
+      if (e?.status === 'Failed') {
+        const attempt = e.attempts.findLast((a) => a.status === 'Failed');
+        const failed = attempt?.steps.flatMap((s) => s.assertions ?? []).find((q) => !q.passed);
+        if (attempt && failed)
+          candidates.push({
+            id: 'candidate:' + e.id,
+            runId: run.id,
+            caseId: c.id,
+            executionId: e.id,
+            configuration,
+            attempt: attempt.number,
+            environment: run.environment.id,
+            criteria: c.covers.map((a) => a.id),
+            requirements: [...new Set(c.covers.flatMap((a) => criteriaById.get(a.id)?.requirement.id ?? []))],
+            steps: attempt.steps.map((s) => safeText(s.title)),
+            expected: safeText(failed.expected),
+            actual: safeText(failed.actual),
+            source: 'recorded-assertion-text-not-structured-values',
+            rootCause: null,
+            severity: null,
+            evidence: ev.filter((x) => x.attempt === undefined || x.attempt === attempt.number).map((x) => x.id),
+          });
+      }
+    }
+  const checks: Check[] = [];
+  const check = (id: string, ok: boolean, actual: number | string, expected: number | string, reason: string) =>
+    checks.push({ id, level: 'blocking', outcome: ok ? 'pass' : 'fail', actual, expected, reason });
+  check('run:formal', run.purpose === 'formal', run.purpose, 'formal', '仅正式运行可放行');
+  check('run:completed', run.state === 'completed', run.state, 'completed', '运行必须正常结束');
+  check('run:plan', rows.length > 0, rows.length, '>0', '执行范围不能为空');
+  check('run:records', missing === 0, missing, 0, '每个计划项都应有执行记录');
+  const executed = rows.filter(
+    (r) => r.attempts.length > 0 && r.status !== 'Not Run' && r.status !== 'Skipped' && r.status !== 'Blocked',
+  ).length;
+  check('run:executed', executed > 0, executed, '>0', '至少有一个实际执行的计划项');
+  const incomplete = counts.Error + counts.Blocked + counts['Not Run'];
+  check('run:complete-slots', incomplete === 0, incomplete, 0, '执行错误、阻塞、未运行不得证明执行完整');
+  const unapproved = snapshotsUsed.filter((d) => d && 'review' in d && d.review.status !== 'approved').length;
+  check('run:approval', unapproved === 0, unapproved, 0, '以固定快照的审核状态为准');
+  check('run:policy', !!policy, policy?.id ?? 'missing', 'pinned-policy', '必须能确定运行时的门禁策略');
+  const critical = rows.filter((r) => casesById.get(r.caseId)?.priority === 'critical' && r.status !== 'Passed').length;
+  check('run:critical', critical === 0, critical, 0, '关键业务用例必须全部通过');
+  if (policy)
+    checks.push(
+      ...evaluateRules(policy, {
+        rows,
+        cases: casesById,
+        criteria: criteriaById,
+        requirements: requirementsById,
+        counts,
+        ...(run.baseline?.defectLedger ? { ledger: run.baseline.defectLedger.snapshot } : {}),
+      }),
+    );
+  const reasons = checks.filter((c) => c.outcome === 'unknown' || (c.level === 'blocking' && c.outcome === 'fail')).map((c) => c.id);
+  return {
+    reportVersion: 1 as const,
+    valid: true as const,
+    run: {
+      id: run.id,
+      purpose: run.purpose,
+      state: run.state,
+      environment: run.environment.id,
+      stage: run.stage ?? null,
+      defectLedger: run.baseline?.defectLedger
+        ? {
+            source: run.baseline.defectLedger.snapshot.source,
+            version: run.baseline.defectLedger.snapshot.version,
+            asOf: run.baseline.defectLedger.snapshot.asOf,
+            digest: run.baseline.defectLedger.digest,
+          }
+        : null,
+      startedAt: run.startedAt,
+      finishedAt: run.finishedAt ?? null,
+      revision: run.build?.revision ? safeText(run.build.revision) : null,
+    },
+    summary: {
+      planned: rows.length,
+      caseCount: casesById.size,
+      configurationCount: run.configurations.length,
+      executed,
+      attempts,
+      retries,
+      counts,
+      passRate: rows.length ? counts.Passed / rows.length : 0,
+    },
+    automationOutcome: rows.length > 0 && counts.Passed === rows.length && run.state === 'completed' ? 'passed' : 'not-passed',
+    gate: {
+      outcome: reasons.length ? ('blocked' as const) : ('passed' as const),
+      policy: run.baseline?.qualityGatePolicy ?? null,
+      checks,
+      reasons,
+    },
+    businessAcceptance: 'not-assessed' as const,
+    rows,
+    candidates,
+  };
+}
+export type Assessment = ReturnType<typeof assess>;

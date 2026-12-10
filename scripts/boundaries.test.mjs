@@ -36,7 +36,8 @@ function cruise(target) {
   };
 }
 
-describe('分层边界检查', () => {
+// Windows ARM64 和资源受限运行器启动两次真实 Node CLI 注册表需额外时间。
+describe('分层边界检查', { timeout: 30_000 }, () => {
   it('场景：核心层引用接入层 —— 失败并指明违规文件与被导入模块', () => {
     const r = cruise('scripts/__fixtures__/boundaries/core-to-interfaces/src');
     expect(r.status).not.toBe(0);

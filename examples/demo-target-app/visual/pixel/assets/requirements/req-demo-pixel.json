@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "project": "demo-pixel",
+  "kind": "Requirement",
+  "id": "req-demo-pixel",
+  "title": "控件可点且关键字样不被覆盖",
+  "description": "在预先声明的渲染环境中对照受控区域图像；即使能点击，不应漏掉覆盖文字的装饰层。",
+  "priority": "high",
+  "category": "non-functional",
+  "origin": {
+    "method": "ai-generated",
+    "createdBy": {
+      "type": "ai",
+      "id": "testops-development",
+      "tool": "codex"
+    },
+    "createdAt": "2026-12-10T02:14:38.330Z"
+  },
+  "review": {
+    "status": "in-review",
+    "note": "仅供合成探索验证，不是人工批准。"
+  }
+}

@@ -102,7 +102,7 @@
 - **THEN** 校验报告只有人类可以确认分析，结果为不通过
 
 ### Requirement: 运行、执行、尝试与步骤
-一次测试运行 SHALL 由一个运行清单描述，包含运行目的（正式或探索）、生命周期状态（`running`、`completed`、`aborted`）、环境、配置矩阵（浏览器、操作系统、设备、视口）、计划范围（用例固定引用及适用的配置）和触发方式。每条执行记录 SHALL 对应一个运行中的一个用例在一个配置下的执行，包含按 1 开始连续编号的尝试；每次尝试包含步骤，步骤包含断言（描述、预期、实际、是否通过）。后续尝试 MUST NOT 覆盖之前的尝试。正式运行 MUST 固定当时生效的质量门禁策略版本，并 MAY 固定需求和验收标准版本。
+一次测试运行 SHALL 由一个运行清单描述，包含运行目的（正式或探索）、生命周期状态（`running`、`completed`、`aborted`）、环境、配置矩阵（浏览器、操作系统、设备、视口）、计划范围（用例固定引用及适用的配置）和触发方式。每条执行记录 SHALL 对应一个运行中的一个用例在一个配置下的执行，包含按 1 开始连续编号的尝试；每次尝试包含步骤，步骤包含断言（描述、预期、实际、是否通过）。后续尝试 MUST NOT 覆盖之前的尝试。正式运行 MUST 固定当时生效的质量门禁策略版本，并 MAY 固定需求和验收标准版本。运行清单 MAY 记录执行信息：执行引擎名称与版本、被执行脚本文件的相对路径与 SHA-256、重试次数；该字段为可选，不改变格式版本，没有该字段的已有运行清单仍然合法。
 #### Scenario: 多浏览器独立执行
 - **WHEN** 同一用例在一次运行中分别以 Chromium 和 WebKit 配置执行
 - **THEN** 产生两条可分别识别和统计的执行记录
@@ -112,6 +112,9 @@
 #### Scenario: 正式运行未固定门禁策略
 - **WHEN** 一个运行的目的为正式，但没有固定质量门禁策略
 - **THEN** 校验报告缺少字段，结果为不通过
+#### Scenario: 记录执行信息
+- **WHEN** 一个运行清单记录了执行引擎 `playwright` 1.65.2、两个脚本文件的摘要和重试次数 1
+- **THEN** 校验通过；去掉该字段的同一运行清单同样通过
 
 ### Requirement: 测试状态语义
 产品 SHALL 使用 7 种测试状态：Passed、Failed、Error、Blocked、Skipped、Not Run、Flaky，只有 Passed 计为通过。尝试 MUST 只使用 Passed、Failed、Error、Blocked、Skipped；执行记录的最终状态可使用全部 7 种，且 MUST 与以下推导结果一致：没有尝试时只能是 Not Run、Blocked 或 Skipped；最后一次尝试为 Passed 且之前至少有一次 Failed 或 Error 时为 Flaky；其余情况等于最后一次尝试的状态。Passed 的尝试 MUST 至少有一条断言且全部通过；Failed 的尝试 MUST 至少有一条未通过的断言；Error 的尝试 MUST 有错误描述；Blocked、Skipped 的尝试以及 Blocked、Skipped、Not Run、Error 的执行 MUST 写明原因。统计 SHALL 以"用例 x 配置"的执行为单位；Flaky、Not Run、Blocked、Skipped、Error MUST 各自单独计数，MUST NOT 计入通过；运行计划中没有执行记录的项 MUST 按 Not Run 统计。

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "project": "demo-visual",
+  "kind": "Requirement",
+  "id": "req-demo-visual",
+  "title": "登录、保存及弹窗中的必要操作可达",
+  "description": "桌面和窄屏的当前状态中，应能操作的按钮不能被持久遮挡；可达性探测不执行提交。",
+  "priority": "high",
+  "category": "non-functional",
+  "origin": {
+    "method": "ai-generated",
+    "createdBy": {
+      "type": "ai",
+      "id": "testops-development",
+      "tool": "codex"
+    },
+    "createdAt": "2026-12-10T02:00:00Z"
+  },
+  "review": {
+    "status": "in-review",
+    "note": "合成样例，等待人工审核，仅供探索运行。"
+  }
+}

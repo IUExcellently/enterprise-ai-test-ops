@@ -89,7 +89,8 @@ describe('问题描述与 Git 状态', () => {
 });
 
 describe('场景：构建可重复', () => {
-  it('相同源码连续构建两次，文件列表与内容完全相同，且不含 source map 和声明文件', () => {
+  // 两次真实的 tsc 构建：单独运行约 2 秒，与执行 Playwright 的集成测试并行时可能超过默认的 5 秒，因此单独给出时间预算（断言不变）
+  it('相同源码连续构建两次，文件列表与内容完全相同，且不含 source map 和声明文件', { timeout: 30_000 }, () => {
     const first = join(tmp, 'b1');
     const second = join(tmp, 'b2');
     expect(buildTo(first).ok).toBe(true);
@@ -100,7 +101,7 @@ describe('场景：构建可重复', () => {
     expect([...h1.keys()].filter((f) => f.endsWith('.map') || f.endsWith('.d.ts'))).toEqual([]);
   });
 
-  it('构建前会清空输出目录，不保留遗留文件', () => {
+  it('构建前会清空输出目录，不保留遗留文件', { timeout: 30_000 }, () => {
     const out = join(tmp, 'b3');
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, 'stale.js'), '');

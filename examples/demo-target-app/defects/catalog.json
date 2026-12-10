@@ -1,0 +1,102 @@
+{
+  "$comment": "已知缺陷清单（答案文件）。评估 AI 自主发现缺陷时，被评估的智能体不得读取本文件和 server/、public/ 源码，见 ../README.md。",
+  "catalogVersion": 1,
+  "defects": [
+    {
+      "id": "kd-01",
+      "title": "密码比较忽略大小写",
+      "category": "authentication",
+      "severity": "critical",
+      "requirement": "req-demo-auth",
+      "layer": "server",
+      "condition": "使用正确密码的大小写变体登录",
+      "expected": "登录被拒绝，提示用户名或密码错误",
+      "actual": "登录成功",
+      "detectedBy": ["tc-auth-002"]
+    },
+    {
+      "id": "kd-02",
+      "title": "已停用账号仍可登录",
+      "category": "state-transition",
+      "severity": "major",
+      "requirement": "req-demo-auth",
+      "layer": "server",
+      "condition": "已停用的账号输入正确密码登录",
+      "expected": "登录被拒绝，提示账号已停用",
+      "actual": "登录成功",
+      "detectedBy": ["tc-auth-004"]
+    },
+    {
+      "id": "kd-03",
+      "title": "新建用户接口缺少角色校验",
+      "category": "authorization",
+      "severity": "critical",
+      "requirement": "req-demo-rbac",
+      "layer": "server",
+      "condition": "viewer 角色的会话直接调用新建用户接口",
+      "expected": "接口返回 403，用户数据不变",
+      "actual": "接口返回 201，用户被创建",
+      "detectedBy": ["tc-rbac-002"]
+    },
+    {
+      "id": "kd-04",
+      "title": "接口接受没有顶级域名的邮箱",
+      "category": "validation",
+      "severity": "major",
+      "requirement": "req-demo-user-create",
+      "layer": "server",
+      "condition": "绕过页面直接向新建用户接口提交邮箱 user@example",
+      "expected": "接口返回 400，指出邮箱格式错误",
+      "actual": "接口返回 201，用户被创建",
+      "detectedBy": ["tc-users-004"]
+    },
+    {
+      "id": "kd-05",
+      "title": "分页偏移少算一条",
+      "category": "pagination",
+      "severity": "major",
+      "requirement": "req-demo-user-list",
+      "layer": "server",
+      "condition": "打开用户列表第 2 页",
+      "expected": "第 2 页从第 6 个用户开始，与第 1 页没有重叠",
+      "actual": "第 2 页从第 5 个用户开始，与第 1 页最后一条重复",
+      "detectedBy": ["tc-users-001"]
+    },
+    {
+      "id": "kd-06",
+      "title": "查询区分大小写",
+      "category": "search",
+      "severity": "minor",
+      "requirement": "req-demo-user-list",
+      "layer": "server",
+      "condition": "用全大写的关键字查询姓名或邮箱中包含该词的用户",
+      "expected": "查到该用户",
+      "actual": "查询结果为空",
+      "detectedBy": ["tc-users-002"]
+    },
+    {
+      "id": "kd-07",
+      "title": "修正邮箱后错误提示不消失",
+      "category": "ui-state",
+      "severity": "minor",
+      "requirement": "req-demo-user-create",
+      "layer": "browser",
+      "condition": "新建用户时先输入非法邮箱触发提示，再改为合法邮箱",
+      "expected": "邮箱错误提示消失",
+      "actual": "邮箱错误提示仍然显示",
+      "detectedBy": ["tc-users-005"]
+    },
+    {
+      "id": "kd-08",
+      "title": "窄屏下列表不切换为卡片",
+      "category": "responsive",
+      "severity": "major",
+      "requirement": "req-demo-responsive",
+      "layer": "browser",
+      "condition": "以 390 x 844 视口打开用户列表",
+      "expected": "列表以卡片展示，页面没有横向滚动",
+      "actual": "仍为表格，页面出现横向滚动",
+      "detectedBy": ["tc-resp-001"]
+    }
+  ]
+}

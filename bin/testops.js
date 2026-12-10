@@ -25,7 +25,18 @@ const mainUrl = new URL('../dist/interfaces/cli/main.js', import.meta.url).href;
 const cliModule = await import(mainUrl);
 const { runCli } = /** @type {CliModule} */ (cliModule);
 
-process.exitCode = runCli(process.argv.slice(2), pkg, {
-  stdout: (text) => process.stdout.write(text),
-  stderr: (text) => process.stderr.write(text),
-});
+// 长任务（例如 run）在收到 SIGINT/SIGTERM 时通过 AbortSignal 中止：子进程组被终止，已有结果照常写入
+const controller = new AbortController();
+for (const sig of /** @type {const} */ (['SIGINT', 'SIGTERM'])) process.once(sig, () => controller.abort());
+process.exitCode = await runCli(
+  process.argv.slice(2),
+  pkg,
+  {
+    stdout: (text) => process.stdout.write(text),
+    stderr: (text) => process.stderr.write(text),
+  },
+  controller.signal,
+);
+// 同步命令结束后不再需要信号监听；移除后进程可以正常退出
+process.removeAllListeners('SIGINT');
+process.removeAllListeners('SIGTERM');

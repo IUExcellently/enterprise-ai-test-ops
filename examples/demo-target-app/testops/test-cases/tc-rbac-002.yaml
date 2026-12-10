@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-rbac-002
+version: 1
+project: demo-target-app
+title: 只读角色直接调用新建用户接口返回 403 且数据不变
+testType: api
+priority: critical
+covers:
+  - { id: ac-demo-rbac-api }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: post, action: 以只读会话调用新建用户接口, expected: 返回 403 }
+  - { id: check, action: 查询该邮箱, expected: 查不到该用户 }
+automation: { status: automated, entry: tests/rbac.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

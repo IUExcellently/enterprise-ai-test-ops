@@ -34,6 +34,7 @@ export type IssueCode =
   | 'time-order'
   | 'run-configuration-unknown'
   | 'review-self-approval'
+  | 'defect-ledger-invalid'
   // 集合规则
   | 'duplicate-id'
   | 'version-conflict'
@@ -48,7 +49,12 @@ export type IssueCode =
   | 'execution-missing'
   | 'project-mismatch'
   | 'formal-run-unapproved-basis'
-  | 'external-link-not-checked';
+  | 'external-link-not-checked'
+  // 证据文件
+  | 'evidence-file-missing'
+  | 'evidence-file-invalid'
+  | 'evidence-file-mismatch'
+  | 'evidence-file-not-checked';
 
 export interface Issue {
   readonly severity: Severity;

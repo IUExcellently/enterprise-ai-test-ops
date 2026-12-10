@@ -1,0 +1,16 @@
+schemaVersion: 1
+kind: Requirement
+id: req-demo-responsive
+version: 1
+project: demo-target-app
+title: 窄屏下页面可用
+description: 视口宽度不超过 600 像素时导航折叠为菜单按钮，列表以卡片展示，页面没有横向滚动。
+priority: medium
+category: non-functional
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

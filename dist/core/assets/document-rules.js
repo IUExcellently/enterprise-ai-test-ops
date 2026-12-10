@@ -1,3 +1,4 @@
+import { ledgerProblems } from './defect-ledger.js';
 import { issue, pointerOf } from './issues.js';
 import { kindOfId } from './kinds.js';
 import { listReferences } from './references.js';
@@ -57,6 +58,9 @@ function checkTimeOrder(start, end, pointer, err) {
         err('time-order', pointer, '结束时间早于开始时间');
 }
 function checkRun(run, err) {
+    if (run.baseline?.defectLedger)
+        for (const problem of ledgerProblems(run.baseline.defectLedger, run.project, run.startedAt))
+            err('defect-ledger-invalid', '/baseline/defectLedger', problem);
     checkUnique(run.configurations.map((c) => c.id), (i) => pointerOf('configurations', i, 'id'), '配置 ID', err);
     checkUnique(run.plan.map((p) => p.testCase.id), (i) => pointerOf('plan', i, 'testCase', 'id'), '计划中的用例', err);
     const configIds = new Set(run.configurations.map((c) => c.id));

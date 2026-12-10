@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { basename, join } from 'node:path';
+import { createArtifactInspector } from './artifacts.js';
 import { compareText, formatOfPath, LIMITS, type AssetEntry, type AssetScan, type Issue } from '../../core/assets/index.js';
 
 /** 目标路径本身不可用：属于用法错误，由调用方转换为退出码 2。 */
@@ -51,7 +52,8 @@ export function scanAssetPath(target: string): AssetScan {
     return { mode: 'file', entries: read.entry ? [read.entry] : [], files: 1, issues: read.issue ? [read.issue] : [] };
   }
   if (!stats.isDirectory()) throw new ScanTargetError('unsupported-type', `目标既不是文件也不是目录：${target}`);
-  return scanDirectory(real);
+  // 集合模式额外提供证据文件检查器；扫描本身仍跳过 artifacts/ 目录，不把证据当作资产解析
+  return { ...scanDirectory(real), inspectArtifact: createArtifactInspector(real) };
 }
 
 function readEntry(absolute: string, relative: string): { entry?: AssetEntry; issue?: Issue } {

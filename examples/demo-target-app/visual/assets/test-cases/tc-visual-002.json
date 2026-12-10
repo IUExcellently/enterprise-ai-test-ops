@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "project": "demo-visual",
+  "kind": "TestCase",
+  "id": "tc-visual-002",
+  "title": "持续遮挡的合成对照",
+  "testType": "ui",
+  "priority": "high",
+  "covers": [
+    {
+      "id": "ac-demo-visual"
+    }
+  ],
+  "preconditions": [
+    "授权本机示例已启动，合成布局页及登录页可访问"
+  ],
+  "steps": [
+    {
+      "id": "probe",
+      "action": "打开固定底栏状态，探测保存按钮",
+      "expected": "识别遮挡且不提交；本条是探测器自检"
+    }
+  ],
+  "automation": {
+    "status": "automated",
+    "entry": "tests/occlusion.spec.mjs"
+  },
+  "origin": {
+    "method": "ai-generated",
+    "createdBy": {
+      "type": "ai",
+      "id": "testops-development",
+      "tool": "codex"
+    },
+    "createdAt": "2026-12-10T02:00:00Z"
+  },
+  "review": {
+    "status": "in-review",
+    "note": "合成样例，等待人工审核，仅供探索运行。"
+  }
+}

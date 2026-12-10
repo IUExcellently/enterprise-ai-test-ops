@@ -1,0 +1,24 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-auth-001
+version: 1
+project: demo-target-app
+title: 正常登录后进入用户列表并显示当前用户
+testType: ui
+priority: critical
+covers:
+  - { id: ac-demo-auth-login }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: open, action: 打开登录页 }
+  - { id: submit, action: 输入管理员账号与正确密码并提交, expected: 进入用户列表 }
+  - { id: check, action: 查看顶部栏, expected: 显示 Alice Admin }
+automation: { status: automated, entry: tests/auth.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

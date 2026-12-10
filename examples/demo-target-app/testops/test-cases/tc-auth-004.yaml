@@ -1,0 +1,22 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-auth-004
+version: 1
+project: demo-target-app
+title: 已停用的账号不能登录
+testType: ui
+priority: high
+covers:
+  - { id: ac-demo-auth-disabled }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: submit, action: 输入已停用账号与正确密码并提交, expected: 提示账号已停用，没有进入用户列表 }
+automation: { status: automated, entry: tests/auth.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

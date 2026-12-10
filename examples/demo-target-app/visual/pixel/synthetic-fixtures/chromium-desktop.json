@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "VisualBaseline",
+  "provenance": "synthetic-fixture",
+  "key": "save-label",
+  "revision": 1,
+  "digest": "sha256:95301700a9f36899368639951f3044a7ce7a0b13d7707a9dc7a827aa12466aaf",
+  "environment": {
+    "browser": "chromium",
+    "browserVersion": "159.0.8154.6",
+    "driverVersion": "1.65.2",
+    "os": "darwin",
+    "osRelease": "27.2.0",
+    "arch": "arm64",
+    "project": "chromium-desktop",
+    "viewportWidth": 1440,
+    "viewportHeight": 900,
+    "dpr": 1,
+    "glyphSet": "local-vector-save-v1",
+    "fixtureDigest": "sha256:5b5279e872d3938e6827d14a54dbe943b261858fd8a425ca5b9b25719b47e49d",
+    "region": "save-button",
+    "colorScheme": "light"
+  },
+  "fixtureNotice": "生成的合成验证夹具；未经人工审核，禁止正式使用。"
+}

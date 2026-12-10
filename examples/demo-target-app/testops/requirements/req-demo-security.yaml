@@ -1,0 +1,16 @@
+schemaVersion: 1
+kind: Requirement
+id: req-demo-security
+version: 1
+project: demo-target-app
+title: 用户输入按文本显示
+description: 用户输入的文本在页面上按原样显示，不被当作 HTML 或脚本执行。
+priority: high
+category: non-functional
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

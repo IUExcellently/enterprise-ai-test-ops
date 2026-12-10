@@ -1,0 +1,24 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-status-001
+version: 1
+project: demo-target-app
+title: 经理可以停用并重新启用用户
+testType: ui
+priority: high
+covers:
+  - { id: ac-demo-status-toggle }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: disable, action: 以经理登录，查询 fiona 并停用, expected: 状态显示停用 }
+  - { id: enable, action: 点击启用, expected: 状态显示启用 }
+  - { id: self, action: 查询当前账号, expected: 没有状态操作按钮 }
+automation: { status: automated, entry: tests/status.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

@@ -89,6 +89,10 @@ function discriminatedVariants(node) {
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? /** @type {Record<string, unknown>} */ (v) : undefined);
   /** @type {Record<string, unknown>[]} */
   const variants = [];
+  /** @type {unknown[]} */
+  const seen = [];
+  /** @type {string | undefined} */
+  let discriminator;
   for (const branch of allOf) {
     const b = obj(branch);
     const ifProps = obj(obj(b?.['if'])?.['properties']);
@@ -96,16 +100,23 @@ function discriminatedVariants(node) {
     const keys = ifProps ? Object.keys(ifProps) : [];
     if (!b || !ifProps || !thenProps || keys.length !== 1 || Object.keys(b).some((k) => k !== 'if' && k !== 'then')) return undefined;
     const key = /** @type {string} */ (keys[0]);
+    if (discriminator !== undefined && discriminator !== key) return undefined;
+    discriminator = key;
     const cond = obj(ifProps[key]);
     if (!cond || !('const' in cond)) return undefined;
     const { allOf: _allOf, title, ...base } = node;
     const suffix = String(cond['const']).replace(/(^|-)([a-z])/g, (_m, _d, c) => String(c).toUpperCase());
+    seen.push(cond['const']);
     variants.push({
       ...base,
       ...(typeof title === 'string' ? { title: `${title}${suffix}` } : {}),
       properties: { ...props, [key]: { const: cond['const'] }, ...thenProps },
     });
   }
+  // 只有分支覆盖了判别字段的全部取值时才能展开：否则未覆盖的取值会从类型中消失
+  //（例如证据只对 classification 为 public 的情况加了条件，展开后其他密级都无法表示）
+  const values = obj(discriminator === undefined ? undefined : props[discriminator])?.['enum'];
+  if (!Array.isArray(values) || values.some((v) => !seen.includes(v))) return undefined;
   return variants;
 }
 

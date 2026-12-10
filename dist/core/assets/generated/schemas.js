@@ -1850,6 +1850,22 @@ export const BUNDLED_SCHEMAS = [
                 "description": "运行时生效的规范类资产版本。正式运行必须固定门禁策略。",
                 "type": "object",
                 "properties": {
+                    "defectLedger": {
+                        "type": "object",
+                        "properties": {
+                            "digest": {
+                                "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                            },
+                            "snapshot": {
+                                "$ref": "#/$defs/defectLedger"
+                            }
+                        },
+                        "required": [
+                            "digest",
+                            "snapshot"
+                        ],
+                        "additionalProperties": false
+                    },
                     "qualityGatePolicy": {
                         "$ref": "urn:ai-testops:schema:common:1#/$defs/pinnedRef"
                     },
@@ -1868,6 +1884,69 @@ export const BUNDLED_SCHEMAS = [
                         }
                     }
                 },
+                "additionalProperties": false
+            },
+            "execution": {
+                "description": "执行信息：执行引擎与版本、被执行脚本文件的摘要、重试设置。可选字段，不改变格式版本。",
+                "type": "object",
+                "properties": {
+                    "engine": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "$ref": "urn:ai-testops:schema:common:1#/$defs/slug"
+                            },
+                            "version": {
+                                "$ref": "urn:ai-testops:schema:common:1#/$defs/shortText"
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "version"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "scripts": {
+                        "type": "array",
+                        "maxItems": 10000,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {
+                                    "description": "脚本相对 Playwright 配置所在目录的位置。",
+                                    "type": "string",
+                                    "maxLength": 255,
+                                    "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$"
+                                },
+                                "digest": {
+                                    "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                                },
+                                "size": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                }
+                            },
+                            "required": [
+                                "path",
+                                "digest",
+                                "size"
+                            ],
+                            "additionalProperties": false
+                        }
+                    },
+                    "retries": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 20
+                    },
+                    "timeoutMs": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                },
+                "required": [
+                    "engine"
+                ],
                 "additionalProperties": false
             },
             "abortReason": {
@@ -1960,6 +2039,78 @@ export const BUNDLED_SCHEMAS = [
             }
         ],
         "$defs": {
+            "defectLedger": {
+                "title": "RunDefectLedger",
+                "description": "人工申报的、该项目在指定时刻的完整缺陷台账；本地声明不是外部身份认证。",
+                "type": "object",
+                "properties": {
+                    "schemaVersion": {
+                        "const": 1
+                    },
+                    "version": {
+                        "$ref": "urn:ai-testops:schema:common:1#/$defs/version"
+                    },
+                    "project": {
+                        "$ref": "urn:ai-testops:schema:common:1#/$defs/slug"
+                    },
+                    "source": {
+                        "$ref": "urn:ai-testops:schema:common:1#/$defs/slug"
+                    },
+                    "asOf": {
+                        "$ref": "urn:ai-testops:schema:common:1#/$defs/timestamp"
+                    },
+                    "complete": {
+                        "const": true
+                    },
+                    "review": {
+                        "$ref": "urn:ai-testops:schema:common:1#/$defs/review"
+                    },
+                    "defects": {
+                        "type": "array",
+                        "maxItems": 1000,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "$ref": "urn:ai-testops:schema:common:1#/$defs/defectId"
+                                },
+                                "severity": {
+                                    "$ref": "urn:ai-testops:schema:common:1#/$defs/severity"
+                                },
+                                "status": {
+                                    "enum": [
+                                        "open",
+                                        "confirmed",
+                                        "in-progress",
+                                        "fixed",
+                                        "verified",
+                                        "closed",
+                                        "rejected",
+                                        "duplicate"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "severity",
+                                "status"
+                            ],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": [
+                    "schemaVersion",
+                    "version",
+                    "project",
+                    "source",
+                    "asOf",
+                    "complete",
+                    "review",
+                    "defects"
+                ],
+                "additionalProperties": false
+            },
             "configuration": {
                 "title": "RunConfiguration",
                 "description": "配置矩阵中的一项：浏览器、操作系统、设备与视口的组合。",

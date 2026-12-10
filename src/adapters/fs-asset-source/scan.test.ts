@@ -128,3 +128,56 @@ describe('文件系统扫描', () => {
     expect(() => scanAssetPath(join(tmp, 'a.txt'))).toThrow(/不支持的文件类型/);
   });
 });
+
+describe('证据文件完整性', () => {
+  const RUN = 'runs/run-01jf3k8z9q4w7m2n5p6r8t0v1x';
+  const ART = `${RUN}/artifacts/exe-01jf3k8zaa4w7m2n5p6r8t0v1a/attempt-1/submit.png`;
+
+  it('合法样例中的证据文件存在且摘要一致', () => {
+    expect(codes(copyValid())).toEqual([]);
+  });
+
+  it('证据文件缺失', () => {
+    const dir = copyValid();
+    rmSync(join(dir, ART));
+    expect(codes(dir)).toEqual(['evidence-file-missing']);
+  });
+
+  it('证据文件被篡改', () => {
+    const dir = copyValid();
+    const file = join(dir, ART);
+    const bytes = readFileSync(file);
+    bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 0xff;
+    writeFileSync(file, bytes);
+    expect(codes(dir)).toEqual(['evidence-file-mismatch']);
+    writeFileSync(file, Buffer.concat([bytes, Buffer.from('x')]));
+    expect(validateAssets(scanAssetPath(dir)).issues.find((i) => i.code === 'evidence-file-mismatch')?.message).toContain('大小');
+  });
+
+  it('证据文件是符号链接：不读取目标，判为不合法', () => {
+    const dir = copyValid();
+    const file = join(dir, ART);
+    const outside = join(tmp, 'outside.png');
+    cpSync(file, outside);
+    rmSync(file);
+    symlinkSync(outside, file);
+    expect(codes(dir)).toEqual(['evidence-file-invalid']);
+  });
+
+  it('中间目录是指向运行目录外的符号链接：判为不合法', () => {
+    const dir = copyValid();
+    const exeDir = join(dir, `${RUN}/artifacts/exe-01jf3k8zaa4w7m2n5p6r8t0v1a`);
+    const outside = join(tmp, 'outside-dir');
+    cpSync(exeDir, outside, { recursive: true });
+    rmSync(exeDir, { recursive: true });
+    symlinkSync(outside, exeDir);
+    expect(codes(dir)).toEqual(['evidence-file-invalid']);
+  });
+
+  it('单文件模式声明证据文件未检查', () => {
+    const dir = copyValid();
+    const r = validateAssets(scanAssetPath(join(dir, `${RUN}/evidence/ev-01jf3k8zac4w7m2n5p6r8t0v1c.json`)));
+    expect(r.ok).toBe(true);
+    expect(r.issues.map((i) => i.code)).toContain('evidence-file-not-checked');
+  });
+});

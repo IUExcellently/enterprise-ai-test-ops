@@ -19,6 +19,6 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "scripts/**/*.mjs", "scripts/**/*.ts", "bin/**/*.js", "bin/**/*.ts", "*.config.ts", "*.config.js"],
-  "exclude": ["node_modules", "dist", "scripts/__fixtures__/**"]
+  "include": ["src/**/*.ts", "scripts/**/*.mjs", "scripts/**/*.ts", "bin/**/*.js", "bin/**/*.ts", "*.config.ts", "*.config.js", "examples/**/*.mjs"],
+  "exclude": ["node_modules", "dist", "scripts/__fixtures__/**", "examples/**/public/**"]
 }

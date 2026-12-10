@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-demo-error-retry
+version: 1
+project: demo-target-app
+requirement: { id: req-demo-error-handling }
+title: 加载失败可重试
+statement: |
+  当用户列表接口返回失败
+  那么页面显示错误提示和重试按钮，重试成功后显示列表
+priority: medium
+verification: automated
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

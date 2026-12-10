@@ -25,6 +25,8 @@ import {
   whichIn,
 } from './lib/install-harness.mjs';
 
+/** Playwright 子路径仅显式公开这一份类型声明，其余 TypeScript 源文件不发布。 */
+const PUBLIC_UI_TYPES = 'types/playwright-ui-occlusion.d.ts';
 /** 安装目录中不应出现的内容。 */
 const FORBIDDEN_IN_INSTALL = [/^openspec\//, /^examples\//, /^scripts\//, /^src\//, /^docs\//, /\.test\.[cm]?[jt]s$/, /__fixtures__/, /\.ts$/, /\.map$/];
 /** 随包分发的 Schema 文件。 */
@@ -37,6 +39,9 @@ const REQUIRED_IN_INSTALL = [
   'bin/node-version.js',
   'dist/interfaces/cli/main.js',
   'dist/core/assets/validate.js',
+  'dist/adapters/playwright/ui-occlusion.js',
+  PUBLIC_UI_TYPES,
+  'skills/testops-web-sit/SKILL.md',
   ...SCHEMA_FILES.map((f) => `schemas/${f}`),
   'LICENSE',
   'README.md',
@@ -100,6 +105,10 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
+  for (const name of ['gate', 'report', 'init', 'doctor', 'trace', 'draft', 'plan', 'exception', 'lifecycle']) {
+    const result = run(cmd, [name, '--help'], { cwd, env });
+    assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
+  }
   const u = run(cmd, ['no-such-command'], { cwd, env });
   assert(u.status === 2, `未知命令的退出码为 ${String(u.status)}，预期 2`);
   details.push(`testops --version=${expectedVersion}，--help 退出码 0，未知命令退出码 2`);
@@ -151,7 +160,7 @@ function checkInstalledFiles(prefix, pkgName, details) {
   // node_modules 是 npm 装入的运行时依赖，单独按依赖闭包检查；其余是本产品的发布文件
   const files = [...hashTree(dir).keys()].filter((f) => !f.startsWith('node_modules/'));
   const missing = REQUIRED_IN_INSTALL.filter((f) => !files.includes(f));
-  const forbidden = files.filter((f) => FORBIDDEN_IN_INSTALL.some((re) => re.test(f)));
+  const forbidden = files.filter((f) => f !== PUBLIC_UI_TYPES && FORBIDDEN_IN_INSTALL.some((re) => re.test(f)));
   assert(missing.length === 0, `安装目录缺少：${missing.join('、')}`);
   assert(forbidden.length === 0, `安装目录包含不应分发的文件：${forbidden.join('、')}`);
   const installed = installedPackages(join(dir, 'node_modules'));
@@ -274,7 +283,7 @@ function main() {
       const info = /** @type {{ filename: string, files: { path: string }[], integrity: string }[]} */ (rawPack)[0];
       assert(info !== undefined, 'npm pack 没有输出包信息');
       const paths = info.files.map((f) => f.path);
-      const forbidden = paths.filter((p) => FORBIDDEN_IN_INSTALL.some((re) => re.test(p)));
+      const forbidden = paths.filter((p) => p !== PUBLIC_UI_TYPES && FORBIDDEN_IN_INSTALL.some((re) => re.test(p)));
       const missing = REQUIRED_IN_INSTALL.filter((f) => !paths.includes(f));
       assert(forbidden.length === 0, `tarball 包含不应发布的文件：${forbidden.join('、')}`);
       assert(missing.length === 0, `tarball 缺少：${missing.join('、')}`);

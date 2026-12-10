@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-rbac-001
+version: 1
+project: demo-target-app
+title: 只读角色在页面上看不到新建与状态操作
+testType: ui
+priority: critical
+covers:
+  - { id: ac-demo-rbac-ui }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: list, action: 以只读账号登录查看列表, expected: 没有新建用户入口和启用、停用按钮 }
+  - { id: new, action: 直接访问新建用户页面, expected: 回到用户列表 }
+automation: { status: automated, entry: tests/rbac.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

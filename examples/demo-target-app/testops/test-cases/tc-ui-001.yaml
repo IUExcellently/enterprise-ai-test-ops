@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-ui-001
+version: 1
+project: demo-target-app
+title: 列表接口失败时显示错误提示，重试后恢复
+testType: ui
+priority: medium
+covers:
+  - { id: ac-demo-error-retry }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: fail, action: 让列表接口第一次返回 503 后登录, expected: 显示加载失败提示 }
+  - { id: retry, action: 点击重试, expected: 显示 5 行用户 }
+automation: { status: automated, entry: tests/resilience.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

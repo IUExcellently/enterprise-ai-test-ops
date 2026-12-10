@@ -32,7 +32,8 @@ describe('集合：合法样例', () => {
     expect(codesOf(r)).toEqual([]);
     expect(codesOf(r, 'warning')).toEqual([]);
     expect(r.references).toEqual({ checked: true, total: 22, resolved: 22, unresolved: 0, notChecked: 0, external: 2 });
-    expect(codesOf(r, 'info')).toEqual(['external-link-not-checked', 'external-link-not-checked']);
+    // 内存中的集合没有文件访问能力，证据文件以 info 声明未检查（文件系统层的检查见 fs-asset-source 的测试）
+    expect(codesOf(r, 'info')).toEqual(['external-link-not-checked', 'external-link-not-checked', 'evidence-file-not-checked']);
   });
 
   it('多浏览器独立执行：同一用例在两个配置下有两条可区分的执行记录', () => {
@@ -208,6 +209,24 @@ describe('集合：运行一致性', () => {
     const w = r.issues.filter((i) => i.code === 'formal-run-unapproved-basis');
     expect(w).toHaveLength(1);
     expect(w[0]?.message).toContain('不能作为正式通过依据');
+  });
+
+  it('快照为草稿、当前文件已批准：仍按运行自己的快照报告警告', () => {
+    const snap = `${RUN_DIR}/snapshot/tc-login-001@1.yaml`;
+    const entries = mutate(base, snap, (d) => {
+      d.review = { status: 'in-review' };
+    });
+    // 历史副本 history/tc-login-001@1.yaml 仍为已批准，旧规则下不会报警
+    const w = validateCollection(entries).issues.filter((i) => i.code === 'formal-run-unapproved-basis');
+    expect(w).toHaveLength(1);
+    expect(w[0]?.message).toContain('tc-login-001');
+  });
+
+  it('快照已批准时，当前文件改为草稿不影响历史运行', () => {
+    const entries = mutate(base, 'history/tc-login-001@1.yaml', (d) => {
+      d.review = { status: 'draft' };
+    });
+    expect(validateCollection(entries).issues.filter((i) => i.code === 'formal-run-unapproved-basis')).toEqual([]);
   });
 
   it('探索运行可以使用草稿用例', () => {

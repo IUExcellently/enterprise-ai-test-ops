@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设置确认 · 布局验证样例</title><link rel="stylesheet" href="/visual-probe.css">
+</head>
+<body>
+<main>
+<p class="eyebrow">TestOps / 视口样例</p><h1>偏好设置</h1>
+<p>此页使用合成内容，不读取账号数据，也不会持久化数据。</p>
+<button type="button" commandfor="confirm" command="show-modal">打开确认框</button>
+<form method="get" action="/visual-probe.html"><button type="submit" name="action" value="saved">保存设置</button></form>
+</main>
+<aside id="footer-cover" aria-label="底部通知">底部通知</aside>
+<dialog id="confirm" aria-labelledby="dialog-title"><h2 id="dialog-title">确认设置</h2><button type="button" commandfor="confirm" command="close">返回</button></dialog>
+</body>
+</html>

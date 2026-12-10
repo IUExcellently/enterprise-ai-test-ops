@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-demo-auth-login
+version: 1
+project: demo-target-app
+requirement: { id: req-demo-auth }
+title: 正确的账号密码可以登录
+statement: |
+  当管理员输入正确的账号和密码并提交
+  那么进入用户列表并显示当前用户姓名
+priority: critical
+verification: automated
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Demo 企业后台</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar" id="topbar" hidden>
+      <span class="brand">Demo 企业后台</span>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="菜单" aria-expanded="false" aria-controls="nav">☰</button>
+      <nav class="nav" id="nav" aria-label="主导航">
+        <a href="#/users">用户管理</a>
+        <span class="current-user" data-testid="current-user" id="current-user"></span>
+        <button type="button" id="logout">退出</button>
+      </nav>
+    </header>
+    <main id="main" class="main"></main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

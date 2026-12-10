@@ -1,0 +1,7 @@
+{
+  "outlineVersion": 1,
+  "sourceId": "DOC-17",
+  "requirements": [{"key": "profile", "title": "个人资料编辑"}],
+  "criteria": [{"key": "nickname", "requirement": "profile", "title": "昵称边界", "statement": "昵称最多 32 个字符", "verification": "either"}],
+  "cases": [{"key": "nickname-limit", "title": "昵称上界", "testType": "ui", "covers": ["nickname"], "automation": "planned", "steps": [{"key": "limit", "action": "输入 32 个字符并保存", "expected": "保存成功且昵称完整保留"}]}]
+}

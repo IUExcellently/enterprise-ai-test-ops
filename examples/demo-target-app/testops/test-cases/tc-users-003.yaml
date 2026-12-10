@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-users-003
+version: 1
+project: demo-target-app
+title: 管理员新建用户后可在列表中查到
+testType: ui
+priority: high
+covers:
+  - { id: ac-demo-create-success }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: fill, action: 以管理员登录，打开新建用户，填写合法信息并保存, expected: 提示已创建用户 }
+  - { id: search, action: 在列表中按邮箱查询, expected: 显示新用户 }
+automation: { status: automated, entry: tests/users.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

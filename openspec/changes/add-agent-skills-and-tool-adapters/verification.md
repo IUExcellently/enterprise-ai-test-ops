@@ -1,0 +1,28 @@
+# 验证记录
+
+## 真实 Codex 技能发现
+
+- 从 npm tarball 在隔离前缀安装，临时项目：安装前 `missing`（退出 1）、预演为 `planned` 且不写入、实际为 `installed`、重复安装为 `present`。
+- 本机 Codex app-server 的标准技能列表，安装前 0 个命名匹配，安装后 1 个，路径属于临时项目、启用。独立空白 Codex 配置，无模型调用；不把发现等同于实际模型使用。
+- 未修改真实项目或用户全局配置，未声明其他三个工具已适配。
+
+
+## Astra 按已安装 Skill 实测
+
+- 在仓库之外的独立试用项目，只提供原始合成需求及已检查的可信脚本映射；由指定 Astra 子代理读取已安装 Skill 并新建 8 份草案（1 需求、4 验收标准、3 用例）。未复用上一轮资产，未改脚本或填审批。
+- 实际 `testops validate` 通过：8 个文档、7/7 引用、无告警。正常两视口共 6 Passed；受控遮挡 4 Passed、2 Failed，均为 本机真实 Chromium 测试，对应同一保存按钮用例与两个配置，并生成候选缺陷及证据引用。
+- 1 字符下界未有可信脚本覆盖，明确列为缺口；不将缺口、探索运行或合成台账视为人工验收。
+- macOS 本机 Codex 技能发现与指定 Astra 按 Skill 调用是两项独立证据；尚未测试 Codex 自己在任意新会话中的自动选择，也未验证全新脚本生成或其他工具。
+
+## 四工具本地安装与发现（2026-12-10）
+
+所有目标均为独立临时项目；未向用户真实项目或全局安装 Skill。适配器 10/10 项测试覆盖四种项目目录的预演、安装、原样卸载、不接管同内容但未标记的文件、拒绝删除已修改文件，以及已有 Codex 符号链接与拒绝覆盖用例。卸载需明确指定 `skills uninstall --tool <tool> --project <dir> --apply`；不带 --apply 只预览。早期无标记安装不会被自动接管或移除。项目目录不应有其他进程并发修改安装目标。
+
+| 工具 | 项目目录 | 实际发现证据 | 实际模型调用 |
+| --- | --- | --- | --- |
+| Codex | .agents/skills | 见前述 app-server 安装前后对照 | 指定 Astra 按 Skill 执行；不等于自动路由 |
+| Claude Code | .claude/skills | 空白 HOME、禁网、仅项目设置，`--input-format stream-json --output-format stream-json` 初始化协议返回 commands，安装前无匹配，安装后唯一匹配，退出码均为 0 | 未调用 |
+| Qoder CLI 1.0.46 | .qoder/skills | 空白 HOME、禁网，`qodercli skills list` 安装前无技能，安装后唯一同名、Enabled 且绝对路径正确 | 未调用 |
+| Kiro CLI | .kiro/skills | 文件安装和字节核验通过，禁网空白 HOME 运行 /help 被未登录阻止（退出 1）；未证明运行时发现 | 未调用 |
+
+工具项目目录依据：[Claude Code](https://code.claude.com/docs/en/skills)、[Kiro](https://kiro.dev/docs/skills/)、[Qoder](https://docs.qoder.com/extensions/skills)。安装、工具发现、实际模型调用为三个不同层级。其他工具的真实调用未验证，不据此归档或承诺全工具等价。未使用现有登录态、API 密钥或远端模型。

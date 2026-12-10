@@ -262,9 +262,14 @@ function checkFormalBasis(d, run, copies, issues) {
     const gate = run.baseline?.qualityGatePolicy;
     if (gate)
         pinned.push({ kind: 'QualityGatePolicy', ...gate, pointer: '/baseline/qualityGatePolicy' });
+    // 运行清单所在目录即运行目录；它的 snapshot/ 下保存的是运行开始时的原样副本
+    const runDir = d.file.includes('/') ? d.file.slice(0, d.file.lastIndexOf('/') + 1) : '';
     for (const p of pinned) {
-        // 同一版本可能同时有当前文件和运行快照：只要有一份记录为已批准（通常是运行时的快照），就不报警
-        const found = copies(p.id, p.kind, p.version).map((c) => c.document);
+        // 优先使用该运行自己的快照：当前文件后来被批准，不能改变历史运行"当时是否已批准"的判断。
+        // 没有快照时（例如手工整理的历史数据）退回到旧规则：同一版本的任一副本已批准即不报警。
+        const all = copies(p.id, p.kind, p.version);
+        const own = all.filter((c) => c.file.startsWith(`${runDir}snapshot/`));
+        const found = (own.length > 0 ? own : all).map((c) => c.document);
         const statuses = found.map((t) => ('review' in t ? t.review.status : 'approved'));
         const target = found[0];
         if (target && 'review' in target && !statuses.includes('approved')) {

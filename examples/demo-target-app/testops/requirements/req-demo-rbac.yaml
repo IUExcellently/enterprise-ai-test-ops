@@ -1,0 +1,16 @@
+schemaVersion: 1
+kind: Requirement
+id: req-demo-rbac
+version: 1
+project: demo-target-app
+title: 按角色控制操作权限
+description: admin 可以新建与启用、停用用户；manager 可以启用、停用；viewer 只能查看。无权限的操作在页面不可见，接口返回 403。
+priority: critical
+category: functional
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

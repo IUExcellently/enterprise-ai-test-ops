@@ -97,11 +97,6 @@ export type DefectId = string;
 export type Severity = 'critical' | 'major' | 'minor' | 'trivial';
 /**
  * This interface was referenced by `GeneratedTypeIndex`'s JSON-Schema
- * via the `definition` "Evidence".
- */
-export type Evidence = EvidencePublic;
-/**
- * This interface was referenced by `GeneratedTypeIndex`'s JSON-Schema
  * via the `definition` "evidenceId".
  */
 export type EvidenceId = string;
@@ -375,8 +370,11 @@ export interface DefectAnalysis {
 }
 /**
  * 证据元数据。证据文件本身位于运行目录的 artifacts/ 下；写入、摘要计算与脱敏由证据能力实现。事实记录，不带审核状态。
+ *
+ * This interface was referenced by `GeneratedTypeIndex`'s JSON-Schema
+ * via the `definition` "Evidence".
  */
-export interface EvidencePublic {
+export interface Evidence {
   schemaVersion: 1;
   kind: 'Evidence';
   id: EvidenceId;
@@ -404,9 +402,10 @@ export interface EvidencePublic {
   size: number;
   digest: Digest;
   redaction: {
-    status?: 'not-required' | 'redacted';
+    status: 'not-required' | 'redacted' | 'unredacted' | 'pending';
+    method?: ShortText;
   };
-  classification: 'public';
+  classification: 'public' | 'internal' | 'confidential' | 'restricted';
   retainUntil?: Timestamp;
 }
 /**
@@ -751,6 +750,10 @@ export interface TestRun {
    * 运行时生效的规范类资产版本。正式运行必须固定门禁策略。
    */
   baseline?: {
+    defectLedger?: {
+      digest: Digest;
+      snapshot: RunDefectLedger;
+    };
     qualityGatePolicy?: PinnedRef;
     /**
      * @maxItems 10000
@@ -760,6 +763,28 @@ export interface TestRun {
      * @maxItems 10000
      */
     acceptanceCriteria?: PinnedRef[];
+  };
+  /**
+   * 执行信息：执行引擎与版本、被执行脚本文件的摘要、重试设置。可选字段，不改变格式版本。
+   */
+  execution?: {
+    engine: {
+      name: Slug;
+      version: ShortText;
+    };
+    /**
+     * @maxItems 10000
+     */
+    scripts?: {
+      /**
+       * 脚本相对 Playwright 配置所在目录的位置。
+       */
+      path: string;
+      digest: Digest;
+      size: number;
+    }[];
+    retries?: number;
+    timeoutMs?: number;
   };
   abortReason?: Reason;
   labels?: Labels;
@@ -805,4 +830,27 @@ export interface RunPlanItem {
    * @maxItems 100
    */
   configurations: [Slug, ...Slug[]];
+}
+/**
+ * 人工申报的、该项目在指定时刻的完整缺陷台账；本地声明不是外部身份认证。
+ *
+ * This interface was referenced by `GeneratedTypeIndex`'s JSON-Schema
+ * via the `definition` "defectLedger".
+ */
+export interface RunDefectLedger {
+  schemaVersion: 1;
+  version: Version;
+  project: Slug;
+  source: Slug;
+  asOf: Timestamp;
+  complete: true;
+  review: Review;
+  /**
+   * @maxItems 1000
+   */
+  defects: {
+    id: DefectId;
+    severity: Severity;
+    status: 'open' | 'confirmed' | 'in-progress' | 'fixed' | 'verified' | 'closed' | 'rejected' | 'duplicate';
+  }[];
 }

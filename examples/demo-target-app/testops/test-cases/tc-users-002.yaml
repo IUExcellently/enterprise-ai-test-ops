@@ -1,0 +1,22 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-users-002
+version: 1
+project: demo-target-app
+title: 查询忽略大小写和首尾空白
+testType: ui
+priority: medium
+covers:
+  - { id: ac-demo-list-search }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: search, action: 以只读账号登录，输入"  FIONA "并查询, expected: 只显示 Fiona Clark，共 1 条 }
+automation: { status: automated, entry: tests/users.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

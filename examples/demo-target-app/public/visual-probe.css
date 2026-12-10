@@ -1,0 +1,11 @@
+:root { color-scheme:light; color:#19323c; background:#f3f8f7; font:16px/1.6 system-ui,sans-serif; }
+body { margin:0; }
+main { max-width:48rem; margin:0 auto; padding:clamp(1.2rem,5vw,4rem); }
+.eyebrow { color:#32685f; font-weight:650; }
+button { padding:.65rem 1rem; border:1px solid #3a756d; border-radius:.5rem; background:white; color:#1b574d; font:inherit; cursor:pointer; }
+form { position:fixed; left:50%; bottom:2rem; transform:translateX(-50%); }
+form button { background:#176b60; color:white; }
+aside { display:none; }
+aside:target { display:grid; position:fixed; z-index:2; inset:auto 0 0; height:7rem; place-items:center; background:#30464f; color:white; }
+dialog { border:0; border-radius:.6rem; padding:1.5rem; color:inherit; }
+dialog::backdrop { background:rgb(20 36 40 / .55); }

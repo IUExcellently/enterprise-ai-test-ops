@@ -8,4 +8,7 @@ export { LIMITS } from './limits.js';
 export { formatOfPath, parseAssetBytes, type AssetFormat } from './parse.js';
 export { listReferences } from './references.js';
 export { countsAsPassed, deriveExecutionStatus } from './status.js';
-export { validateAssets, type AssetEntry, type AssetScan, type ValidationReport } from './validate.js';
+export { indexAssets, validateAssets, type ArtifactInspection, type AssetEntry, type AssetScan, type ValidationReport } from './validate.js';
+export type { ValidDocument } from './collection.js';
+
+export { LEDGER_MAX_BYTES, prepareLedger } from './defect-ledger.js';

@@ -1,0 +1,53 @@
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach,beforeEach,describe,it,expect } from 'vitest';
+import { codexSkill } from './skill.js';
+
+describe('Codex 项目 Skill',()=>{
+  let root:string;
+  beforeEach(()=>{root=realpathSync(mkdtempSync(join(tmpdir(),'codex-skill-')));});
+  afterEach(()=>rmSync(root,{recursive:true,force:true}));
+  it('预演和状态不写，安装后逐字节一致且重复无改动',()=>{
+    expect(codexSkill(root,'status',false).state).toBe('missing');
+    expect(codexSkill(root,'install',true).state).toBe('planned');expect(readdirSync(root)).toEqual([]);
+    const r=codexSkill(root,'install',false);expect(r.state).toBe('installed');
+    expect(readFileSync(join(root,r.path))).toEqual(readFileSync(new URL('../../../skills/testops-web-sit/SKILL.md',import.meta.url)));
+    expect(codexSkill(root,'install',false).state).toBe('present');expect(codexSkill(root,'status',false).runtimeDiscovery).toBe('unverified');
+  });
+  it('拒绝链接、不接管第三方文件、不覆盖用户内容',()=>{
+    const dir=join(root,'other');mkdirSync(dir);symlinkSync(dir,join(root,'.agents'));expect(()=>codexSkill(root,'install',false)).toThrow();
+    expect(readdirSync(dir)).toEqual([]);rmSync(join(root,'.agents'));
+    const file=join(root,codexSkill(root,'install',false).path);writeFileSync(file,'用户内容');
+    expect(()=>codexSkill(root,'install',false)).toThrow();expect(readFileSync(file,'utf8')).toBe('用户内容');
+  });
+});
+
+import { folders,projectSkill,type SkillTool } from './skill.js';
+
+describe.each(Object.keys(folders) as SkillTool[])('%s 隔离项目安装与卸载',tool=>{
+  let root:string;
+  beforeEach(()=>{root=realpathSync(mkdtempSync(join(tmpdir(),'adapter-')));});
+  afterEach(()=>rmSync(root,{recursive:true,force:true}));
+  it('只使用对应项目目录，预览不写，明确执行才卸载，不移除共享目录',()=>{
+    expect(projectSkill(tool,root,'install',true).state).toBe('planned');
+    expect(readdirSync(root)).toEqual([]);
+    const r=projectSkill(tool,root,'install',false);
+    expect(r.path).toBe(folders[tool]+'/skills/testops-web-sit/SKILL.md');
+    expect(projectSkill(tool,root,'uninstall',false).state).toBe('removal-planned');
+    expect(projectSkill(tool,root,'status',false).state).toBe('present');
+    expect(projectSkill(tool,root,'uninstall',false,true).state).toBe('removed');
+    expect(readdirSync(join(root,folders[tool],'skills'))).toEqual([]);
+  });
+  it('不接管或移除相同的非受管文件，不移除改动的受管文件',()=>{
+    const dest=join(root,folders[tool],'skills','testops-web-sit');
+    const source=readFileSync(new URL('../../../skills/testops-web-sit/SKILL.md',import.meta.url));
+    mkdirSync(dest,{recursive:true});writeFileSync(join(dest,'SKILL.md'),source);
+    expect(projectSkill(tool,root,'install',false).state).toBe('present');
+    expect(()=>projectSkill(tool,root,'uninstall',false,true)).toThrow();
+    rmSync(dest,{recursive:true});projectSkill(tool,root,'install',false);
+    writeFileSync(join(dest,'SKILL.md'),'用户已修改');
+    expect(()=>projectSkill(tool,root,'uninstall',false,true)).toThrow();
+    expect(readFileSync(join(dest,'SKILL.md'),'utf8')).toBe('用户已修改');
+  });
+});

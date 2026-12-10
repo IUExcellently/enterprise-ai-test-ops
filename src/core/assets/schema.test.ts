@@ -172,6 +172,22 @@ describe('Schema：事实记录与缺陷', () => {
     const r = check(RUN_FILE, (d) => delete d.baseline.qualityGatePolicy);
     expect(messages(r)).toEqual([expect.stringContaining('缺少必填字段 "qualityGatePolicy"')]);
   });
+  it('记录执行信息：带 execution 与不带都合法，字段受约束', () => {
+    const execution = {
+      engine: { name: 'playwright', version: '1.65.2' },
+      scripts: [
+        { path: 'tests/login.spec.ts', digest: `sha256:${'a'.repeat(64)}`, size: 120 },
+        { path: 'tests/users.spec.ts', digest: `sha256:${'b'.repeat(64)}`, size: 300 },
+      ],
+      retries: 1,
+      timeoutMs: 1800000,
+    };
+    expect(codesOf(check(RUN_FILE, (d) => (d.execution = execution)))).toEqual([]);
+    expect(codesOf(check(RUN_FILE, (d) => delete d.execution))).toEqual([]);
+    expect(codesOf(check(RUN_FILE, (d) => (d.execution = { ...execution, scripts: [{ path: '../x.ts', digest: 'x', size: 1 }] })))).toContain(
+      'schema-violation',
+    );
+  });
   it('已完成的运行必须有结束时间，中止的运行必须有原因', () => {
     expect(codesOf(check(RUN_FILE, (d) => delete d.finishedAt))).toEqual(['schema-violation']);
     const r = check(RUN_FILE, (d) => (d.state = 'aborted'));

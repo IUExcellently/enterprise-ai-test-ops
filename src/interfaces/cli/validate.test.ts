@@ -101,7 +101,15 @@ describe('testops validate', () => {
     expect(run(['--help']).stdout).toContain('validate <path> [--json]');
   });
 
-  it('输出中的控制字符被转义', () => {
+  it('命令参数中的控制字符在错误输出中被转义（所有平台）', () => {
+    const r = run(['validate', VALID_DIR, 'bad\u001b[31m']);
+    expect(r.code).toBe(ExitCode.Usage);
+    expect(r.stderr).not.toContain('\u001b');
+    expect(r.stderr).toContain('bad\\u001b[31m');
+  });
+
+  // Windows 文件名不能包含 ESC；保留支持这种文件名的平台上的实际文件扫描测试。
+  it.skipIf(process.platform === 'win32')('文件名中的控制字符在校验报告中被转义', () => {
     const dir = join(tmp, 'ctl');
     cpSync(join(VALID_DIR, 'test-cases'), dir, { recursive: true });
     writeFileSync(join(dir, 'bad\u001b[31m.yaml'), 'a: [\n');

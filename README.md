@@ -4,7 +4,7 @@ AI 原生、可独立运行的企业级自动化测试基础设施。AI 负责�
 
 ## 当前状态
 
-**开发中，尚未提供测试执行能力。** 目前可用的是测试资产的数据契约与校验：7 类核心资产的 JSON Schema（见 [schemas/README.md](schemas/README.md)）和 `testops validate` 命令。测试执行、证据采集、质量门禁和报告都在计划中，进度见 [docs/roadmap.md](docs/roadmap.md)。
+**开发中。** 目前可用：测试资产的数据契约与校验（7 类核心资产的 JSON Schema，见 [schemas/README.md](schemas/README.md)，以及 `testops validate`），和 Playwright 测试执行与证据采集（`testops run`）。质量门禁、报告、缺陷报告和安装管理命令仍在计划中，进度见 [docs/roadmap.md](docs/roadmap.md)。
 ## 校验测试资产
 ```bash
 testops validate <path> [--json]
@@ -18,6 +18,123 @@ testops validate <path> [--json]
 ```bash
 node bin/testops.js validate src/core/assets/__fixtures__/valid
 ```
+
+## 执行测试
+
+```bash
+testops run <assets-dir> --playwright-config <file> --base-url <url> [--json]
+```
+
+- 先校验资产目录，检查用例与 Playwright 测试的映射，全部通过后才创建运行目录 `<assets-dir>/runs/<run-id>/`（可用 `--runs-dir` 指定）。
+- Playwright 测试用标签 `@<测试用例 ID>` 声明它实现的用例，例如 `test('正常登录', { tag: '@tc-auth-001' }, ...)`；每个 Playwright 项目是一个配置。
+- Playwright 从 `--playwright-config` 所在项目中解析，AI TestOps 不自带 Playwright 和浏览器。该项目需要 `npm install --save-dev @playwright/test` 和 `npx playwright install chromium`。
+- 运行目录包含运行快照（固定版本的用例、验收标准、需求、门禁策略原样副本）、运行清单、执行记录和证据。截图、Trace 等证据标为机密、未脱敏；文本日志按规则脱敏，`--secret-env NAME` 声明的环境变量值会被替换。
+- 退出码 `0` 只表示自动化测试全部通过，不代表质量门禁通过或业务验收通过。
+
+**安全边界：** 被执行的脚本是你项目中的代码。它们在独立子进程中运行、有整体超时（`--timeout`，默认 1800 秒），超时后整个进程组被终止；生产环境标识（`prod`、`production`、`prd`）会被拒绝。但这不是代码沙箱，不限制脚本访问网络和文件系统，只应执行你信任的脚本。正式运行（`--purpose formal`）只执行已批准的用例；执行未批准的用例需要 `--allow-unreviewed`。设计见 [docs/adr/0009-playwright-execution-architecture.md](docs/adr/0009-playwright-execution-architecture.md)。
+
+在本仓库中对示例应用执行一次（需要已安装 Chromium）：
+
+```bash
+node examples/demo-target-app/server/main.mjs --port 4199 --control-token local-demo-token-0001 &
+DEMO_CONTROL_TOKEN=local-demo-token-0001 node bin/testops.js run examples/demo-target-app/testops \
+  --playwright-config examples/demo-target-app/playwright.config.mjs --base-url http://127.0.0.1:4199 \
+  --allow-unreviewed --runs-dir /tmp/testops-runs
+```
+
+## 初始化与环境诊断
+
+```bash
+testops init /absolute/path/to/project --dry-run --json
+testops init /absolute/path/to/project
+testops doctor --project /absolute/path/to/project --profile core
+testops doctor --project /absolute/path/to/project --profile web --json
+```
+
+使用已存在、没有链接别名的真实项目路径；初始化只创建 `.testops/` 中的清单、指引和目录，不覆盖冲突文件或改项目包配置。诊断只读，不安装、不启动浏览器；浏览器未实测时 Web 检查会明确返回未知，不能视为可运行。
+
+## 项目级测试工作流
+
+```bash
+testops skills install --tool codex --project /absolute/path/to/project --dry-run
+testops skills install --tool codex --project /absolute/path/to/project
+testops skills status --tool codex --project /absolute/path/to/project
+testops skills uninstall --tool codex --project /absolute/path/to/project --dry-run
+testops trace /absolute/path/to/project/.testops/assets --json
+testops draft ./outline.json --out /absolute/path/to/project/.testops/review-draft --dry-run --json
+```
+
+项目级安装可选 `codex`、`claude`、`kiro` 或 `qoder`。重复安装不会覆盖不同内容；卸载预演后显式 `--apply`，只移除本工具管理且未改动的文件。已在隔离项目验证 Codex、Claude Code、Qoder 可以实际发现 Skill；Kiro 落盘通过，但运行时扫描受登录限制。发现不等于各工具已经完成在线模型调用。`trace` 只读列出需求、验收标准和用例的版本、审核、自动化声明及缺口；不能证明用例已运行。已有可信测试脚本可跟随 Skill 对接用例。只有原始需求时起草用例并保留需确认的预期；未经审核的生成脚本不得自动执行。
+
+`draft` 接受由 AI 或人整理的受限 JSON 提纲（[示例](openspec/changes/add-ai-case-generation-and-traceability/outline-example.json)）。移除 `--dry-run` 才写入：父目录须已存在，目标目录须不存在。Windows 下草案提交使用系统 PowerShell 的无覆盖目录移动。输出始终为待审草案，不生成可执行脚本或审批，并保留缺少用例的验收项。原始需求的语义提炼由 AI 或人完成，CLI 不直接调用模型。
+
+## 声明式合成表单测试
+
+```bash
+testops plan ./plan.json --preview --json
+testops plan ./plan.json --approved-sha256 <人工审核所得摘要> --json
+```
+
+计划只能使用有限的功能动作和断言，不能携带 JS、系统命令、认证或外部链接。默认运行内置合成表单；也可显式指定实现[合成表单协议](openspec/changes/add-ai-case-generation-and-traceability/design.md)的 `--target http://127.0.0.1:端口/路径`。预演不连接目标，更换目标或步骤须重新审阅。它不适用于任意 Vue/React 站点，也不替代正式 SIT、人工批准或门禁报告。
+
+## 质量门禁与报告
+
+对已有运行目录（包含运行快照、执行记录及证据）执行：
+
+```bash
+testops gate <run-dir> --json
+testops report <run-dir> --format markdown
+testops report <run-dir> --format html > report.html
+testops report <run-dir> --format junit > report.xml
+testops report <run-dir> --format json > report.json
+```
+
+门禁和报告会重新核验运行目录，从同一份快照计算结论。运行中断、未审核的探索运行、未固定生效策略或无法核验的证据不可作为正式放行依据；无法确认的缺陷台账不能视为零缺陷。门禁退出码：`0` 放行、`1` 阻断或数据无效、`2` 用法错误。报告把有效的阻断结果照常写到标准输出，生成成功返回 `0`，输入无效返回 `1`。JSON 输出含 `reportVersion`。
+
+启用了未关闭缺陷规则时，在创建运行时显式传入 `testops run ... --defect-ledger ./approved-ledger.json`。文件须来自你授权的本地审核流程；工具不会自动下载台账或替人审核。格式示例（只用于说明，不表示实际审核）：
+
+```json
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "project": "demo-target-app",
+  "source": "local-reviewed-register",
+  "asOf": "2026-12-10T01:00:00Z",
+  "complete": true,
+  "review": {
+    "status": "approved",
+    "approval": {
+      "by": {"type": "human", "id": "example-reviewer"},
+      "at": "2026-12-10T01:15:00Z",
+      "scope": "single"
+    }
+  },
+  "defects": []
+}
+```
+
+`asOf` 不晚于审核时间，审核时间不晚于运行开始时间。对于非空台账，记录仅含 `id`（`def-` 加 26 位小写 ULID）、`status`、`severity`；`closed`、`rejected`、`duplicate` 不计为未关闭。已审核且声明完整的空台账不同于没有台账。门禁只核对本次运行保存的台账和摘要，不查询当前目录补写历史。摘要验证内容是否一致，不认证填写人的身份；请只信任来自授权流程的台账文件。
+
+报告将自动化执行、质量门禁和人工验收分别呈现。候选缺陷基于实际执行，不等于已确认的业务缺陷。原始机密证据不会嵌入报告；如需查看，使用受控的运行目录。
+
+## 人工例外记录核验
+
+用 `testops exception <run-dir> --digest --json` 获取不可变运行绑定摘要。经授权的人应按[协议](openspec/changes/archive/2026-12-10-add-quality-gate-and-reports/design.md)在独立流程审签。用以下命令核验身份与签名：
+
+```bash
+testops exception <run-dir> --record <review.json> --signature <signature.base64> --public-key <trusted.pem> --reviewer <trusted-id> --json
+```
+
+返回可审计回执，但不会改写历史证据、自动门禁或人工验收。不能用任意签名自报审核身份；受信公钥和审核人映射由组织的独立配置管理。
+
+## 专用前缀安装生命周期
+
+```bash
+testops lifecycle status --prefix <existing-dedicated-dir> --json
+testops lifecycle install --prefix <existing-empty-dir> --artifact <trusted.tgz> --sha256 <sha256> --cache <prewarmed-npm-cache> --json
+```
+
+写入动作默认预演；确认后显式加 `--apply`。首次安装必须用独立空目录；更新和修复使用可信本地包及固定 SHA-256，回滚重新核对版本，卸载保留用户改过的版本文件。不修改真实用户的全局 npm 配置。Windows 的一般 CLI 能力与专用前缀生命周期分开验收；后者在 Windows 依赖官方便携 Node 附带的 npm 和系统 tar，未经实测的平台不作支持承诺。
 
 ## 环境要求
 

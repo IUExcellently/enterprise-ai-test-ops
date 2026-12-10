@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-users-004
+version: 1
+project: demo-target-app
+title: 新建用户接口拒绝格式不合法的邮箱
+testType: api
+priority: high
+covers:
+  - { id: ac-demo-create-api-validation }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: post, action: 以管理员会话提交 user@example 等非法邮箱, expected: 返回 400，邮箱错误为"邮箱格式不正确" }
+  - { id: count, action: 查询用户总数, expected: 仍为 23 }
+automation: { status: automated, entry: tests/users.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

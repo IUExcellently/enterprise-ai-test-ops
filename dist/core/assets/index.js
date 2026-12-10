@@ -6,4 +6,5 @@ export { LIMITS } from './limits.js';
 export { formatOfPath, parseAssetBytes } from './parse.js';
 export { listReferences } from './references.js';
 export { countsAsPassed, deriveExecutionStatus } from './status.js';
-export { validateAssets } from './validate.js';
+export { indexAssets, validateAssets } from './validate.js';
+export { LEDGER_MAX_BYTES, prepareLedger } from './defect-ledger.js';

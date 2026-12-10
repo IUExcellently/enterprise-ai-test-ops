@@ -1,0 +1,19 @@
+schemaVersion: 1
+kind: AcceptanceCriterion
+id: ac-demo-create-api-validation
+version: 1
+project: demo-target-app
+requirement: { id: req-demo-user-create }
+title: 接口拒绝非法邮箱
+statement: |
+  当绕过页面直接向接口提交格式不合法的邮箱
+  那么接口返回 400 并指出邮箱格式错误，用户数据不变
+priority: high
+verification: automated
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。

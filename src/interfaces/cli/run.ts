@@ -1,0 +1,477 @@
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { arch, platform, release, tmpdir } from 'node:os';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
+import { hashFile, scanAssetPath, ScanTargetError } from '../../adapters/fs-asset-source/index.js';
+import { readLocalLedger, RunDirectoryExistsError, RunStore } from '../../adapters/fs-run-store/index.js';
+import { executePlaywright, PlaywrightMissingError, resolvePlaywright, writeWrapperConfig, type PlaywrightInstall } from '../../adapters/playwright/index.js';
+import {
+  createAssetId,
+  indexAssets,
+  prepareLedger,
+  printable,
+  type AcceptanceCriterion,
+  type Actor,
+  type Evidence,
+  type PinnedRef,
+  type TestCase,
+  type TestRun,
+  type TestStatus,
+  type ValidDocument,
+} from '../../core/assets/index.js';
+import {
+  buildRunPlan,
+  checkTargetEnvironment,
+  configurationsOf,
+  convertRun,
+  grepForCases,
+  parseReporterEvents,
+  redactText,
+  type ReportedResult,
+  type ReporterEvent,
+} from '../../core/run/index.js';
+import { ExitCode } from '../../shared/exit-codes.js';
+import type { CliContext, CliIo } from './io.js';
+
+/** run --json 输出的格式版本，属于公开契约。 */
+export const RUN_REPORT_VERSION = 1;
+const STATUSES: readonly TestStatus[] = ['Passed', 'Failed', 'Error', 'Blocked', 'Skipped', 'Not Run', 'Flaky'];
+const DEFAULT_TIMEOUT_S = 1800;
+const MAX_RETRIES = 3;
+
+export const RUN_HELP = [
+  '用法：',
+  '  testops run <assets-dir> --playwright-config <file> --base-url <url> [选项]',
+  '',
+  '校验资产、检查用例映射后执行 Playwright 测试，把执行记录、运行快照和证据写入 <runs-dir>/<run-id>/。',
+  '',
+  '选项：',
+  '  --playwright-config <file>  Playwright 配置文件（必需）；Playwright 从该文件所在项目解析',
+  '  --base-url <url>            测试环境地址（必需），以 TESTOPS_BASE_URL 传给测试',
+  '  --env <id>                  测试环境标识，默认 local；生产环境标识会被拒绝',
+  '  --purpose <p>               exploratory（默认）或 formal；formal 要求 --gate 且用例均已批准',
+  '  --gate <gate-id>            固定的质量门禁策略',
+  '  --defect-ledger <file>      显式固定已审核、完整的本地项目缺陷台账（JSON）',
+  '  --case <tc-id>              只执行指定用例，可重复',
+  '  --project <name>            只使用指定的 Playwright 项目，可重复',
+  '  --runs-dir <dir>            运行目录的上级目录，默认 <assets-dir>/runs',
+  '  --retries <0-3>             失败重试次数，默认 0',
+  `  --timeout <seconds>         整次执行的超时，默认 ${DEFAULT_TIMEOUT_S}`,
+  '  --build-version <v>         被测对象版本；--build-revision <rev> 被测对象提交',
+  '  --secret-env <NAME>         需要在日志中脱敏的环境变量名，可重复',
+  '  --allow-unreviewed          探索运行允许执行未批准的用例',
+  '  --json                      标准输出只包含一个 JSON 对象',
+  '  -h, --help                  输出本帮助',
+  '',
+  '安全说明：被执行的脚本是你项目中的代码，在独立子进程中运行，有整体超时，但这不是代码沙箱，',
+  '不限制脚本访问网络和文件系统。只执行你信任的脚本；AI 生成的脚本须先经人工审核。',
+  '',
+  '退出码：0 运行完成且全部执行记录为 Passed（只表示自动化测试通过，不代表门禁或业务验收通过）；',
+  '        1 前置检查失败、运行中止、存在非 Passed 的执行记录或记录未通过校验；2 用法错误。',
+  '',
+].join('\n');
+
+interface RunIssue {
+  readonly stage: 'preflight' | 'execution' | 'evidence' | 'validation';
+  readonly severity: 'error' | 'warning';
+  readonly message: string;
+}
+
+interface Options {
+  readonly assets: string;
+  readonly config: string;
+  readonly baseUrl: string;
+  readonly env: string;
+  readonly purpose: 'exploratory' | 'formal';
+  readonly gate?: string;
+  readonly ledger?: string;
+  readonly cases: readonly string[];
+  readonly projects: readonly string[];
+  readonly runsDir: string;
+  readonly retries: number;
+  readonly timeoutMs: number;
+  readonly buildVersion?: string;
+  readonly buildRevision?: string;
+  readonly secretEnv: readonly string[];
+  readonly allowUnreviewed: boolean;
+  readonly json: boolean;
+}
+
+class UsageError extends Error {}
+
+function parseOptions(argv: readonly string[]): Options | 'help' {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    allowPositionals: true,
+    strict: true,
+    options: {
+      'playwright-config': { type: 'string' },
+      'base-url': { type: 'string' },
+      env: { type: 'string' },
+      purpose: { type: 'string' },
+      gate: { type: 'string' },
+      'defect-ledger': { type: 'string' },
+      case: { type: 'string', multiple: true },
+      project: { type: 'string', multiple: true },
+      'runs-dir': { type: 'string' },
+      retries: { type: 'string' },
+      timeout: { type: 'string' },
+      'build-version': { type: 'string' },
+      'build-revision': { type: 'string' },
+      'secret-env': { type: 'string', multiple: true },
+      'allow-unreviewed': { type: 'boolean' },
+      json: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help === true) return 'help';
+  const [assets, ...extra] = positionals;
+  if (assets === undefined) throw new UsageError('缺少资产目录');
+  if (extra.length > 0) throw new UsageError(`多余的参数：${extra.map((e) => printable(e)).join(' ')}`);
+  const config = values['playwright-config'];
+  const baseUrl = values['base-url'];
+  if (config === undefined) throw new UsageError('缺少 --playwright-config');
+  if (baseUrl === undefined) throw new UsageError('缺少 --base-url');
+  const purpose = values.purpose ?? 'exploratory';
+  if (purpose !== 'exploratory' && purpose !== 'formal') throw new UsageError('--purpose 只能是 exploratory 或 formal');
+  const int = (text: string | undefined, name: string, min: number, max: number, fallback: number) => {
+    if (text === undefined) return fallback;
+    if (!/^\d{1,7}$/.test(text) || Number(text) < min || Number(text) > max) throw new UsageError(`${name} 必须是 ${min} 到 ${max} 之间的整数`);
+    return Number(text);
+  };
+  const slugs = (list: readonly string[] | undefined, name: string, pattern: RegExp) => {
+    for (const v of list ?? []) if (!pattern.test(v)) throw new UsageError(`${name} 的值不合法：${printable(v, 80)}`);
+    return [...(list ?? [])];
+  };
+  const env = values.env ?? 'local';
+  slugs([env], '--env', /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  if (values.gate !== undefined) slugs([values.gate], '--gate', /^gate-[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  const short = (v: string | undefined, name: string) => {
+    if (v !== undefined && (v.length === 0 || v.length > 200)) throw new UsageError(`${name} 长度必须在 1 到 200 之间`);
+    return v;
+  };
+  const buildVersion = short(values['build-version'], '--build-version');
+  const buildRevision = short(values['build-revision'], '--build-revision');
+  return {
+    assets: resolve(assets),
+    config: resolve(config),
+    baseUrl,
+    env,
+    purpose,
+    ...(values.gate === undefined ? {} : { gate: values.gate }),
+    ...(values['defect-ledger']===undefined?{}:{ledger:resolve(values['defect-ledger'])}),
+    cases: slugs(values.case, '--case', /^tc-[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    projects: [...(values.project ?? [])],
+    runsDir: resolve(values['runs-dir'] ?? join(assets, 'runs')),
+    retries: int(values.retries, '--retries', 0, MAX_RETRIES, 0),
+    timeoutMs: int(values.timeout, '--timeout', 1, 86400, DEFAULT_TIMEOUT_S) * 1000,
+    ...(buildVersion === undefined ? {} : { buildVersion }),
+    ...(buildRevision === undefined ? {} : { buildRevision }),
+    secretEnv: slugs(values['secret-env'], '--secret-env', /^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+    allowUnreviewed: values['allow-unreviewed'] === true,
+    json: values.json === true,
+  };
+}
+
+/** 同一 ID 的最新版本；同版本有多份副本时优先取不在 runs/ 下的原始文件（作为快照来源）。 */
+function latest(docs: readonly ValidDocument[], kind: ValidDocument['kind'], id: string): ValidDocument | undefined {
+  const same = docs.filter((d) => d.kind === kind && d.document.id === id);
+  const ver = (d: ValidDocument) => ('version' in d.document ? d.document.version : 0);
+  const max = Math.max(...same.map(ver));
+  const top = same.filter((d) => ver(d) === max);
+  return top.find((d) => !d.file.startsWith('runs/') && !d.file.includes('/snapshot/')) ?? top[0];
+}
+
+const pinned = (d: ValidDocument): PinnedRef => ({ id: d.document.id, version: 'version' in d.document ? d.document.version : 1, digest: d.digest ?? '' });
+const isApproved = (d: ValidDocument) => 'review' in d.document && d.document.review.status === 'approved';
+const osName = () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform() as string] ?? platform();
+
+
+interface RunReport {
+  ok: boolean;
+  run?: { id: string; dir: string; state: TestRun['state']; purpose: TestRun['purpose'] };
+  counts: Record<TestStatus, number>;
+  issues: RunIssue[];
+}
+
+/**
+ * run 子命令：参数、编排、输出与退出码。判断逻辑在核心层（core/run），文件与进程操作在适配层。
+ * signal 用于收到 SIGINT/SIGTERM 时中止执行：已执行的结果照常写入，运行清单标为 aborted。
+ */
+export async function runRun(argv: readonly string[], ctx: CliContext, io: CliIo, signal?: AbortSignal): Promise<ExitCode> {
+  let options: Options | 'help';
+  try {
+    options = parseOptions(argv);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    io.stderr(`错误：${message}\n用法：testops run <assets-dir> --playwright-config <file> --base-url <url> [选项]\n运行 testops run --help 查看说明。\n`);
+    return ExitCode.Usage;
+  }
+  if (options === 'help') {
+    io.stdout(RUN_HELP);
+    return ExitCode.Success;
+  }
+  const report: RunReport = { ok: false, counts: Object.fromEntries(STATUSES.map((s) => [s, 0])) as Record<TestStatus, number>, issues: [] };
+  try {
+    await execute(options, report, signal);
+  } catch (error) {
+    report.issues.push({ stage: 'execution', severity: 'error', message: `内部错误：${error instanceof Error ? error.message : String(error)}` });
+  }
+  report.ok = report.run?.state === 'completed' && !report.issues.some((i) => i.severity === 'error') && STATUSES.every((s) => s === 'Passed' || report.counts[s] === 0);
+  if (options.json) {
+    io.stdout(`${JSON.stringify({ reportVersion: RUN_REPORT_VERSION, tool: { name: ctx.name, version: ctx.version }, ...report }, null, 2)}\n`);
+  } else {
+    io.stdout(toText(report));
+  }
+  return report.ok ? ExitCode.Success : ExitCode.Failure;
+}
+
+function toText(r: RunReport): string {
+  const lines = r.issues.map((i) => `${i.severity === 'error' ? '错误' : '警告'}  [${i.stage}] ${printable(i.message, 2000)}`);
+  if (r.run) {
+    lines.push(`运行 ${r.run.id}（${r.run.purpose}）：${r.run.state === 'completed' ? '已完成' : r.run.state === 'aborted' ? '已中止' : '进行中'}，目录 ${r.run.dir}`);
+    lines.push(`执行记录：${STATUSES.map((s) => `${s} ${r.counts[s]}`).join('，')}`);
+  } else {
+    lines.push('没有创建运行。');
+  }
+  lines.push(`结果：${r.ok ? '自动化测试全部通过' : '未全部通过'}（不代表质量门禁或业务验收通过）。`);
+  return `${lines.join('\n')}\n`;
+}
+
+async function execute(o: Options, report: RunReport, signal: AbortSignal | undefined): Promise<void> {
+  const fail = (message: string, stage: RunIssue['stage'] = 'preflight') => report.issues.push({ stage, severity: 'error', message });
+
+  // 1. 资产校验
+  let index: ReturnType<typeof indexAssets>;
+  try {
+    const scan = scanAssetPath(o.assets);
+    if (scan.mode !== 'collection') return void fail('资产路径必须是目录');
+    index = indexAssets(scan);
+  } catch (error) {
+    if (error instanceof ScanTargetError) return void fail(error.message);
+    throw error;
+  }
+  for (const i of index.report.issues.filter((x) => x.severity === 'error')) fail(`资产校验：${i.file} [${i.code}] ${i.message}`);
+  if (!index.report.ok) return;
+  const docs = index.documents;
+
+  // 2. 测试环境
+  for (const p of checkTargetEnvironment(o.env, o.baseUrl)) fail(p);
+  if (!existsSync(o.config) || !statSync(o.config).isFile()) fail(`Playwright 配置文件不存在：${o.config}`);
+  if (report.issues.length > 0) return;
+
+  // 3. 解析 Playwright
+  let pw: PlaywrightInstall;
+  try {
+    pw = resolvePlaywright(o.config);
+  } catch (error) {
+    if (error instanceof PlaywrightMissingError) return void fail(error.message);
+    throw error;
+  }
+  const configDir = dirname(o.config);
+
+  // 4. 列出测试并检查映射（临时目录，前置检查通过前不创建运行目录）
+  const listDir = mkdtempSync(join(tmpdir(), 'testops-list-'));
+  let begin: Extract<ReporterEvent, { type: 'begin' }> | undefined;
+  try {
+    const eventsFile = join(listDir, 'events.jsonl');
+    const wrapper = writeWrapperConfig(listDir, o.config, { outputDir: join(listDir, 'out'), retries: 0 });
+    const listed = await executePlaywright({
+      cli: pw.cli,
+      cwd: configDir,
+      args: ['test', '-c', wrapper, '--list'],
+      env: { ...process.env, TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl },
+      timeoutMs: 120_000,
+      ...(signal ? { signal } : {}),
+    });
+    const parsed = existsSync(eventsFile) ? parseReporterEvents(readFileSync(eventsFile, 'utf8')) : { events: [], rejected: 0 };
+    begin = parsed.events.find((e): e is Extract<ReporterEvent, { type: 'begin' }> => e.type === 'begin');
+    if (!begin) {
+      const detail = redactText(listed.output.trim().split('\n').slice(-20).join('\n'), secretValues(o));
+      return void fail(`无法列出 Playwright 测试（退出码 ${String(listed.code)}）：${detail}`);
+    }
+  } finally {
+    rmSync(listDir, { recursive: true, force: true });
+  }
+
+  const caseDocs = [...new Set(docs.filter((d) => d.kind === 'TestCase').map((d) => d.document.id))].map((id) => latest(docs, 'TestCase', id)).filter((d): d is ValidDocument => !!d);
+  const candidates = caseDocs.map((d) => {
+    const tc = d.document as TestCase;
+    return { id: tc.id, version: tc.version, digest: d.digest ?? '', automated: tc.automation?.status === 'automated', approved: isApproved(d) };
+  });
+  const plan = buildRunPlan(candidates, begin.tests, begin.projects, o.cases, o.projects);
+  for (const p of plan.problems) fail(`用例映射：${p}`);
+
+  // 5. 审核与门禁
+  let gateDoc: ValidDocument | undefined;
+  if (o.gate !== undefined) {
+    gateDoc = latest(docs, 'QualityGatePolicy', o.gate);
+    if (!gateDoc) fail(`门禁策略 ${o.gate} 不存在`);
+  }
+  if (o.purpose === 'formal') {
+    if (!gateDoc) fail('正式运行必须用 --gate 固定质量门禁策略');
+    else if (!isApproved(gateDoc)) fail(`正式运行的门禁策略 ${o.gate ?? ''} 未批准`);
+    if (plan.unreviewed.length > 0) fail(`正式运行只能执行已批准的用例，以下用例未批准：${plan.unreviewed.join(', ')}`);
+  } else if (plan.unreviewed.length > 0 && !o.allowUnreviewed) {
+    fail(`以下用例未批准，探索运行需要 --allow-unreviewed 才能执行：${plan.unreviewed.join(', ')}`);
+  }
+
+  // 6. 基线：用例覆盖的验收标准及其需求
+  const chosenCases = plan.items.map((i) => caseDocs.find((d) => d.document.id === i.caseId)).filter((d): d is ValidDocument => !!d);
+  const acDocs = [...new Set(chosenCases.flatMap((d) => (d.document as TestCase).covers.map((c) => c.id)))]
+    .map((id) => latest(docs, 'AcceptanceCriterion', id))
+    .filter((d): d is ValidDocument => !!d);
+  const reqDocs = [...new Set(acDocs.map((d) => (d.document as AcceptanceCriterion).requirement.id))]
+    .map((id) => latest(docs, 'Requirement', id))
+    .filter((d): d is ValidDocument => !!d);
+
+  // 7. 脚本摘要：脚本必须位于 Playwright 配置目录内
+  const plannedTestIds = new Set(plan.items.flatMap((i) => [...i.tests.values()]));
+  const scriptFiles = [...new Set(begin.tests.filter((t) => plannedTestIds.has(t.id)).map((t) => t.file))].sort();
+  // 比较真实路径：Playwright 报告的是解析过符号链接的路径（例如 macOS 上 /var 实际是 /private/var）
+  const realConfigDir = realpathSync(configDir);
+  const scripts = scriptFiles.flatMap((file) => {
+    const rel = relative(realConfigDir, realpathSync(file));
+    if (rel === '' || rel.startsWith('..') || rel.includes(`..${sep}`) || resolve(rel) === rel) {
+      fail(`脚本 ${file} 不在 Playwright 配置目录内`);
+      return [];
+    }
+    return [{ path: rel.split(sep).join('/'), ...hashFile(file) }];
+  });
+  if (report.issues.some((i) => i.severity === 'error')) return;
+
+  const projectId = chosenCases.map((d) => d.document.project).find((p): p is string => typeof p === 'string');
+  const startedAt = new Date().toISOString();
+  let defectLedger: ReturnType<typeof prepareLedger> | undefined;
+  if (o.ledger !== undefined) {
+    try {
+      defectLedger = prepareLedger(readLocalLedger(o.ledger), projectId, startedAt);
+    } catch (error) {
+      const reason=error instanceof Error && /^ledger-[a-z, -]+$/.test(error.message) ? error.message : 'ledger-unreadable';
+      return void fail('缺陷台账不能固定：'+reason);
+    }
+  }
+  // 8. 创建运行目录与快照
+  const runId = createAssetId('TestRun');
+  let store: RunStore;
+  try {
+    store = RunStore.create(o.runsDir, runId);
+  } catch (error) {
+    if (error instanceof RunDirectoryExistsError) return void fail(error.message);
+    throw error;
+  }
+  const program: Actor = { type: 'program', id: 'ai-testops', tool: `playwright ${pw.version}` };
+  const pinnedDocs = [...chosenCases, ...acDocs, ...reqDocs, ...(gateDoc ? [gateDoc] : [])];
+  for (const d of pinnedDocs) {
+    const ext = extname(d.file);
+    store.copyNew(join(o.assets, ...d.file.split('/')), `snapshot/${d.document.id}@${pinned(d).version}${ext}`);
+  }
+
+  const manifest: TestRun = {
+    schemaVersion: 1,
+    kind: 'TestRun',
+    id: runId,
+    ...(projectId ? { project: projectId } : {}),
+    title: 'Playwright 测试运行',
+    purpose: o.purpose,
+    state: 'running',
+    createdAt: startedAt,
+    startedAt,
+    recordedBy: program,
+    trigger: { type: process.env['CI'] ? 'ci' : 'manual', by: { type: 'program', id: 'testops-cli' } },
+    ...(o.buildVersion || o.buildRevision ? { build: { ...(o.buildVersion ? { version: o.buildVersion } : {}), ...(o.buildRevision ? { revision: o.buildRevision } : {}) } } : {}),
+    environment: { id: o.env, baseUrl: o.baseUrl },
+    configurations: nonEmpty(configurationsOf(begin.projects, plan.projects, { name: osName(), version: `${release()} ${arch()}` })),
+    plan: nonEmpty(
+      plan.items.map((i) => ({ testCase: pinned(chosenCases.find((d) => d.document.id === i.caseId) as ValidDocument), configurations: nonEmpty([...i.tests.keys()].sort()) })),
+    ),
+    baseline: {
+      ...(defectLedger ? { defectLedger } : {}),
+      ...(gateDoc ? { qualityGatePolicy: pinned(gateDoc) } : {}),
+      ...(reqDocs.length ? { requirements: reqDocs.map(pinned) } : {}),
+      ...(acDocs.length ? { acceptanceCriteria: acDocs.map(pinned) } : {}),
+    },
+    execution: { engine: { name: 'playwright', version: pw.version }, scripts, retries: o.retries, timeoutMs: o.timeoutMs },
+  };
+  const manifestPath = `${runId}.json`;
+  store.writeNew(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  report.run = { id: runId, dir: store.dir, state: 'running', purpose: o.purpose };
+
+  // 9. 执行
+  const workDir = join(store.dir, '.work');
+  const outputDir = join(workDir, 'test-results');
+  const eventsFile = join(workDir, 'events.jsonl');
+  store.writeNew('.work/events.jsonl', '');
+  const wrapper = writeWrapperConfig(workDir, o.config, { outputDir, retries: o.retries });
+  const outcome = await executePlaywright({
+    cli: pw.cli,
+    cwd: configDir,
+    args: ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
+    env: { ...process.env, TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
+    timeoutMs: o.timeoutMs,
+    ...(signal ? { signal } : {}),
+  });
+  const { events, rejected } = parseReporterEvents(readFileSync(eventsFile, 'utf8'));
+  if (rejected > 0) report.issues.push({ stage: 'execution', severity: 'warning', message: `Reporter 事件中有 ${rejected} 行无法解析，已丢弃` });
+  const end = events.find((e): e is Extract<ReporterEvent, { type: 'end' }> => e.type === 'end');
+  for (const e of events) if (e.type === 'error') report.issues.push({ stage: 'execution', severity: 'warning', message: `Playwright 报告错误：${redactText(e.message, secretValues(o)).slice(0, 2000)}` });
+  let abortMessage: string | undefined;
+  if (outcome.timedOut) abortMessage = `整次执行超过 ${o.timeoutMs / 1000} 秒，已终止进程组`;
+  else if (outcome.cancelled) abortMessage = '收到中止信号，已终止进程组';
+  else if (!end) abortMessage = `Playwright 没有正常结束（退出码 ${String(outcome.code)}，信号 ${String(outcome.signal)}）`;
+  else if (end.status === 'interrupted' || end.status === 'timedout') abortMessage = `Playwright 运行状态为 ${end.status}`;
+  if (abortMessage) fail(abortMessage, 'execution');
+
+  // 10. 执行记录与证据
+  const results = new Map<string, ReportedResult[]>();
+  for (const e of events) if (e.type === 'testEnd' && plannedTestIds.has(e.testId)) results.set(e.testId, [...(results.get(e.testId) ?? []), e.result]);
+  const converted = convertRun({
+    runId,
+    ...(projectId ? { project: projectId } : {}),
+    items: plan.items.map((i) => ({ testCase: pinned(chosenCases.find((d) => d.document.id === i.caseId) as ValidDocument), tests: i.tests })),
+    results,
+    completed: abortMessage === undefined,
+    ...(abortMessage ? { abortMessage } : {}),
+    executedBy: program,
+    secrets: secretValues(o),
+    newId: (kind) => createAssetId(kind),
+    now: () => new Date().toISOString(),
+  });
+  for (const exe of converted.executions) {
+    store.writeNew(`executions/${exe.id}.json`, `${JSON.stringify(exe, null, 2)}\n`);
+    report.counts[exe.status] += 1;
+  }
+  for (const planEv of converted.evidence) {
+    const stored = store.storeEvidence(planEv, outputDir);
+    if ('digest' in stored) store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored satisfies Evidence, null, 2)}\n`);
+    else fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
+  }
+
+  // 11. 运行清单的最终状态
+  const finished: TestRun = {
+    ...manifest,
+    state: abortMessage ? 'aborted' : 'completed',
+    finishedAt: new Date().toISOString(),
+    ...(abortMessage ? { abortReason: { category: outcome.timedOut ? 'timeout' : outcome.cancelled ? 'cancelled' : 'engine-error', message: abortMessage } } : {}),
+  };
+  store.replace(manifestPath, `${JSON.stringify(finished, null, 2)}\n`);
+  store.remove('.work');
+  report.run = { ...report.run, state: finished.state };
+
+  // 12. 生成的记录必须通过完整校验：运行目录自带快照，可以单独作为一个资产集合校验
+  const check = indexAssets(scanAssetPath(store.dir)).report;
+  for (const i of check.issues.filter((x) => x.severity !== 'info')) {
+    report.issues.push({ stage: 'validation', severity: i.severity === 'error' ? 'error' : 'warning', message: `${i.file} [${i.code}] ${i.message}` });
+  }
+}
+
+/** 前置检查已保证非空（没有可执行的用例或项目时会报错），这里再断言一次，避免写出不合法的运行清单。 */
+function nonEmpty<T>(list: readonly T[]): [T, ...T[]] {
+  const [first, ...rest] = list;
+  if (first === undefined) throw new Error('内部错误：计划或配置为空');
+  return [first, ...rest];
+}
+
+function secretValues(o: Options): string[] {
+  return o.secretEnv.map((name) => process.env[name] ?? '').filter((v) => v.length >= 4);
+}

@@ -1,5 +1,14 @@
 import { parseArgs } from 'node:util';
 import { ExitCode } from '../../shared/exit-codes.js';
+import { runAssessment } from './assessment.js';
+import { runBootstrap } from './bootstrap.js';
+import { runSkills } from './skills.js';
+import { runRun } from './run.js';
+import { runTrace } from './trace.js';
+import { runDraft } from './draft.js';
+import { runLifecycle } from './lifecycle.js';
+import { runException } from './exception.js';
+import { runPlan } from './plan.js';
 import { runValidate } from './validate.js';
 const HELP_TEXT = (ctx) => [
     `${ctx.name} ${ctx.version}`,
@@ -9,23 +18,52 @@ const HELP_TEXT = (ctx) => [
     '  testops <命令> [参数]',
     '',
     '命令：',
+    '  skills install|status|uninstall --tool <tool> --project <dir>   项目级 Skill 接入',
+    '  lifecycle <操作> --prefix <dir> [--apply]   专用前缀安装管理',
+    '  exception <run-dir> --digest | <审签参数>   核验独立例外记录',
+    '  plan <plan.json> --preview | --approved-sha256 <digest>   声明式功能测试',
+    '  init <project-dir> [--dry-run] [--json]   创建独立测试区',
+    '  doctor [--project <dir>] [--profile core|web] [--json]   只读环境诊断',
+    '  gate <run-dir> [--json]     对运行快照执行质量门禁',
+    '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
+    '  draft <outline.json> --out <new-dir> [--dry-run] [--json]   创建待审资产草案',
+    '  trace <assets-dir> [--json]    只读查看需求、验收及用例的追溯关系',
     '  validate <path> [--json]   校验测试资产文件（运行 testops validate --help 查看说明）',
+    '  run <assets-dir> ...       执行已自动化的 Playwright 测试并记录证据（运行 testops run --help 查看说明）',
     '',
     '选项：',
     '  -v, --version   输出版本号',
     '  -h, --help      输出本帮助',
     '',
-    '当前只提供资产校验，测试执行能力尚未提供。',
     '',
 ].join('\n');
 /**
  * 解析参数并执行，返回退出码。
  * 本函数不调用 process.exit，由入口脚本决定何时退出，便于测试。
  */
-export function runCli(argv, ctx, io) {
+export function runCli(argv, ctx, io, signal) {
     // 子命令自己解析参数；这里只做分发，不引入 CLI 框架（完整的命令体系由后续 Change 建设）
+    if (argv[0] === 'lifecycle')
+        return runLifecycle(argv.slice(1), io);
+    if (argv[0] === 'exception')
+        return runException(argv.slice(1), io);
+    if (argv[0] === 'plan')
+        return runPlan(argv.slice(1), ctx, io);
+    if (argv[0] === 'skills')
+        return runSkills(argv.slice(1), io);
+    if (argv[0] === 'init' || argv[0] === 'doctor')
+        return runBootstrap(argv[0], argv.slice(1), io);
+    if (argv[0] === 'gate' || argv[0] === 'report')
+        return runAssessment(argv[0], argv.slice(1), io);
+    if (argv[0] === 'draft')
+        return runDraft(argv.slice(1), ctx, io);
+    if (argv[0] === 'trace')
+        return runTrace(argv.slice(1), ctx, io);
     if (argv[0] === 'validate')
         return runValidate(argv.slice(1), ctx, io);
+    // run 是长任务，返回 Promise；其他命令保持同步，已有调用方式不变
+    if (argv[0] === 'run')
+        return runRun(argv.slice(1), ctx, io, signal);
     let parsed;
     try {
         parsed = parse(argv);

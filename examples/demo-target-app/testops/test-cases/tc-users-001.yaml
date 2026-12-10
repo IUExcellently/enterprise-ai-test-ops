@@ -1,0 +1,23 @@
+schemaVersion: 1
+kind: TestCase
+id: tc-users-001
+version: 1
+project: demo-target-app
+title: 用户列表分页：每页 5 条，第 2 页从第 6 个用户开始且与第 1 页不重叠
+testType: ui
+priority: high
+covers:
+  - { id: ac-demo-list-pagination }
+preconditions:
+  - 示例应用以待测模式启动，执行前已重置数据
+steps:
+  - { id: page-1, action: 以管理员登录，查看第 1 页, expected: 共 23 条，第 1 / 5 页，5 行 }
+  - { id: page-2, action: 点击下一页, expected: 第 2 / 5 页，5 行，首行为 Fiona Clark，与第 1 页无重复 }
+automation: { status: automated, entry: tests/users.spec.mjs }
+origin:
+  method: ai-generated
+  createdBy: { type: ai, id: kiro, tool: kiro }
+  createdAt: 2026-12-09T17:30:00+08:00
+review:
+  status: in-review
+  note: 由 AI 编写，等待人类维护者审核；批准前只能用于探索性运行。
