@@ -1,0 +1,12 @@
+{
+  "scopeVersion": 1,
+  "routes": [
+    {"method":"GET","path":"/requests","redirect":null},
+    {"method":"GET","path":"/requests/new","redirect":null},
+    {"method":"GET","path":"/requests?status=all","redirect":null},
+    {"method":"GET","path":"/requests?status=pending","redirect":null},
+    {"method":"GET","path":"/requests?status=approved","redirect":null},
+    {"method":"POST","path":"/requests","redirect":"/requests"},
+    {"method":"POST","path":"/requests/approve","redirect":"/requests"}
+  ]
+}

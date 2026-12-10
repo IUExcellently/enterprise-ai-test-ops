@@ -23,7 +23,8 @@
 | add-ai-case-generation-and-traceability | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 需求到用例和脚本的生成、草稿审核、追溯查询 |
 | add-declarative-api-plans | archived | add-ai-case-generation-and-traceability, harden-trusted-execution-integrity | v0.2 | 受限合成 GET v1、独立安装与 Qoder 新会话生成及三轮正式门禁 |
 | add-web-plan-review | archived | add-ai-case-generation-and-traceability | v0.2 | Web 离线预审，固定页面、视口及拟采证；不授权或执行 |
-| add-declarative-web-execution | in-progress | add-web-plan-review, harden-trusted-execution-integrity | v0.2 | 合成环境正式 Web 流程，先固定授权范围，浏览器三轮另审 |
+| add-declarative-web-execution | in-progress | add-web-plan-review, harden-trusted-execution-integrity | v0.2 | 固定合成表单双视口真实复验通过，证据 P0 关闭；正式候选仍未验收 |
+| add-web-scenario-blind-pilot | in-progress | add-declarative-web-execution, add-visual-and-responsive-testing | v0.2 | 陌生合成应用、多页面只读预审、真值隔离；正式工作器和盲测待验证 |
 | add-defect-triage-and-regression | in-progress | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |
 | add-visual-and-responsive-testing | in-progress | add-playwright-execution-and-evidence | v0.2 | 视觉回归、响应式布局检查、设备与浏览器矩阵 |
 | add-evidence-lifecycle | in-progress | add-playwright-execution-and-evidence | v0.2 / 企业试点前 | 容量、保留、归档、锁定和授权清理；已验证本地保护侧车，尚非受信企业锁账本 |
