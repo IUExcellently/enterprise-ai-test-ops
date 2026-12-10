@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { arch, platform, release, tmpdir } from 'node:os';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { hashFile, scanAssetPath, ScanTargetError } from '../../adapters/fs-asset-source/index.js';
 import { readLocalLedger, RunDirectoryExistsError, RunStore } from '../../adapters/fs-run-store/index.js';
@@ -10,6 +10,7 @@ import { createAssetId, indexAssets, prepareLedger, printable, } from '../../cor
 import { buildRunPlan, checkTargetEnvironment, configurationsOf, convertRun, grepForCases, parseReporterEvents, redactText, } from '../../core/run/index.js';
 import { engineAbortReason } from '../../core/run/events.js';
 import { ExitCode } from '../../shared/exit-codes.js';
+import { API_CONFIG, API_PROJECT, API_SOURCE, API_SPEC, apiReviewBinding } from './api-review-binding.js';
 /** run --json 输出的格式版本，属于公开契约。 */
 export const RUN_REPORT_VERSION = 1;
 const STATUSES = ['Passed', 'Failed', 'Error', 'Blocked', 'Skipped', 'Not Run', 'Flaky'];
@@ -35,6 +36,8 @@ export const RUN_HELP = [
     `  --timeout <seconds>         整次执行的超时，默认 ${DEFAULT_TIMEOUT_S}`,
     '  --build-version <v>         被测对象版本；--build-revision <rev> 被测对象提交',
     '  --secret-env <NAME>         显式传给测试并在日志脱敏的环境变量，可重复；其他业务变量默认不继承',
+    '  --api-review-preview     只读预览一个正式合成 API 运行的固定摘要；不批准、不加载配置',
+    '  --reviewed-api <sha256>   操作者已有适用人工批准后才填入；不是身份认证或沙箱',
     '  --allow-unreviewed          探索运行允许执行未批准的用例',
     '  --json                      标准输出只包含一个 JSON 对象',
     '  -h, --help                  输出本帮助',
@@ -69,6 +72,8 @@ function parseOptions(argv) {
             'build-revision': { type: 'string' },
             'secret-env': { type: 'string', multiple: true },
             'allow-unreviewed': { type: 'boolean' },
+            'api-review-preview': { type: 'boolean' },
+            'reviewed-api': { type: 'string' },
             json: { type: 'boolean' },
             help: { type: 'boolean', short: 'h' },
         },
@@ -113,6 +118,10 @@ function parseOptions(argv) {
     };
     const buildVersion = short(values['build-version'], '--build-version');
     const buildRevision = short(values['build-revision'], '--build-revision');
+    const reviewedApi = values['reviewed-api'];
+    const previewApi = values['api-review-preview'] === true;
+    if ((reviewedApi !== undefined && !/^[0-9a-f]{64}$/.test(reviewedApi)) || (previewApi && reviewedApi !== undefined))
+        throw new UsageError('审核摘要必须为 64 位小写十六进制，预览不能与执行同时使用');
     return {
         assets: resolve(assets),
         config: resolve(config),
@@ -130,6 +139,8 @@ function parseOptions(argv) {
         ...(buildRevision === undefined ? {} : { buildRevision }),
         secretEnv: slugs(values['secret-env'], '--secret-env', /^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
         allowUnreviewed: values['allow-unreviewed'] === true,
+        previewApi,
+        ...(reviewedApi === undefined ? {} : { reviewedApi }),
         json: values.json === true,
     };
 }
@@ -182,7 +193,7 @@ export async function runRun(argv, ctx, io, signal) {
     catch (error) {
         report.issues.push({ stage: 'execution', severity: 'error', message: `内部错误：${error instanceof Error ? error.message : String(error)}` });
     }
-    report.ok = report.run?.state === 'completed' && !report.issues.some((i) => i.severity === 'error') && STATUSES.every((s) => s === 'Passed' || report.counts[s] === 0);
+    report.ok = (options.previewApi && report.apiReview !== undefined && report.issues.length === 0) || report.run?.state === 'completed' && !report.issues.some((i) => i.severity === 'error') && STATUSES.every((s) => s === 'Passed' || report.counts[s] === 0);
     if (options.json) {
         io.stdout(`${JSON.stringify({ reportVersion: RUN_REPORT_VERSION, tool: { name: ctx.name, version: ctx.version }, ...report }, null, 2)}\n`);
     }
@@ -193,6 +204,10 @@ export async function runRun(argv, ctx, io, signal) {
 }
 function toText(r) {
     const lines = r.issues.map((i) => `${i.severity === 'error' ? '错误' : '警告'}  [${i.stage}] ${printable(i.message, 2000)}`);
+    if (r.apiReview && !r.run) {
+        lines.push('审核材料（不批准、不执行）：' + JSON.stringify(r.apiReview));
+        return lines.join('\n') + '\n';
+    }
     if (r.run) {
         lines.push(`运行 ${r.run.id}（${r.run.purpose}）：${r.run.state === 'completed' ? '已完成' : r.run.state === 'aborted' ? '已中止' : '进行中'}，目录 ${r.run.dir}`);
         lines.push(`执行记录：${STATUSES.map((s) => `${s} ${r.counts[s]}`).join('，')}`);
@@ -241,6 +256,54 @@ async function execute(o, report, signal) {
         throw error;
     }
     const configDir = dirname(o.config);
+    const apiMode = o.previewApi || o.reviewedApi !== undefined;
+    if (basename(o.config) === API_CONFIG && !apiMode)
+        return void fail('正式 API 桥接需要显式审核模式');
+    const caseId = o.cases[0];
+    let recheck;
+    if (apiMode) {
+        const assetRoot = realpathSync(o.assets);
+        if (o.purpose !== 'formal' || o.cases.length !== 1 || !caseId || o.projects.length !== 1 || o.projects[0] !== API_PROJECT ||
+            !o.gate || o.retries !== 0 || o.secretEnv.length || o.allowUnreviewed || o.ledger || o.env !== 'local' || o.timeoutMs > 180_000 ||
+            !existsSync(o.runsDir) || [o.runsDir, realpathSync(o.runsDir)].some(dir => dir === assetRoot || dir.startsWith(assetRoot + sep))) {
+            return void fail('审核 API 需本机合成、正式、单用例单配置、明确策略、无重试或凭证、独立现有运行目录、超时不超过 180 秒');
+        }
+        const gateId = o.gate;
+        const chosen = latest(docs, 'TestCase', caseId);
+        const policy = latest(docs, 'QualityGatePolicy', gateId);
+        if (!chosen || !policy || chosen.document.testType !== 'api' ||
+            (!o.previewApi && (!isApproved(chosen) || !isApproved(policy))))
+            return void fail('缺少 API 用例或适用的门禁审核');
+        recheck = () => {
+            const current = indexAssets(scanAssetPath(o.assets));
+            if (!current.report.ok)
+                throw new Error('api-assets-invalid');
+            return apiReviewBinding({ config: o.config, target: o.baseUrl, caseId, gateId, playwright: pw, assets: current.documents, timeoutMs: o.timeoutMs });
+        };
+        try {
+            const info = recheck();
+            if (!o.previewApi && info.sha256 !== o.reviewedApi)
+                return void fail('审核摘要与实际输入不一致');
+            report.apiReview = info;
+        }
+        catch {
+            return void fail('无法核验正式 API 审核材料');
+        }
+        if (o.previewApi)
+            return;
+    }
+    const apiReview = report.apiReview;
+    const apiEnv = apiReview ? { TESTOPS_REVIEWED_API_SOURCE_SHA256: apiReview.sourceSHA256 } : {};
+    const reviewDrift = () => {
+        if (!apiReview)
+            return false;
+        try {
+            return recheck?.().sha256 !== apiReview.sha256;
+        }
+        catch {
+            return true;
+        }
+    };
     // 4. 列出测试并检查映射（临时目录，前置检查通过前不创建运行目录）
     const spaceIssue = checkRunSpace(tmpdir(), o.runsDir);
     if (spaceIssue)
@@ -276,6 +339,8 @@ async function execute(o, report, signal) {
     const plan = buildRunPlan(candidates, begin.tests, begin.projects, o.cases, o.projects);
     for (const p of plan.problems)
         fail(`用例映射：${p}`);
+    if (apiReview && (begin.tests.length !== 1 || plan.items.length !== 1 || plan.projects.length !== 1))
+        fail('审核 API 配置必须只发现一个用例和一个项目');
     // 5. 审核与门禁
     let gateDoc;
     if (o.gate !== undefined) {
@@ -329,8 +394,12 @@ async function execute(o, report, signal) {
         }
         return [{ path: rel.split(sep).join('/'), ...hashFile(file) }];
     });
+    if (apiReview && (scripts.length !== 1 || scripts[0]?.path !== API_SPEC))
+        fail('实际发现的脚本不是已审核桥接');
     if (report.issues.some((i) => i.severity === 'error'))
         return;
+    if (reviewDrift())
+        return void fail('审核材料在发现测试后发生变化');
     const projectId = chosenCases.map((d) => d.document.project).find((p) => typeof p === 'string');
     const startedAt = new Date().toISOString();
     let defectLedger;
@@ -343,6 +412,8 @@ async function execute(o, report, signal) {
             return void fail('缺陷台账不能固定：' + reason);
         }
     }
+    if (reviewDrift())
+        return void fail('实际执行前审核材料发生变化');
     // 8. 创建运行目录与快照
     const runId = createAssetId('TestRun');
     let store;
@@ -382,11 +453,22 @@ async function execute(o, report, signal) {
             ...(reqDocs.length ? { requirements: reqDocs.map(pinned) } : {}),
             ...(acDocs.length ? { acceptanceCriteria: acDocs.map(pinned) } : {}),
         },
-        execution: { engine: { name: 'playwright', version: pw.version }, scripts, retries: o.retries, timeoutMs: o.timeoutMs },
+        execution: { engine: { name: 'playwright', version: pw.version },
+            scripts: apiReview ? [...scripts, { path: API_SOURCE, digest: 'sha256:' + apiReview.sourceSHA256,
+                    size: apiReview.files.find((file) => file.name === API_SOURCE)?.bytes ?? 0 }] : scripts,
+            ...(apiReview ? { reviewedApi: {
+                    bindingDigest: 'sha256:' + apiReview.sha256, bundleDigest: 'sha256:' + apiReview.bundleSHA256,
+                    sourceDigest: 'sha256:' + apiReview.sourceSHA256,
+                } } : {}),
+            retries: o.retries, timeoutMs: o.timeoutMs,
+        },
+        ...(apiReview ? { labels: ['reviewed-synthetic-api'] } : {}),
     };
     const manifestPath = `${runId}.json`;
     store.writeNew(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     report.run = { id: runId, dir: store.dir, state: 'running', purpose: o.purpose };
+    if (apiReview)
+        store.writeNew('api-review-binding.txt', JSON.stringify(apiReview, null, 2) + '\n');
     // 9. 执行
     const workDir = join(store.dir, '.work');
     const outputDir = join(workDir, 'test-results');
@@ -398,7 +480,7 @@ async function execute(o, report, signal) {
             cli: pw.cli,
             cwd: configDir,
             args: ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
-            env: { ...runtimeEnv(o.secretEnv), TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
+            env: { ...runtimeEnv(o.secretEnv), ...apiEnv, TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
             timeoutMs: o.timeoutMs,
             ...(signal ? { signal } : {}),
         });
@@ -407,6 +489,8 @@ async function execute(o, report, signal) {
             if (e.type === 'error')
                 report.issues.push({ stage: 'execution', severity: 'error', message: `Playwright 报告全局错误：${redactText(e.message, secretValues(o)).slice(0, 2000)}` });
         let abortMessage = engineAbortReason(events, rejected, outcome.code, outcome.signal, plannedTestIds);
+        if (reviewDrift())
+            abortMessage = '审核材料在执行中发生变化';
         if (outcome.timedOut)
             abortMessage = `整次执行超过 ${o.timeoutMs / 1000} 秒，已终止进程组`;
         else if (outcome.cancelled)
@@ -430,6 +514,10 @@ async function execute(o, report, signal) {
             newId: (kind) => createAssetId(kind),
             now: () => new Date().toISOString(),
         });
+        if (apiReview && !converted.evidence.some((e) => e.description?.startsWith('Playwright 附件 reviewed-api-observations（'))) {
+            abortMessage ??= '缺少 API 结构化观测证据';
+            fail('缺少 API 结构化观测证据', 'evidence');
+        }
         for (const exe of converted.executions) {
             store.writeNew(`executions/${exe.id}.json`, `${JSON.stringify(exe, null, 2)}\n`);
             report.counts[exe.status] += 1;

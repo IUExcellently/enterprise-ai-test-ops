@@ -181,6 +181,12 @@ export function assess(scan) {
     const unapproved = snapshotsUsed.filter((d) => d && 'review' in d && d.review.status !== 'approved').length;
     check('run:approval', unapproved === 0, unapproved, 0, '以固定快照的审核状态为准');
     check('run:policy', !!policy, policy?.id ?? 'missing', 'pinned-policy', '必须能确定运行时的门禁策略');
+    if (run.execution?.reviewedApi) {
+        const required = documents.filter((d) => d.kind === 'Evidence' && d.document.kind === 'Evidence' &&
+            d.document.run.id === run.id && d.document.mediaType === 'application/json' &&
+            d.document.description?.startsWith('Playwright 附件 reviewed-api-observations（')).length;
+        check('run:reviewed-api-evidence', required === 1, required, 1, '正式 API 运行必须有经过完整性校验的结构化观测证据');
+    }
     const critical = rows.filter((r) => casesById.get(r.caseId)?.priority === 'critical' && r.status !== 'Passed').length;
     check('run:critical', critical === 0, critical, 0, '关键业务用例必须全部通过');
     if (policy)
@@ -213,6 +219,7 @@ export function assess(scan) {
             startedAt: run.startedAt,
             finishedAt: run.finishedAt ?? null,
             revision: run.build?.revision ? safeText(run.build.revision) : null,
+            ...(run.execution?.reviewedApi ? { reviewedApi: run.execution.reviewedApi } : {}),
         },
         evidenceInventory: evidenceInventory(documents.map((d) => d.document).filter((e) => e.kind === 'Evidence' && e.run.id === run.id)),
         summary: {

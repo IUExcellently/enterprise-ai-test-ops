@@ -6,7 +6,7 @@ import { PLAN_MAX_BYTES } from '../../core/generation/plan.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 import type { CliIo } from './io.js';
 export const REVIEW_BUNDLE_HELP='用法：testops review-bundle review.json [--json]\n在合成项目目录内只读生成审核材料，不授权、不执行、不联网。\n';
-export function loadReviewFile(name:string,max:number){
+export function readReviewFile(name:string,max:number){
   const before=lstatSync(name); if(!before.isFile() || before.nlink!==1 || before.size>max)throw new Error();
   const fd=openSync(name,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try { const st=fstatSync(fd); if (st.dev!==before.dev || st.ino!==before.ino || !st.isFile() || st.nlink!==1 || st.size>max) throw new Error();
@@ -17,11 +17,12 @@ export function loadReviewFile(name:string,max:number){
     return b.subarray(0,n);
   } finally {closeSync(fd);}
 }
+export const loadReviewFile = readReviewFile;
 export function loadReviewBundle(){
-  const m=loadReviewFile('review.json',4096);const req=readRequest(m);
-    return makeBundle(m,loadReviewFile('outline.json',MAX_OUTLINE_BYTES),req.mode==='plan'?loadReviewFile('plan.json',PLAN_MAX_BYTES):undefined,
-      req.includeScript?loadReviewFile('generated.spec.ts',65536):undefined,
-      req.includeRequirements?loadReviewFile('requirements.md',128*1024):undefined);
+  const m=readReviewFile('review.json',4096);const req=readRequest(m);
+    return makeBundle(m,readReviewFile('outline.json',MAX_OUTLINE_BYTES),req.mode==='plan'?readReviewFile('plan.json',PLAN_MAX_BYTES):undefined,
+      req.includeScript?readReviewFile('generated.spec.ts',65536):undefined,
+      req.includeRequirements?readReviewFile('requirements.md',128*1024):undefined);
 }
 export function runReviewBundle(argv:readonly string[],io:CliIo):ExitCode {
   let a;try{a=parseArgs({args:[...argv],allowPositionals:true,options:{json:{type:'boolean'},help:{type:'boolean',short:'h'}}});}

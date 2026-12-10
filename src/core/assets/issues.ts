@@ -33,6 +33,7 @@ export type IssueCode =
   | 'attempt-assertions-inconsistent'
   | 'time-order'
   | 'run-configuration-unknown'
+  | 'reviewed-api-inconsistent'
   | 'review-self-approval'
   | 'defect-ledger-invalid'
   // 集合规则

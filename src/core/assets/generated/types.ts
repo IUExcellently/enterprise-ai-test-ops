@@ -783,6 +783,14 @@ export interface TestRun {
       digest: Digest;
       size: number;
     }[];
+    /**
+     * 固定合成 API 正式执行的材料摘要。摘要不是身份认证或通用代码执行许可。
+     */
+    reviewedApi?: {
+      bindingDigest: Digest;
+      bundleDigest: Digest;
+      sourceDigest: Digest;
+    };
     retries?: number;
     timeoutMs?: number;
   };

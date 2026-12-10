@@ -58,6 +58,12 @@ function checkTimeOrder(start, end, pointer, err) {
         err('time-order', pointer, '结束时间早于开始时间');
 }
 function checkRun(run, err) {
+    const api = run.execution?.reviewedApi;
+    if ((run.labels ?? []).includes('reviewed-synthetic-api') !== (api !== undefined) ||
+        (api && (run.purpose !== 'formal' || run.plan.length !== 1 || run.configurations.length !== 1 ||
+            !run.execution?.scripts?.some(s => s.path === 'approved-api.mjs' && s.digest === api.sourceDigest)))) {
+        err('reviewed-api-inconsistent', '/execution/reviewedApi', '正式 API 摘要、单用例范围与执行原稿不一致');
+    }
     if (run.baseline?.defectLedger)
         for (const problem of ledgerProblems(run.baseline.defectLedger, run.project, run.startedAt))
             err('defect-ledger-invalid', '/baseline/defectLedger', problem);

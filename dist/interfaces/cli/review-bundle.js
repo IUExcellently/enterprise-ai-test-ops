@@ -5,7 +5,7 @@ import { MAX_OUTLINE_BYTES } from '../../core/drafting/index.js';
 import { PLAN_MAX_BYTES } from '../../core/generation/plan.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 export const REVIEW_BUNDLE_HELP = '用法：testops review-bundle review.json [--json]\n在合成项目目录内只读生成审核材料，不授权、不执行、不联网。\n';
-export function loadReviewFile(name, max) {
+export function readReviewFile(name, max) {
     const before = lstatSync(name);
     if (!before.isFile() || before.nlink !== 1 || before.size > max)
         throw new Error();
@@ -31,10 +31,11 @@ export function loadReviewFile(name, max) {
         closeSync(fd);
     }
 }
+export const loadReviewFile = readReviewFile;
 export function loadReviewBundle() {
-    const m = loadReviewFile('review.json', 4096);
+    const m = readReviewFile('review.json', 4096);
     const req = readRequest(m);
-    return makeBundle(m, loadReviewFile('outline.json', MAX_OUTLINE_BYTES), req.mode === 'plan' ? loadReviewFile('plan.json', PLAN_MAX_BYTES) : undefined, req.includeScript ? loadReviewFile('generated.spec.ts', 65536) : undefined, req.includeRequirements ? loadReviewFile('requirements.md', 128 * 1024) : undefined);
+    return makeBundle(m, readReviewFile('outline.json', MAX_OUTLINE_BYTES), req.mode === 'plan' ? readReviewFile('plan.json', PLAN_MAX_BYTES) : undefined, req.includeScript ? readReviewFile('generated.spec.ts', 65536) : undefined, req.includeRequirements ? readReviewFile('requirements.md', 128 * 1024) : undefined);
 }
 export function runReviewBundle(argv, io) {
     let a;
