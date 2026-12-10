@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../assets/digest.js';
 import { isValidAssetId } from '../assets/ids.js';
+import { WEB_EVIDENCE_POLICY, WEB_EVIDENCE_POLICY_DIGEST } from '../run/web-evidence-policy.js';
 import { makeWebPlanReview } from './web-plan-review.js';
 
 type Operation = 'navigation' | 'fill-synthetic' | 'submit-synthetic';
@@ -41,8 +42,8 @@ export function makeWebFormalBinding(bytes:Uint8Array,scope:WebFormalScope) {
   if(!Array.isArray(supplied)||supplied.length!==actorApprovedOperations.length||!actorApprovedOperations.every(op=>supplied.includes(op))) reject();
   const configurations=review.viewports.map(({width,height})=>({id:'web-'+width+'x'+height,width,height}));
   const sideEffects={navigation:'unknown',fill:actorApprovedOperations.includes('fill-synthetic'),submit:actorApprovedOperations.includes('submit-synthetic')};
-  const binding={bindingVersion:1,fixture:'profile-v1',browser:'chromium',target:review.target,reviewDigest:review.reviewDigest,
-    configurations,caseRef,gateRef,playwrightVersion,runnerDigest,actorApprovedOperations,budget:{timeoutMs,rounds},evidence,sideEffects} as const;
-  const executionDigest='sha256:'+createHash('sha256').update('ai-testops:web-formal-binding:v1\0').update(canonicalJson(binding)).digest('hex');
+  const binding={bindingVersion:2,fixture:'profile-v1',browser:'chromium',target:review.target,reviewDigest:review.reviewDigest,
+    configurations,caseRef,gateRef,playwrightVersion,runnerDigest,actorApprovedOperations,budget:{timeoutMs,rounds},evidence,evidencePolicy:WEB_EVIDENCE_POLICY,evidencePolicyDigest:WEB_EVIDENCE_POLICY_DIGEST,sideEffects} as const;
+  const executionDigest='sha256:'+createHash('sha256').update('ai-testops:web-formal-binding:v2\0').update(canonicalJson(binding)).digest('hex');
   return {...binding,review,executionDigest,authorization:'not-granted',executionAuthorized:false,replayProtection:'not-enforced',targetIdentity:'not-verified'} as const;
 }

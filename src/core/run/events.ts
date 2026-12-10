@@ -37,6 +37,8 @@ export interface ReportedResult {
   readonly duration: number;
   readonly errors: readonly string[];
   readonly attachments: readonly ReportedAttachment[];
+  /** 不携带正文的被拒附件或输出计数，仅由正式 Web Reporter 填写。 */
+  readonly deniedEvidence?: number;
   readonly stdout: string;
   readonly stderr: string;
   readonly steps: readonly ReportedStep[];
@@ -78,13 +80,17 @@ function parseResult(v: unknown): ReportedResult | undefined {
   const startTime = str(v['startTime'], 64);
   if (!status || typeof retry !== 'number' || !Number.isInteger(retry) || retry < 0 || typeof duration !== 'number' || duration < 0) return undefined;
   if (startTime === undefined || Number.isNaN(Date.parse(startTime))) return undefined;
-  const attachments = arr(v['attachments']).flatMap((a): ReportedAttachment[] => {
+  const rawAttachments=arr(v['attachments']);
+  const attachments = rawAttachments.flatMap((a): ReportedAttachment[] => {
     if (!isObj(a)) return [];
     const name = str(a['name'], 500);
     const contentType = str(a['contentType'], 200);
     const path = str(a['path'], 4096);
     return name !== undefined && contentType !== undefined && path !== undefined ? [{ name, contentType, path }] : [];
   });
+  const denied=v['deniedEvidence'];
+  const deniedEvidence=(typeof denied==='number' && Number.isSafeInteger(denied) && denied>0 ? Math.min(denied,10000) : 0)
+    + rawAttachments.length-attachments.length;
   return {
     retry,
     status,
@@ -92,6 +98,7 @@ function parseResult(v: unknown): ReportedResult | undefined {
     duration,
     errors: arr(v['errors']).flatMap((e) => (typeof e === 'string' ? [e.slice(0, MAX_TEXT)] : [])),
     attachments,
+    ...(deniedEvidence?{deniedEvidence}:{}),
     stdout: (str(v['stdout'], 10 * MAX_TEXT) ?? '').slice(0, MAX_TEXT),
     stderr: (str(v['stderr'], 10 * MAX_TEXT) ?? '').slice(0, MAX_TEXT),
     steps: arr(v['steps']).map((s) => parseStep(s, 0)).filter((s): s is ReportedStep => s !== undefined),

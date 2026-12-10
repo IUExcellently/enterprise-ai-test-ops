@@ -13,7 +13,7 @@ function utc(v) {
 }
 function approvedScope(b) {
     return { target: b.target, executionDigest: b.executionDigest, reviewDigest: b.reviewDigest, caseRef: b.caseRef, gateRef: b.gateRef,
-        configurations: b.configurations, budget: b.budget, evidence: b.evidence, actorApprovedOperations: b.actorApprovedOperations };
+        configurations: b.configurations, budget: b.budget, evidence: b.evidence, evidencePolicyDigest: b.evidencePolicyDigest, actorApprovedOperations: b.actorApprovedOperations };
 }
 /**
  * 只校验可信审批端点交来的字节并给出一个轮次键，不签发审批、不验证人的身份。

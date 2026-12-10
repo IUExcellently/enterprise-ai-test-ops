@@ -6,7 +6,7 @@ const MAX_BYTES=4096;
 const MAX_VALIDITY=60*60*1000;
 type Binding=ReturnType<typeof makeWebFormalBinding>;
 type AuthoritySnapshot=Pick<Binding,'target'|'executionDigest'|'reviewDigest'|'caseRef'|'gateRef'|'configurations'|
-  'budget'|'evidence'|'actorApprovedOperations'>;
+  'budget'|'evidence'|'evidencePolicyDigest'|'actorApprovedOperations'>;
 
 export interface WebRoundApproval {
   version:1;
@@ -27,7 +27,7 @@ function utc(v:unknown) {
 
 function approvedScope(b:Binding):AuthoritySnapshot {
   return {target:b.target,executionDigest:b.executionDigest,reviewDigest:b.reviewDigest,caseRef:b.caseRef,gateRef:b.gateRef,
-    configurations:b.configurations,budget:b.budget,evidence:b.evidence,actorApprovedOperations:b.actorApprovedOperations};
+    configurations:b.configurations,budget:b.budget,evidence:b.evidence,evidencePolicyDigest:b.evidencePolicyDigest,actorApprovedOperations:b.actorApprovedOperations};
 }
 
 /**

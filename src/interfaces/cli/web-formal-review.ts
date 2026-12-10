@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { resolvePlaywright } from '../../adapters/playwright/index.js';
@@ -20,7 +21,8 @@ function runnerDigest() {
   const files=['adapters/playwright/declarative-web.js','adapters/playwright/declarative-web-templates.js',
     'adapters/playwright/synthetic-form.js','adapters/playwright/runner.js','adapters/playwright/reporter.js',
     'core/generation/web-round-authorization.js','adapters/fs-run-store/web-round-consumption.js',
-    'core/assessment/web-viewport-evidence.js'];
+    'core/assessment/web-viewport-evidence.js','core/run/web-evidence-policy.js','core/run/events.js',
+    'adapters/fs-run-store/store.js','interfaces/cli/run.js'];
   for (const name of files) {
     const data=readFileSync(new URL('../../'+name,import.meta.url));
     hash.update(name+'\0'+data.byteLength+'\0').update(data);
@@ -51,11 +53,17 @@ export function assembleWebFormalReview(input:WebFormalReviewInput) {
       return {id:d.document.id,version,digest:d.digest};
     };
     const caseRef=pin('TestCase',caseArg),gateRef=pin('QualityGatePolicy',gateArg);
-    const pw=resolvePlaywright(resolve(assets,'package.json'));
+    const resolverPath=resolve(assets,'package.json');
+    const pw=resolvePlaywright(resolverPath);
+    const require=createRequire(resolverPath);
+    const core=require.resolve('playwright-core');
+    const coreMeta=JSON.parse(readFileSync(require.resolve('playwright-core/package.json'),'utf8')) as {version?:unknown};
+    // 对未做同一证据行为验证的依赖版本失败关闭，不能只复用 npm 语义版本范围。
+    if(coreMeta.version!=='1.65.2'||pw.version!==coreMeta.version)throw new Error('unsupported-web-browser-engine');
     const raw=loadReviewFile(file,PLAN_MAX_BYTES);
     const binding=makeWebFormalBinding(raw,{target,viewports,caseRef,gateRef,playwrightVersion:pw.version,
       runnerDigest:runnerDigest(),timeoutMs,rounds,actorApprovedOperations:operations,evidence:'failure-screenshot'});
-    return {binding,raw,install:pw};
+    return {binding,raw,install:pw,core};
 }
 
 export function runWebFormalReview(argv:readonly string[],io:CliIo): ExitCode {

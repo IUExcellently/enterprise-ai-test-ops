@@ -21,6 +21,7 @@ it('额外错挂观测、重试记录或原始状态与尝试不一致时证据�
   const passed=[row(0,'Passed'),row(1,'Passed')],attachments=[ev(0),ev(1)];
   expect(assessWebEvidence(run,cfg,passed,[...attachments,{...ev(0),attempt:2}]).evidenceComplete).toBe(false);
   expect(assessWebEvidence(run,cfg,passed,[...attachments,ev(0,true)]).evidenceComplete).toBe(false);
+  expect(assessWebEvidence(run,cfg,passed,[...attachments,{...ev(0),description:'未授权页面摘要',mediaType:'text/markdown'}]).evidenceComplete).toBe(false);
   for(const attempts of [[...passed[0]!.attempts,...passed[0]!.attempts],row(0,'Failed').attempts]){
     expect(assessWebEvidence(run,cfg,[{...passed[0]!,attempts},passed[1]!],attachments).evidenceComplete).toBe(false);
   }

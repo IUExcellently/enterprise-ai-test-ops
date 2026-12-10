@@ -2,7 +2,7 @@
 // 规则：运行目录独占创建；除运行清单的状态更新外，所有文件只新建不覆盖；证据摘要根据写入后的实际文件计算。
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readSync, chmodSync, constants, copyFileSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { evidenceAdmission } from '../../core/evidence-budget/index.js';
 import type { Evidence } from '../../core/assets/index.js';
 import { redactText, type EvidencePlan } from '../../core/run/index.js';
@@ -73,19 +73,23 @@ export class RunStore {
    * 文件型证据只接受位于 allowedRoot（Playwright 输出目录）内的普通文件：附件路径来自用户进程，不可信，
    * 不能借此把运行目录外的任意文件复制进证据。
    */
-  storeEvidence(plan: EvidencePlan, allowedRoot: string): Evidence | EvidenceProblem {
+  storeEvidence(plan: EvidencePlan, allowedRoot: string, acceptBytes?: (raw: Buffer) => boolean): Evidence | EvidenceProblem {
     const { source, ...meta } = plan;
     const check = (size: number) => evidenceAdmission(meta.type, size, this.storedBytes);
     const reject = (message: string) => ({ evidenceId: meta.id, message });
     try {
       let content: string | Buffer;
       if (source.kind === 'text') {
+        if (acceptBytes) return reject('正式 Web 不接受内联日志或未知来源');
         content = source.text;
       } else {
         const stats = lstatSync(source.path);
         if (!stats.isFile()) return reject('附件不是普通文件，未采集');
+        if (acceptBytes && stats.nlink !== 1) return reject('正式 Web 附件不是独立文件，未采集');
         const root = realpathSync(allowedRoot);
-        if (!realpathSync(source.path).startsWith(root + sep)) return reject('附件位于 Playwright 输出目录之外，未采集');
+        const sourceReal=realpathSync(source.path);
+        if (!sourceReal.startsWith(root + sep)) return reject('附件位于 Playwright 输出目录之外，未采集');
+        if (acceptBytes && sourceReal!==join(root,relative(resolve(allowedRoot),resolve(source.path)))) return reject('正式 Web 附件路径发生重定向，未采集');
         const fd = openSync(source.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
         try {
           const opened = fstatSync(fd);
@@ -103,6 +107,7 @@ export class RunStore {
           }
           const end = fstatSync(fd);
           if (end.size !== opened.size || end.mtimeMs !== opened.mtimeMs || end.ctimeMs !== opened.ctimeMs) return reject('附件读取时发生变化，未采集');
+          if (acceptBytes && (!acceptBytes(data) || opened.nlink !== 1)) return reject('附件内容不符合正式 Web 白名单，未采集');
           content = source.kind === 'redact-file' ? redactText(data.toString('utf8'), source.secrets) : data;
         } finally { closeSync(fd); }
       }

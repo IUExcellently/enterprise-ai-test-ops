@@ -86,13 +86,12 @@ export function assessWebEvidence(runId:string,configurations:readonly string[],
   const slots=rows.flatMap(r=>r.executionId && r.attempts.length===1 && r.attempts[0]?.status===r.status?
     [{configuration:r.configuration,executionId:r.executionId,attempt:r.attempts[0].number,status:r.status}]:[]);
   const result=checkWebViewportEvidence(runId,configurations,slots,attachments);
-  const designated=attachments.filter(e=>e.run.id===runId && (e.description==='Playwright 附件 declarative-web-observations（已按规则脱敏）' ||
-    e.description==='Playwright 附件 approved-web-failure'));
+  const runAttachments=attachments.filter(e=>e.run.id===runId);
   const expectedScreens=result.claims.filter(c=>c.status==='Failed').length;
   const matrix=rows.length===configurations.length && slots.length===configurations.length &&
     new Set(slots.map(s=>s.executionId)).size===slots.length && new Set(configurations).size===configurations.length;
   const evidenceComplete=matrix && result.claims.every(c=>c.observation==='verified-metadata' && c.failureScreenshot!=='missing') &&
-    designated.length===configurations.length+expectedScreens;
+    runAttachments.length===configurations.length+expectedScreens;
   return {...result,evidenceComplete};
 }
 

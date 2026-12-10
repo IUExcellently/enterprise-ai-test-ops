@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { arch, platform, release, tmpdir } from 'node:os';
@@ -35,6 +35,8 @@ import {
   type ReportedResult,
   type ReporterEvent,
 } from '../../core/run/index.js';
+import { isWebFailurePng, isWebObservation, restrictWebResult, WEB_FAILURE_DESCRIPTION,
+  WEB_OBSERVATION_DESCRIPTION, webAttachmentRole } from '../../core/run/web-evidence-policy.js';
 import { engineAbortReason } from '../../core/run/events.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 import type { CliContext, CliIo } from './io.js';
@@ -374,7 +376,7 @@ export async function runSupervisedWeb(
     if(signal?.aborted || !statSync(runsDir).isDirectory() || runsDir===assets || runsDir.startsWith(assets+sep)) {
       fail('Web 正式运行需独立现有证据目录'); return report;
     }
-    const {binding,install,raw}=assembleWebFormalReview({...input,assets});
+    const {binding,install,raw,core}=assembleWebFormalReview({...input,assets});
     const grant=await authority.acquire(binding);
     if(!grant || signal?.aborted || !/^sha256:[0-9a-f]{64}$/.test(grant.fixtureDigest) || !grant.ownsExactListener(binding.target,grant.fixtureDigest)){
       fail('没有核验 Web 执行授权和新启动夹具的归属');return report;
@@ -382,7 +384,8 @@ export async function runSupervisedWeb(
     const assertStillBound=()=>{
       try {
         return grant.ownsExactListener(binding.target,grant.fixtureDigest) &&
-          assembleWebFormalReview({...input,assets}).binding.executionDigest===binding.executionDigest;
+          (()=>{const current=assembleWebFormalReview({...input,assets});
+            return current.core===core&&current.binding.executionDigest===binding.executionDigest;})();
       } catch {return false;}
     };
     const destinationDigest='sha256:'+createHash('sha256').update('ai-testops:web-output-directory:v1\0').update(runsDir).digest('hex');
@@ -395,7 +398,7 @@ export async function runSupervisedWeb(
     }
     if(!assertStillBound()){fail('Web 审核范围在执行前变化');return report;}
     const adapterPath=fileURLToPath(new URL('../../adapters/playwright/declarative-web.js',import.meta.url));
-    const playwrightPath=createRequire(join(assets,'package.json')).resolve('@playwright/test');
+    const playwrightPath=core;
     const templates=makeDeclarativeWebTemplates({adapterPath,playwrightPath,target:binding.target,caseId:binding.caseRef.id,
       planSha256:binding.review.planDigest,viewports:binding.configurations,timeoutMs:binding.budget.timeoutMs});
     const work=mkdtempSync(join(tmpdir(),'testops-supervised-web-'));
@@ -495,11 +498,11 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
   let begin: Extract<ReporterEvent, { type: 'begin' }> | undefined;
   try {
     const eventsFile = join(listDir, 'events.jsonl');
-    const wrapper = writeWrapperConfig(listDir, o.config, { outputDir: join(listDir, 'out'), retries: 0, approvedWebEvidenceOnly: !!web });
+    const wrapper = web ? '' : writeWrapperConfig(listDir, o.config, { outputDir: join(listDir, 'out'), retries: 0 });
     const listed = await executePlaywright({
-      cli: pw.cli,
+      cli: web ? join(configDir,'declarative-web.spec.mjs') : pw.cli,
       cwd: configDir,
-      args: ['test', '-c', wrapper, '--list'],
+      args: web ? ['--list'] : ['test', '-c', wrapper, '--list'],
       env: { ...runtimeEnv(o.secretEnv), TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl },
       timeoutMs: 120_000,
       ...(signal ? { signal } : {}),
@@ -507,7 +510,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     const parsed = existsSync(eventsFile) ? parseReporterEvents(readFileSync(eventsFile, 'utf8')) : { events: [], rejected: 0 };
     begin = parsed.events.find((e): e is Extract<ReporterEvent, { type: 'begin' }> => e.type === 'begin');
     if (!begin || ((declarative || web) && listed.code !== 0)) {
-      const detail = redactText(listed.output.trim().split('\n').slice(-20).join('\n'), secretValues(o));
+      const detail = web ? '受信工作器未交付有效的计划列表' : redactText(listed.output.trim().split('\n').slice(-20).join('\n'), secretValues(o));
       return void fail(`无法列出 Playwright 测试（退出码 ${String(listed.code)}）：${detail}`);
     }
   } finally {
@@ -678,6 +681,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
 
   if(web)store.writeNew('declarative-web-binding.txt',JSON.stringify({
     executionDigest:web.binding.executionDigest,runnerDigest:web.binding.runnerDigest,fixtureDigest:web.fixtureDigest,
+    evidencePolicyDigest:web.binding.evidencePolicyDigest,
   },null,2)+'\n');
   // 9. 执行
   const workDir = join(store.dir, '.work');
@@ -685,14 +689,17 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
   const eventsFile = join(workDir, 'events.jsonl');
   try {
     store.writeNew('.work/events.jsonl', '');
-    const wrapper = writeWrapperConfig(workDir, o.config, { outputDir, retries: o.retries, approvedWebEvidenceOnly: !!web });
+    const browserTmp=join(workDir,'browser-tmp');
+    if(web){mkdirSync(browserTmp,{mode:0o700});mkdirSync(outputDir,{mode:0o700});}
+    const wrapper = web ? '' : writeWrapperConfig(workDir, o.config, { outputDir, retries: o.retries });
     const outcome = web && !web.assertStillBound()
       ? {code:null,signal:null,timedOut:false,cancelled:false,output:''}
       : await executePlaywright({
-      cli: pw.cli,
+      cli: web ? join(configDir,'declarative-web.spec.mjs') : pw.cli,
       cwd: configDir,
-      args: ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
-      env: { ...runtimeEnv(o.secretEnv), ...apiEnv, TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
+      args: web ? ['--execute'] : ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
+      env: { ...runtimeEnv(o.secretEnv), ...apiEnv, ...(web?{TESTOPS_WEB_ARTIFACT_ROOT:outputDir,TMPDIR:browserTmp,TMP:browserTmp,TEMP:browserTmp}:{}),
+        TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
       timeoutMs: o.timeoutMs,
       ...(signal ? { signal } : {}),
     });
@@ -706,7 +713,47 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
 
     // 10. 执行记录与证据
     const results = new Map<string, ReportedResult[]>();
-    for (const e of events) if (e.type === 'testEnd' && plannedTestIds.has(e.testId)) results.set(e.testId, [...(results.get(e.testId) ?? []), e.result]);
+    let deniedWebEvidence=web && outcome.output.trim() ? 1 : 0;
+    const permittedFiles=new Set<string>();
+    for (const e of events) if (e.type === 'testEnd') {
+      if(!plannedTestIds.has(e.testId)){ if(web)deniedWebEvidence++; continue; }
+      let result=e.result;
+      if(web){
+        const {denied,result:bounded}=restrictWebResult(result);
+        deniedWebEvidence+=denied;
+        const configuration=begin.tests.find(t=>t.id===e.testId)?.project;
+        const approved=web.binding.configurations.find(v=>v.id===configuration);
+        result={...bounded,attachments:bounded.attachments.filter(a=>{
+          const role=webAttachmentRole(a,result.status==='failed');
+          const leaf=role==='observation'?'declarative-web-observations.json':'approved-web-failure.png';
+          if(!role||!approved||a.path!==join(outputDir,approved.id,leaf)||permittedFiles.has(a.path)){
+            deniedWebEvidence++; return false;
+          }
+          permittedFiles.add(a.path);return true;
+        })};
+      }
+      results.set(e.testId,[...(results.get(e.testId)??[]),result]);
+    }
+    if(web&&existsSync(outputDir)){
+      // 不跟随任何链接，也不打开未知文件；临时目录里未申报的文件同样阻断门禁。
+      try{
+        const expectedRoot=join(realpathSync(workDir),'test-results');
+        if(realpathSync(outputDir)!==expectedRoot)throw new Error();
+        for(const slot of readdirSync(outputDir,{withFileTypes:true})){
+          if(!slot.isDirectory()||!web.binding.configurations.some(c=>c.id===slot.name)){deniedWebEvidence++;continue;}
+          const dir=join(outputDir,slot.name);
+          for(const entry of readdirSync(dir,{withFileTypes:true})){
+            if(!entry.isFile()||!permittedFiles.has(join(dir,entry.name)))deniedWebEvidence++;
+          }
+        }
+      }catch{deniedWebEvidence++;}
+    }
+    if(deniedWebEvidence){
+      const message='正式 Web 发现未获批准的附件、输出或临时文件';
+      abortMessage??=message;
+      fail(message,'evidence');
+      store.writeNew('web-evidence-policy-issues.txt','unapproved-evidence: '+deniedWebEvidence+'\n');
+    }
     const converted = convertRun({
       runId,
       ...(projectId ? { project: projectId } : {}),
@@ -731,7 +778,12 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     const observations: Evidence[] = [];
     const webEvidence:Evidence[]=[];
     for (const planEv of converted.evidence) {
-      const stored = store.storeEvidence(planEv, outputDir);
+      const view=web?.binding.configurations.find(v=>v.id===converted.executions.find(e=>e.id===planEv.execution?.id)?.configuration);
+      const failed=converted.executions.some(e=>e.id===planEv.execution?.id&&e.status==='Failed');
+      const accept=web ? (raw:Buffer)=>!!view && (planEv.description===WEB_OBSERVATION_DESCRIPTION
+        ?isWebObservation(raw,view,web.binding.review.planDigest,web.binding.review.operations.map(op=>op.op),failed)
+        :planEv.description===WEB_FAILURE_DESCRIPTION&&failed&&isWebFailurePng(raw,view)):undefined;
+      const stored = store.storeEvidence(planEv, outputDir,accept);
       if ('digest' in stored) {
         store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored satisfies Evidence, null, 2)}\n`);
         if (declarative && stored.description === OBSERVATION) observations.push(stored);

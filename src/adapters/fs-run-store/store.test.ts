@@ -70,6 +70,20 @@ describe('证据写入', () => {
     expect(ev).not.toHaveProperty('source');
   });
 
+  it('正式 Web 只写通过字节守卫的同一份内容，拒绝的附件不创建正式文件', () => {
+    const out = join(tmp, 'out');
+    mkdirSync(out);
+    const f=join(out,'staged.png');
+    writeFileSync(f,'假 PNG 或超范围附件');
+    const store=RunStore.create(join(tmp,'runs'),RUN);
+    const ev=plan({kind:'file',path:f});
+    expect(messageOf(store.storeEvidence(ev,out,raw=>raw.equals(Buffer.from('allowed'))))).toContain('白名单');
+    expect(()=>readFileSync(join(store.dir,ev.location.path))).toThrow();
+    writeFileSync(f,'allowed');
+    expect(store.storeEvidence(ev,out,raw=>raw.equals(Buffer.from('allowed')))).toHaveProperty('digest');
+    expect(readFileSync(join(store.dir,ev.location.path),'utf8')).toBe('allowed');
+  });
+
   it('输出目录之外的附件不被采集', () => {
     const out = join(tmp, 'out');
     mkdirSync(out);

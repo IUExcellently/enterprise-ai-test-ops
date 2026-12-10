@@ -29,7 +29,8 @@ function parseResult(v) {
         return undefined;
     if (startTime === undefined || Number.isNaN(Date.parse(startTime)))
         return undefined;
-    const attachments = arr(v['attachments']).flatMap((a) => {
+    const rawAttachments = arr(v['attachments']);
+    const attachments = rawAttachments.flatMap((a) => {
         if (!isObj(a))
             return [];
         const name = str(a['name'], 500);
@@ -37,6 +38,9 @@ function parseResult(v) {
         const path = str(a['path'], 4096);
         return name !== undefined && contentType !== undefined && path !== undefined ? [{ name, contentType, path }] : [];
     });
+    const denied = v['deniedEvidence'];
+    const deniedEvidence = (typeof denied === 'number' && Number.isSafeInteger(denied) && denied > 0 ? Math.min(denied, 10000) : 0)
+        + rawAttachments.length - attachments.length;
     return {
         retry,
         status,
@@ -44,6 +48,7 @@ function parseResult(v) {
         duration,
         errors: arr(v['errors']).flatMap((e) => (typeof e === 'string' ? [e.slice(0, MAX_TEXT)] : [])),
         attachments,
+        ...(deniedEvidence ? { deniedEvidence } : {}),
         stdout: (str(v['stdout'], 10 * MAX_TEXT) ?? '').slice(0, MAX_TEXT),
         stderr: (str(v['stderr'], 10 * MAX_TEXT) ?? '').slice(0, MAX_TEXT),
         steps: arr(v['steps']).map((s) => parseStep(s, 0)).filter((s) => s !== undefined),
