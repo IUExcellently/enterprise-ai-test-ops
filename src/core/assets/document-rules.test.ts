@@ -141,3 +141,26 @@ describe('运行清单与其他文档内规则', () => {
     ]);
   });
 });
+
+describe('声明式 API 运行范围与计划摘要', () => {
+  const digest = 'sha256:' + 'a'.repeat(64);
+  function configure(d: Doc) {
+    d.labels = ['declarative-api-plan'];
+    d.configurations = [d.configurations[0]];
+    d.plan[0].configurations = [d.configurations[0].id];
+    d.execution = { engine: { name: 'playwright', version: '1' }, declarativeApi: { planDigest: digest },
+      scripts: [{ path: 'approved-plan.json', size: 42, digest }] };
+  }
+  it('缺少观测摘要时仍允许记录运行事实，不会伪造通过', () => {
+    expect(codesOf(check(RUN_FILE, configure))).toEqual([]);
+  });
+  it.each([
+    ['标签缺失', (d: Doc) => { d.labels = []; }],
+    ['缺少声明式元数据', (d: Doc) => { delete d.execution.declarativeApi; }],
+    ['计划摘要漂移', (d: Doc) => { d.execution.scripts[0].digest = 'sha256:' + 'b'.repeat(64); }],
+    ['重复原件', (d: Doc) => { d.execution.scripts.push(d.execution.scripts[0]); }],
+    ['空计划文件', (d: Doc) => { d.execution.scripts[0].size = 0; }],
+  ] as const)('%s 被拒绝', (_name, mutate) => {
+    expect(codesOf(check(RUN_FILE, (d) => { configure(d); mutate(d); }))).toContain('declarative-api-inconsistent');
+  });
+});

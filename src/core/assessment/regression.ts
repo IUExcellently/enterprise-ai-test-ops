@@ -34,6 +34,12 @@ export function compareFailedAssertions(first: readonly Step[], later: readonly 
   });
 }
 
+function executionBaseline(execution: TestRun['execution']) {
+  if (!execution?.declarativeApi) return execution;
+  // 观测摘要属于每次运行的结果，不属于固定的计划与执行器基线。
+  return {...execution, declarativeApi: {planDigest: execution.declarativeApi.planDigest}};
+}
+
 // 只读比较已有的正式记录；不是根因定位、修复审批或新的执行授权。
 export function compareRegression(before: AssetScan, after: AssetScan, caseId: string, configuration: string) {
   const a = inspect(before,caseId,configuration), b = inspect(after,caseId,configuration);
@@ -44,9 +50,11 @@ export function compareRegression(before: AssetScan, after: AssetScan, caseId: s
   if ([x,y].some(r => r.purpose !== 'formal' || r.state !== 'completed')) return reject('formal-completed-required');
   if (!x.environment.baseUrl || !equal(x.environment,y.environment) || !equal(x.project,y.project) ||
       !equal(x.stage,y.stage)) return reject('target-mismatch');
-  if (!x.execution?.scripts?.length || !equal(x.execution,y.execution)) return reject('execution-mismatch');
+  if (!x.execution?.scripts?.length || !equal(executionBaseline(x.execution),executionBaseline(y.execution))) return reject('execution-mismatch');
   if (!equal(x.configurations,y.configurations) || !equal(x.plan,y.plan) || !equal(x.baseline,y.baseline)) return reject('baseline-or-plan-mismatch');
   if ([a,b].some(v=>v.report.gate.checks.find(c=>c.id==='run:approval')?.outcome!=='pass')) return reject('unapproved-snapshot');
+  if ([a,b].some(v=>v.run.execution?.declarativeApi &&
+    v.report.gate.checks.find(c=>c.id==='run:declarative-api-evidence')?.outcome!=='pass')) return reject('declarative-observation-missing');
   const candidate = a.report.candidates.find(c=>c.executionId===a.execution.id);
   if (!candidate || !candidate.evidence.length || a.row.status!=='Failed' || a.report.gate.outcome!=='blocked') return reject('no-evidenced-blocked-failure');
   const first = a.execution.attempts.find(t=>t.number===candidate.attempt), last = b.execution.attempts.at(-1);

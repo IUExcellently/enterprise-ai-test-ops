@@ -64,6 +64,15 @@ function checkRun(run, err) {
             !run.execution?.scripts?.some(s => s.path === 'approved-api.mjs' && s.digest === api.sourceDigest)))) {
         err('reviewed-api-inconsistent', '/execution/reviewedApi', '正式 API 摘要、单用例范围与执行原稿不一致');
     }
+    const declarative = run.execution?.declarativeApi;
+    const planFiles = run.execution?.scripts?.filter((s) => s.path === 'approved-plan.json') ?? [];
+    if ((run.labels ?? []).includes('declarative-api-plan') !== !!declarative ||
+        (declarative && (api || run.purpose !== 'formal' || run.configurations.length !== 1 ||
+            run.plan.length !== 1 || run.plan[0]?.configurations.length !== 1 ||
+            planFiles.length !== 1 || planFiles[0]?.digest !== declarative.planDigest ||
+            !planFiles[0]?.size))) {
+        err('declarative-api-inconsistent', '/execution/declarativeApi', '声明式 API 运行必须绑定唯一正式用例、配置和已审核计划原件的摘要');
+    }
     if (run.baseline?.defectLedger)
         for (const problem of ledgerProblems(run.baseline.defectLedger, run.project, run.startedAt))
             err('defect-ledger-invalid', '/baseline/defectLedger', problem);

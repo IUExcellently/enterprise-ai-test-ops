@@ -174,6 +174,16 @@ Windows PowerShell 可调用对应的 `testops.cmd`。普通预构建版本包�
 
 实验命令：先用 \`testops api-plan rooms.json --preview\` 查看同一 IPv4 环回目标的静态 GET 范围和精确原始字节摘要。操作者核对实际计划和合成服务后，可以用 \`--approved-sha256 <摘要>\` 执行。输出是低敏的 HTTP/断言观测，不是正式运行或质量门禁。不支持真实系统、凭证、数据写入、重定向或任意代码。
 
+需要正式记录时，在合成项目中安装 `@playwright/test`，准备已批准的 API 用例及质量门禁，创建一个资产目录之外的运行目录。使用同一份已人工审核的计划及原始摘要：
+
+```sh
+testops run ./assets --declarative-api-plan rooms.json --approved-sha256 <摘要> \
+  --purpose formal --case tc-rooms --gate gate-sit --runs-dir ./test-runs --timeout 30 --json
+testops gate <实际运行目录> --json
+```
+
+该入口只运行内置合成 GET 模板，不接受 Playwright 配置、外部脚本或凭证。它保留正式记录、低敏证据和回归线索；`run` 退出码本身不等于门禁通过。
+
 在独立合成项目中，先保留需求原文及生成草案。用 `testops review-bundle review.json --json` 取得绑定需求、用例、目标与文件摘要的只读回执。它不是执行授权；脚本模式只能声明待人工核对的操作，不执行脚本，也不输出文件正文。受限计划批准与本命令的交接摘要不能互换。
 
 如需中断后继续，在同一合成目录用 `testops task-snapshot prepare --json` 独占写入待审检查点，之后用 `testops task-snapshot resume --json` 重算原始需求、草案及范围的摘要。原文变化或已存快照不一致会拒绝恢复；恢复只提供待审上下文，不批准或执行。

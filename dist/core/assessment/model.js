@@ -27,6 +27,18 @@ export function correlateCandidates(observations) {
         rootCause: null,
     }));
 }
+/** 只校验已通过文件完整性检查的观测元数据；不把错误上下文等辅助附件计作计划观测。 */
+export function matchesDeclarativeObservation(all, runId, digest, row) {
+    const candidates = all.filter((d) => d.run.id === runId &&
+        d.description === 'Playwright 附件 declarative-api-observations（已按规则脱敏）');
+    const observation = candidates[0];
+    return candidates.length === 1 && !!observation && !!digest &&
+        observation.digest === digest && observation.mediaType === 'application/json' &&
+        observation.type === 'other' && observation.nature === 'derived' && observation.redaction.status === 'redacted' &&
+        observation.classification === 'confidential' && observation.size > 0 && observation.size <= 64 * 1024 &&
+        !!row?.executionId && observation.execution?.id === row.executionId &&
+        row.attempts.length === 1 && observation.attempt === row.attempts[0]?.number;
+}
 export function assess(scan) {
     const { documents, report } = indexAssets(scan);
     const invalid = (reasons) => ({
@@ -187,6 +199,14 @@ export function assess(scan) {
             d.document.description?.startsWith('Playwright 附件 reviewed-api-observations（')).length;
         check('run:reviewed-api-evidence', required === 1, required, 1, '正式 API 运行必须有经过完整性校验的结构化观测证据');
     }
+    if (run.execution?.declarativeApi) {
+        const digest = run.execution.declarativeApi.observationDigest;
+        const row = rows[0];
+        const attachments = documents.map((d) => d.document).filter((d) => d.kind === 'Evidence');
+        const matches = matchesDeclarativeObservation(attachments, run.id, digest, row);
+        check('run:declarative-api-evidence', matches, matches ? 1 : 0, 1, '必须有且仅有一份绑定到本次执行尝试、通过摘要校验的受限观测附件');
+        check('run:declarative-api-result', rows.length === 1 && row?.status === 'Passed', row?.status ?? 'missing', 'Passed', '声明式 API 计划必须完整通过；缺失证据不能覆盖原始失败事实');
+    }
     const critical = rows.filter((r) => casesById.get(r.caseId)?.priority === 'critical' && r.status !== 'Passed').length;
     check('run:critical', critical === 0, critical, 0, '关键业务用例必须全部通过');
     if (policy)
@@ -219,6 +239,7 @@ export function assess(scan) {
             startedAt: run.startedAt,
             finishedAt: run.finishedAt ?? null,
             revision: run.build?.revision ? safeText(run.build.revision) : null,
+            ...(run.execution?.declarativeApi ? { declarativeApi: run.execution.declarativeApi } : {}),
             ...(run.execution?.reviewedApi ? { reviewedApi: run.execution.reviewedApi } : {}),
         },
         evidenceInventory: evidenceInventory(documents.map((d) => d.document).filter((e) => e.kind === 'Evidence' && e.run.id === run.id)),

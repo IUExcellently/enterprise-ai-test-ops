@@ -1935,6 +1935,22 @@ export const BUNDLED_SCHEMAS: readonly Readonly<Record<string, unknown>>[] = [
               "additionalProperties": false
             }
           },
+          "declarativeApi": {
+            "description": "经过审核的声明式 API 计划原始字节摘要；运行结束后可绑定脱敏入库的唯一观测附件摘要。缺少观测不覆盖失败事实，但不得放行。",
+            "type": "object",
+            "properties": {
+              "planDigest": {
+                "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+              },
+              "observationDigest": {
+                "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+              }
+            },
+            "required": [
+              "planDigest"
+            ],
+            "additionalProperties": false
+          },
           "reviewedApi": {
             "description": "固定合成 API 正式执行的材料摘要。摘要不是身份认证或通用代码执行许可。",
             "type": "object",

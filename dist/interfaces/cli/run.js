@@ -1,4 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { arch, platform, release, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -10,6 +13,9 @@ import { createAssetId, indexAssets, prepareLedger, printable, } from '../../cor
 import { buildRunPlan, checkTargetEnvironment, configurationsOf, convertRun, grepForCases, parseReporterEvents, redactText, } from '../../core/run/index.js';
 import { engineAbortReason } from '../../core/run/events.js';
 import { ExitCode } from '../../shared/exit-codes.js';
+import { makeDeclarativeApiTemplates } from '../../adapters/playwright/declarative-api.js';
+import { reviewApiPlan } from '../../core/generation/api-plan.js';
+import { loadReviewFile } from './review-bundle.js';
 import { API_CONFIG, API_PROJECT, API_SOURCE, API_SPEC, apiReviewBinding } from './api-review-binding.js';
 /** run --json 输出的格式版本，属于公开契约。 */
 export const RUN_REPORT_VERSION = 1;
@@ -36,6 +42,8 @@ export const RUN_HELP = [
     `  --timeout <seconds>         整次执行的超时，默认 ${DEFAULT_TIMEOUT_S}`,
     '  --build-version <v>         被测对象版本；--build-revision <rev> 被测对象提交',
     '  --secret-env <NAME>         显式传给测试并在日志脱敏的环境变量，可重复；其他业务变量默认不继承',
+    '  --declarative-api-plan <file>  正式运行本机合成 GET；使用内置配置和计划目标',
+    '  --approved-sha256 <digest>    已人工批准的计划原始摘要，先用 api-plan --preview 查看',
     '  --api-review-preview     只读预览一个正式合成 API 运行的固定摘要；不批准、不加载配置',
     '  --reviewed-api <sha256>   操作者已有适用人工批准后才填入；不是身份认证或沙箱',
     '  --allow-unreviewed          探索运行允许执行未批准的用例',
@@ -74,6 +82,8 @@ function parseOptions(argv) {
             'allow-unreviewed': { type: 'boolean' },
             'api-review-preview': { type: 'boolean' },
             'reviewed-api': { type: 'string' },
+            'declarative-api-plan': { type: 'string' },
+            'approved-sha256': { type: 'string' },
             json: { type: 'boolean' },
             help: { type: 'boolean', short: 'h' },
         },
@@ -87,10 +97,19 @@ function parseOptions(argv) {
         throw new UsageError(`多余的参数：${extra.map((e) => printable(e)).join(' ')}`);
     const config = values['playwright-config'];
     const baseUrl = values['base-url'];
-    if (config === undefined)
-        throw new UsageError('缺少 --playwright-config');
-    if (baseUrl === undefined)
-        throw new UsageError('缺少 --base-url');
+    const declarativeFile = values['declarative-api-plan'];
+    const approved = values['approved-sha256'];
+    if (declarativeFile !== undefined || approved !== undefined) {
+        if (!declarativeFile || !approved || !/^[a-f0-9]{64}$/.test(approved) || config !== undefined ||
+            baseUrl !== undefined || values['reviewed-api'] !== undefined || values['api-review-preview'])
+            throw new UsageError('正式声明式 API 需计划及其审核 SHA-256，且不能传入配置、目标或另一个 API 模式');
+    }
+    else {
+        if (config === undefined)
+            throw new UsageError('缺少 --playwright-config');
+        if (baseUrl === undefined)
+            throw new UsageError('缺少 --base-url');
+    }
     const purpose = values.purpose ?? 'exploratory';
     if (purpose !== 'exploratory' && purpose !== 'formal')
         throw new UsageError('--purpose 只能是 exploratory 或 formal');
@@ -124,14 +143,15 @@ function parseOptions(argv) {
         throw new UsageError('审核摘要必须为 64 位小写十六进制，预览不能与执行同时使用');
     return {
         assets: resolve(assets),
-        config: resolve(config),
-        baseUrl,
+        config: config === undefined ? '' : resolve(config),
+        baseUrl: baseUrl ?? '',
+        ...(declarativeFile && approved ? { declarative: { file: resolve(declarativeFile), approved } } : {}),
         env,
         purpose,
         ...(values.gate === undefined ? {} : { gate: values.gate }),
         ...(values['defect-ledger'] === undefined ? {} : { ledger: resolve(values['defect-ledger']) }),
         cases: slugs(values.case, '--case', /^tc-[a-z0-9]+(?:-[a-z0-9]+)*$/),
-        projects: [...(values.project ?? [])],
+        projects: [...(values.project ?? (declarativeFile ? ['declarative-api'] : []))],
         runsDir: resolve(values['runs-dir'] ?? join(assets, 'runs')),
         retries: int(values.retries, '--retries', 0, MAX_RETRIES, 0),
         timeoutMs: int(values.timeout, '--timeout', 1, 86400, DEFAULT_TIMEOUT_S) * 1000,
@@ -188,7 +208,10 @@ export async function runRun(argv, ctx, io, signal) {
     }
     const report = { ok: false, counts: Object.fromEntries(STATUSES.map((s) => [s, 0])), issues: [] };
     try {
-        await execute(options, report, signal);
+        if (options.declarative)
+            await executeDeclarative(options, report, signal);
+        else
+            await execute(options, report, signal);
     }
     catch (error) {
         report.issues.push({ stage: 'execution', severity: 'error', message: `内部错误：${error instanceof Error ? error.message : String(error)}` });
@@ -218,7 +241,63 @@ function toText(r) {
     lines.push(`结果：${r.ok ? '自动化测试全部通过' : '未全部通过'}（不代表质量门禁或业务验收通过）。`);
     return `${lines.join('\n')}\n`;
 }
-async function execute(o, report, signal) {
+const DECLARATIVE_PLAN = 'approved-plan.json';
+const DECLARATIVE_SPEC = 'declarative-api.spec.mjs';
+const OBSERVATION = 'Playwright 附件 declarative-api-observations（已按规则脱敏）';
+async function executeDeclarative(o, report, signal) {
+    const fail = (message) => report.issues.push({ stage: 'preflight', severity: 'error', message });
+    const request = o.declarative;
+    const caseId = o.cases[0];
+    if (!caseId || o.cases.length !== 1 || o.projects.length !== 1 || o.projects[0] !== 'declarative-api' ||
+        o.purpose !== 'formal' || !o.gate || o.env !== 'local' || o.retries !== 0 || o.secretEnv.length ||
+        o.allowUnreviewed || o.ledger || o.timeoutMs > 180_000 || !existsSync(o.assets) || !existsSync(o.runsDir) ||
+        !statSync(o.runsDir).isDirectory() || signal?.aborted) {
+        fail('声明式 API 需本机合成、正式、单用例、门禁、独立现有运行目录、显式超时不超过 180 秒，不允许重试或凭证');
+        return;
+    }
+    const assetRoot = realpathSync(o.assets);
+    const runRoot = realpathSync(o.runsDir);
+    if (runRoot === assetRoot || runRoot.startsWith(assetRoot + sep)) {
+        fail('声明式 API 正式运行目录不能在资产目录内');
+        return;
+    }
+    let raw;
+    let plan;
+    try {
+        raw = loadReviewFile(request.file, 16_384);
+        plan = reviewApiPlan(raw);
+    }
+    catch {
+        fail('无法读取或核验声明式 API 计划');
+        return;
+    }
+    if (plan.sha256 !== request.approved) {
+        fail('审核摘要与实际计划不一致');
+        return;
+    }
+    const anchor = join(assetRoot, 'package.json');
+    const install = resolvePlaywright(anchor);
+    const playwrightModule = createRequire(anchor).resolve('@playwright/test');
+    const adapterPath = fileURLToPath(new URL('../../adapters/playwright/declarative-api.js', import.meta.url));
+    const templates = makeDeclarativeApiTemplates({ adapterPath, caseId, approvedSHA256: plan.sha256 });
+    const work = mkdtempSync(join(tmpdir(), 'testops-declarative-api-'));
+    try {
+        const config = join(work, 'declarative-api.config.mjs');
+        writeFileSync(config, templates.config, { flag: 'wx', mode: 0o600 });
+        writeFileSync(join(work, DECLARATIVE_PLAN), raw, { flag: 'wx', mode: 0o600 });
+        const moduleImport = "import { test, expect } from '@playwright/test';";
+        if (!templates.wrapper.includes(moduleImport))
+            throw new Error('声明式 API 模板导入不兼容');
+        writeFileSync(join(work, DECLARATIVE_SPEC), templates.wrapper.replace(moduleImport, 'import playwright from ' + JSON.stringify(pathToFileURL(playwrightModule).href) + '; const { test, expect } = playwright;'), { flag: 'wx', mode: 0o600 });
+        await execute({ ...o, config, baseUrl: plan.plan.target }, report, signal, {
+            install, planDigest: 'sha256:' + plan.sha256, planBytes: raw.byteLength, adapter: { path: 'declarative-api.js', ...hashFile(adapterPath) },
+        });
+    }
+    finally {
+        rmSync(work, { recursive: true, force: true });
+    }
+}
+async function execute(o, report, signal, declarative) {
     const fail = (message, stage = 'preflight') => report.issues.push({ stage, severity: 'error', message });
     // 1. 资产校验
     let index;
@@ -248,7 +327,7 @@ async function execute(o, report, signal) {
     // 3. 解析 Playwright
     let pw;
     try {
-        pw = resolvePlaywright(o.config);
+        pw = declarative?.install ?? resolvePlaywright(o.config);
     }
     catch (error) {
         if (error instanceof PlaywrightMissingError)
@@ -323,7 +402,7 @@ async function execute(o, report, signal) {
         });
         const parsed = existsSync(eventsFile) ? parseReporterEvents(readFileSync(eventsFile, 'utf8')) : { events: [], rejected: 0 };
         begin = parsed.events.find((e) => e.type === 'begin');
-        if (!begin) {
+        if (!begin || (declarative && listed.code !== 0)) {
             const detail = redactText(listed.output.trim().split('\n').slice(-20).join('\n'), secretValues(o));
             return void fail(`无法列出 Playwright 测试（退出码 ${String(listed.code)}）：${detail}`);
         }
@@ -339,7 +418,7 @@ async function execute(o, report, signal) {
     const plan = buildRunPlan(candidates, begin.tests, begin.projects, o.cases, o.projects);
     for (const p of plan.problems)
         fail(`用例映射：${p}`);
-    if (apiReview && (begin.tests.length !== 1 || plan.items.length !== 1 || plan.projects.length !== 1))
+    if ((apiReview || declarative) && (begin.tests.length !== 1 || plan.items.length !== 1 || plan.projects.length !== 1))
         fail('审核 API 配置必须只发现一个用例和一个项目');
     // 5. 审核与门禁
     let gateDoc;
@@ -353,6 +432,8 @@ async function execute(o, report, signal) {
             fail('正式运行必须用 --gate 固定质量门禁策略');
         else if (!isApproved(gateDoc))
             fail(`正式运行的门禁策略 ${o.gate ?? ''} 未批准`);
+        if (declarative && latest(docs, 'TestCase', o.cases[0])?.document?.testType !== 'api')
+            fail('声明式 API 正式运行要求已审核的 API 用例');
         if (plan.unreviewed.length > 0)
             fail(`正式运行只能执行已批准的用例，以下用例未批准：${plan.unreviewed.join(', ')}`);
     }
@@ -396,6 +477,8 @@ async function execute(o, report, signal) {
     });
     if (apiReview && (scripts.length !== 1 || scripts[0]?.path !== API_SPEC))
         fail('实际发现的脚本不是已审核桥接');
+    if (declarative && (scripts.length !== 1 || scripts[0]?.path !== DECLARATIVE_SPEC))
+        fail('实际发现的脚本不是内置声明式桥接');
     if (report.issues.some((i) => i.severity === 'error'))
         return;
     if (reviewDrift())
@@ -455,20 +538,26 @@ async function execute(o, report, signal) {
         },
         execution: { engine: { name: 'playwright', version: pw.version },
             scripts: apiReview ? [...scripts, { path: API_SOURCE, digest: 'sha256:' + apiReview.sourceSHA256,
-                    size: apiReview.files.find((file) => file.name === API_SOURCE)?.bytes ?? 0 }] : scripts,
+                    size: apiReview.files.find((file) => file.name === API_SOURCE)?.bytes ?? 0 }]
+                : declarative ? [...scripts, declarative.adapter, { path: DECLARATIVE_PLAN, digest: declarative.planDigest, size: declarative.planBytes }] : scripts,
+            ...(declarative ? { declarativeApi: { planDigest: declarative.planDigest } } : {}),
             ...(apiReview ? { reviewedApi: {
                     bindingDigest: 'sha256:' + apiReview.sha256, bundleDigest: 'sha256:' + apiReview.bundleSHA256,
                     sourceDigest: 'sha256:' + apiReview.sourceSHA256,
                 } } : {}),
             retries: o.retries, timeoutMs: o.timeoutMs,
         },
-        ...(apiReview ? { labels: ['reviewed-synthetic-api'] } : {}),
+        ...(apiReview ? { labels: ['reviewed-synthetic-api'] } : declarative ? { labels: ['declarative-api-plan'] } : {}),
     };
     const manifestPath = `${runId}.json`;
     store.writeNew(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     report.run = { id: runId, dir: store.dir, state: 'running', purpose: o.purpose };
     if (apiReview)
         store.writeNew('api-review-binding.txt', JSON.stringify(apiReview, null, 2) + '\n');
+    if (declarative)
+        store.writeNew('declarative-api-binding.txt', JSON.stringify({
+            planDigest: declarative.planDigest, adapterDigest: declarative.adapter.digest, planBytes: declarative.planBytes,
+        }, null, 2) + '\n');
     // 9. 执行
     const workDir = join(store.dir, '.work');
     const outputDir = join(workDir, 'test-results');
@@ -523,10 +612,14 @@ async function execute(o, report, signal) {
             report.counts[exe.status] += 1;
         }
         const evidenceFailures = [];
+        const observations = [];
         for (const planEv of converted.evidence) {
             const stored = store.storeEvidence(planEv, outputDir);
-            if ('digest' in stored)
+            if ('digest' in stored) {
                 store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored, null, 2)}\n`);
+                if (declarative && stored.description === OBSERVATION)
+                    observations.push(stored);
+            }
             else {
                 fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
                 evidenceFailures.push(`${stored.evidenceId}：${stored.message}`);
@@ -535,9 +628,34 @@ async function execute(o, report, signal) {
         }
         if (evidenceFailures.length)
             store.writeNew('evidence-issues.txt', evidenceFailures.join('\n') + '\n');
+        let observationDigest;
+        if (declarative) {
+            try {
+                const ev = observations[0];
+                if (observations.length !== 1 || !ev || ev.mediaType !== 'application/json')
+                    throw new Error();
+                const bytes = loadReviewFile(join(store.dir, ev.location.path), 65536);
+                if ('sha256:' + createHash('sha256').update(bytes).digest('hex') !== ev.digest)
+                    throw new Error();
+                const receipt = JSON.parse(bytes.toString('utf8'));
+                if (!receipt || receipt.version !== 1 || 'sha256:' + String(receipt.planSHA256) !== declarative.planDigest ||
+                    !['passed', 'failed', 'error'].includes(String(receipt.outcome)))
+                    throw new Error();
+                const left = converted.executions[0];
+                if (converted.executions.length !== 1 || !left || (receipt.outcome === 'passed') !== (left.status === 'Passed'))
+                    throw new Error();
+                observationDigest = ev.digest;
+            }
+            catch {
+                abortMessage ??= '缺少与本次计划、执行结果一致的唯一声明式 API 观测证据';
+                fail('缺少与本次计划、执行结果一致的唯一声明式 API 观测证据', 'evidence');
+            }
+        }
         // 11. 运行清单的最终状态
         const finished = {
             ...manifest,
+            ...(declarative && observationDigest ? { execution: { ...manifest.execution,
+                    declarativeApi: { planDigest: declarative.planDigest, observationDigest } } } : {}),
             state: abortMessage ? 'aborted' : 'completed',
             finishedAt: new Date().toISOString(),
             ...(abortMessage ? { abortReason: { category: outcome.timedOut ? 'timeout' : outcome.cancelled ? 'cancelled' : 'engine-error', message: abortMessage } } : {}),
