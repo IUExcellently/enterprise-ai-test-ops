@@ -10,6 +10,7 @@ import { runDraft } from './draft.js';
 import { runLifecycle } from './lifecycle.js';
 import { runException } from './exception.js';
 import { runPlan } from './plan.js';
+import { runApiPlan } from './api-plan.js';
 import { runReviewBundle } from './review-bundle.js';
 import { runTaskSnapshot } from './task-snapshot.js';
 import { runRegression } from './regression.js';
@@ -28,6 +29,7 @@ const HELP_TEXT = (ctx) => [
     '  lifecycle <操作> --prefix <dir> [--apply]   专用前缀安装管理',
     '  exception <run-dir> --digest | <审签参数>   核验独立例外记录',
     '  plan <plan.json> --preview | --approved-sha256 <digest>   声明式功能测试',
+    '  api-plan <plan.json> --preview | --approved-sha256 <digest>   合成 API 只读计划（实验）',
     '  init <project-dir> [--dry-run] [--json]   创建独立测试区',
     '  doctor [--project <dir>] [--profile core|web] [--json]   只读环境诊断',
     '  regression <before> <after> --case <id> --configuration <id>   只读核验回归',
@@ -59,6 +61,8 @@ export function runCli(argv, ctx, io, signal) {
         return runException(argv.slice(1), io);
     if (argv[0] === 'plan')
         return runPlan(argv.slice(1), ctx, io);
+    if (argv[0] === 'api-plan')
+        return runApiPlan(argv.slice(1), io, signal);
     if (argv[0] === 'setup')
         return runSetup(argv.slice(1), ctx, io);
     if (argv[0] === 'skills')

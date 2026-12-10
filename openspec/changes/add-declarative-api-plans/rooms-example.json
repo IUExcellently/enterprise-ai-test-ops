@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "target": "http://127.0.0.1:43129/",
+  "steps": [
+    {
+      "id": "rooms-available",
+      "path": "/api/rooms/overview",
+      "expect": {
+        "status": 200,
+        "json": { "field": "available", "value": true }
+      }
+    }
+  ]
+}
