@@ -26,3 +26,10 @@
 | Kiro CLI | .kiro/skills | 文件安装和字节核验通过，禁网空白 HOME 运行 /help 被未登录阻止（退出 1）；未证明运行时发现 | 未调用 |
 
 工具项目目录依据：[Claude Code](https://code.claude.com/docs/en/skills)、[Kiro](https://kiro.dev/docs/skills/)、[Qoder](https://docs.qoder.com/extensions/skills)。安装、工具发现、实际模型调用为三个不同层级。其他工具的真实调用未验证，不据此归档或承诺全工具等价。未使用现有登录态、API 密钥或远端模型。
+
+
+## 0.1.0-alpha.1 项目级适配增量
+
+同一 macOS alpha 包在独立项目验证四种落盘和状态、Codex 卸载预演及撤销后重装；独立 Codex app-server 发现项目 Skill。本轮没有启动模型。定向测试覆盖未改旧包升级、已改文件保留及无管理收据不接管。无摘要的旧收据若字节与当前包不同，须使用原版本验证、卸载，不自动接管。
+
+Claude Code 与 Qoder 的发现是历史证据，本轮只重新证明项目安装；Kiro 尚需要在独立工作区登录后核实发现。是否在真实会话主动识别任务、加载 Skill 以及由此执行的报告分别记录，不以目录存在或指定 Astra 代替。

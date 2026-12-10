@@ -1,3 +1,3 @@
-- [ ] 提供项目级自然语言接入说明，对照安装、冲突、诊断和回读。
-- [ ] 在干净项目与既有冲突项目分别核验重复运行、权限边界和最少安装。
+- [x] 提供项目级自然语言接入说明，对照安装、冲突、诊断和回读。
+- [x] 在干净项目与既有冲突项目分别核验重复运行、权限边界和最少安装。
 - [ ] 运行 npm run verify、涉及安装路径运行 npm run verify:install、openspec-cn validate --strict；记录 verification.md 并同步路线图与 CHANGELOG。
