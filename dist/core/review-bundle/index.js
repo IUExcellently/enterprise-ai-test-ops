@@ -13,13 +13,14 @@ export function readRequest(bytes) {
         return invalid();
     const r = p.value;
     const mode = r.mode === undefined ? 'plan' : r.mode;
+    const allowedOps = ['fill', 'click', 'expect-value', 'expect-text', ...(mode === 'script-only' ? ['http-get', 'http-post', 'http-delete'] : [])];
     if ((mode !== 'plan' && mode !== 'script-only') || (mode === 'script-only' && r.includeScript !== true) ||
         Object.keys(r).some(k => !['mode', 'caseId', 'includeRequirements', 'includeScript', 'operations', 'reviewVersion', 'target'].includes(k)) ||
         ('includeRequirements' in r && typeof r.includeRequirements !== 'boolean') ||
         r.reviewVersion !== 1 || typeof r.target !== 'string' || typeof r.includeScript !== 'boolean' ||
         typeof r.caseId !== 'string' || !/^tc-[a-z0-9-]{1,36}$/.test(r.caseId) ||
-        !Array.isArray(r.operations) || !r.operations.length || r.operations.length > 4 ||
-        !r.operations.every((op) => typeof op === 'string' && ['fill', 'click', 'expect-value', 'expect-text'].includes(op)) ||
+        !Array.isArray(r.operations) || !r.operations.length || r.operations.length > allowedOps.length ||
+        !r.operations.every((op) => typeof op === 'string' && allowedOps.includes(op)) ||
         new Set(r.operations).size !== r.operations.length)
         return invalid();
     return { mode, caseId: r.caseId, target: syntheticTarget(r.target), includeScript: r.includeScript, includeRequirements: r.includeRequirements === true, operations: [...r.operations].sort() };

@@ -22,4 +22,4 @@ plan 表单层：输入 JSON UTF-8 最大 8192 字节，根只接受 planVersion
 
 清单可另设 `includeRequirements: true`，从固定 `requirements.md` 读取最多 128 KiB 原始字节，仅纳入长度与摘要。未选入时不读取，也不声称原始需求已绑定；选择后缺失即失败。此项不推断需求语义覆盖。
 
-对没有受限计划的合成脚本使用 `mode: "script-only"` 并指定 `includeScript: true`；不读取或声称验证 plan.json。此时 operations 仅为作者声明的计划操作（当前枚举 fill、click、expect-value、expect-text），由人按脚本原文核对，不能视为已限制代码能力。生产、业务目标和任意脚本运行均不在范围内。
+对没有受限计划的合成脚本使用 `mode: "script-only"` 并指定 `includeScript: true`；不读取或声称验证 plan.json。此时 operations 仅为作者声明的计划操作（另可声明 http-get、http-post、http-delete；这三项不在受限计划动作中），由人按脚本原文核对，不能视为已限制代码能力。生产、业务目标和任意脚本运行均不在范围内。

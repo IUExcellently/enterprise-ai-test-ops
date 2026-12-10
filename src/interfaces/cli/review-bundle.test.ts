@@ -31,3 +31,15 @@ it('仅脚本审核不需要伪造计划，声明操作不是已验证权限',()
  expect(()=>makeBundle(r,outline,plan,script)).toThrow();
  expect(()=>makeBundle(r,outline,undefined)).toThrow();
 });
+
+it('仅 API 草案可声明 HTTP 操作，声明不产生许可',()=>{
+ const ops=['http-get','http-post','http-delete'];
+ const script=Buffer.from('// 仅作为待复核输入');
+ const r=request({mode:'script-only',includeScript:true,operations:ops});
+ expect(makeBundle(r,outline,undefined,script)).toMatchObject({
+   operations:['http-delete','http-get','http-post'],
+   operationsBasis:'unverified-human-review-required',
+   execution:'not-performed',
+ });
+ expect(()=>makeBundle(request({operations:ops}),outline,plan)).toThrow();
+});
