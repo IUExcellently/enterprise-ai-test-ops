@@ -10,3 +10,6 @@
 
 ## 3. 验证与收尾
 - [ ] 3.1 实现后运行 npm run verify、openspec-cn validate add-evidence-lifecycle --strict，verification.md 记录真实环境及未验证项；按实际结果同步 roadmap 与 CHANGELOG，不提前归档。
+
+## 已完成的只读报告切片（不代表 1.1、1.3 完成）
+- [x] 有效运行的 JSON/Markdown/HTML 报告盘点本次已核验元数据，并与合成盘样本逐件、逐字节对照；正常、故障、恢复三轮未改动事实。详见 verification.md。

@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { repoRoot } from './lib/build.mjs';
+import { checkPackageDocs } from './check-package-docs.mjs';
 import { checkPackageManifest } from './lib/package-check.mjs';
 
 const isWindows = process.platform === 'win32';
@@ -27,6 +28,7 @@ const rawPack = JSON.parse(
 const packedFiles = /** @type {{ files: { path: string }[] }[]} */ (rawPack)[0]?.files.map((f) => f.path) ?? [];
 
 const problems = checkPackageManifest({ manifest, packedFiles, exists: (p) => existsSync(join(repoRoot, p)) });
+problems.push(...checkPackageDocs(packedFiles, (p) => readFileSync(join(repoRoot, p), 'utf8')).map((p) => '包内文档引用不可用：' + p));
 for (const p of problems) process.stderr.write(`${p}\n`);
 if (problems.length > 0) {
   process.stderr.write(`安装清单检查失败：${problems.length} 个问题。\n`);

@@ -1,0 +1,35 @@
+// 仅盘点已核验的证据记录；不是磁盘用量、容量预留、采集控制或删除授权。
+const MiB = 1024 * 1024;
+const limits = new Map([
+    ['log', 2 * MiB], ['screenshot', 8 * MiB], ['trace', 64 * MiB], ['video', 128 * MiB],
+]);
+const runThresholdBytes = 512 * MiB;
+export function evidenceInventory(records) {
+    let sum = 0n;
+    let invalidSizes = 0, unclassifiedItems = 0, itemsAtLimit = 0, itemsOverLimit = 0;
+    for (const record of records) {
+        const limit = limits.get(record.type);
+        if (limit === undefined)
+            unclassifiedItems++;
+        if (!Number.isSafeInteger(record.size) || record.size < 0) {
+            invalidSizes++;
+            continue;
+        }
+        sum += BigInt(record.size);
+        if (limit !== undefined && record.size >= limit) {
+            if (record.size === limit)
+                itemsAtLimit++;
+            else
+                itemsOverLimit++;
+        }
+    }
+    const runThreshold = BigInt(runThresholdBytes);
+    // 已知部分超过阈值时仍可报告超额；存在未知时不能报告低于阈值。
+    const runStatus = sum > runThreshold ? 'over' : invalidSizes || !records.length ? 'unknown' :
+        sum === runThreshold ? 'at-limit' : 'below';
+    return {
+        version: 1, profile: 'pilot-advisory-v1', scope: 'verified-evidence-records',
+        count: records.length, logicalBytes: invalidSizes ? null : sum.toString(), invalidSizes,
+        unclassifiedItems, itemsAtLimit, itemsOverLimit, runThresholdBytes, runStatus,
+    };
+}

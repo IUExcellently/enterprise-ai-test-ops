@@ -85,6 +85,11 @@ export function renderReport(model: Assessment, format: ReportFormat): string {
     summary.retries;
   const sections: [string, string[]][] = [
     ['概要', [summaryText, '自动化：' + model.automationOutcome + '；质量门禁：' + gate.outcome + '；人工验收：未评定']],
+    ['证据容量（参考值，非采集硬限制）', [
+      '已核验证据 ' + model.evidenceInventory.count + ' 件；逻辑字节 ' + (model.evidenceInventory.logicalBytes ?? '未知') +
+      '；达到单件参考值 ' + model.evidenceInventory.itemsAtLimit + ' 件，超过 ' + model.evidenceInventory.itemsOverLimit +
+      ' 件，无单件参考值 ' + model.evidenceInventory.unclassifiedItems + ' 件。未计临时文件及磁盘占用。',
+    ]],
     ['状态统计', Object.entries(summary.counts).map(([k, v]) => k + ': ' + v)],
     [
       '门禁规则',

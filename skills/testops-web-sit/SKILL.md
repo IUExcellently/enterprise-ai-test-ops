@@ -24,3 +24,30 @@ description: 使用 AI TestOps 从已审核用例或需求草案组织 Web 功�
 - 使用 `testops run <assets-dir> --playwright-config <file> --base-url <authorized-url> --json`。可信且未审核资产只能在获授权的探索场景显式加 `--allow-unreviewed`。正式运行加 `--purpose formal --gate <id>`，如策略需要，再传已审核完整的 `--defect-ledger <file>`。
 - 对同一目录执行 `testops report <run-dir> --format json` 与必要时 `testops gate <run-dir> --json`。记录 Run ID、用例/配置、各状态、关键断言与安全可披露的证据 ID，区分自动化通过、门禁放行与人工验收。
 - 不把 Not Run、Skipped、Blocked、Flaky 当通过，不用超时或重试隐藏缺陷。Trace 和原始截图可能是机密，不默认上传或嵌入。遇到缺审批、测试环境不明或业务预期冲突时，说明真正的阻塞点并请用户决定。
+
+
+## 随 Skill 携带的输入样例
+
+以下是合成数据，只用于入门，可直接复制；不需要读取开发仓库或联网下载示例。它们不包含账号、业务审批或真实测试成果。
+
+### 需求提纲（outline.json）
+
+```json
+{
+  "outlineVersion": 1,
+  "sourceId": "DOC-17",
+  "requirements": [{"key": "profile", "title": "个人资料编辑"}],
+  "criteria": [{"key": "nickname", "requirement": "profile", "title": "昵称边界", "statement": "昵称最多 32 个字符", "verification": "either"}],
+  "cases": [{"key": "nickname-limit", "title": "昵称上界", "testType": "ui", "covers": ["nickname"], "automation": "planned", "steps": [{"key": "limit", "action": "输入 32 个字符并保存", "expected": "保存成功且昵称完整保留"}]}]
+}
+```
+
+保存到临时目录后，用 `testops draft outline.json --out review-draft --dry-run --json` 预演；要落草案时必须选择不存在的输出目录，不要修改原输入。
+
+### 受限计划（plan.json）
+
+```json
+{"planVersion":1,"fixture":"profile-v1","steps":[{"op":"fill","role":"textbox","length":8},{"op":"expect-value","role":"textbox","length":8},{"op":"click","role":"button"},{"op":"expect-text","role":"status","text":"Saved"}]}
+```
+
+`testops plan plan.json --preview --json` 只预演，不访问页面。只有授权人确认该计划、目标和预期后才可运行；禁止由 AI 把预演摘要当作授权。这不是任意应用的测试脚本。

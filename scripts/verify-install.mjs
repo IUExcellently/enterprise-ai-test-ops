@@ -3,11 +3,12 @@
 // npm run verify:install：在隔离环境中真实执行各种安装方式，验证预构建产物无需编译、无需开发依赖即可安装运行。
 // 用法：node scripts/verify-install.mjs [--report <证据 JSON 输出路径>]
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { checkPackageDocs } from './check-package-docs.mjs';
 import { repoRoot } from './lib/build.mjs';
 import { hashTree } from './lib/dist-check.mjs';
 import {
@@ -105,7 +106,7 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'trace', 'draft', 'plan', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'exception', 'lifecycle']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
   }
@@ -302,12 +303,38 @@ function main() {
       checkInstalledFiles(prefix, pkg.name, d);
       checkInstalledSchemas(prefix, pkg.name, d);
       smokeCli(prefix, env, biz, pkg.version, d);
+      const packageDir = join(globalLayout(prefix).modules, pkg.name);
+      const productFiles = [...hashTree(packageDir).keys()].filter((f) => !f.startsWith('node_modules/'));
+      const broken = checkPackageDocs(productFiles, (file) => readFileSync(join(packageDir, file), 'utf8'));
+      assert(!broken.length, '实际安装包内文档断链：' + broken.join('、'));
+      const consumer = join(realpathSync(tmp), 'fresh-consumer');
+      mkdirSync(consumer);
+      const { cmd } = globalLayout(prefix);
+      for (const apply of [false,true,true]) {
+        const args = ['setup','--project',consumer,'--tool','codex','--json',...(apply ? ['--apply'] : [])];
+        const result = run(cmd, args, { cwd: consumer, env });
+        assert(result.status === 0, '安装包 setup 失败：' + (result.stderr || result.stdout).slice(0,1000));
+        assert(existsSync(join(consumer,'.testops')) === apply, 'setup 预演或实际写入状态错误');
+      }
+      const skill = readFileSync(join(consumer,'.agents','skills','testops-web-sit','SKILL.md'),'utf8');
+      const blocks = [...skill.matchAll(/^```json\r?\n([\s\S]*?)^```/gm)].map((m) => m[1]);
+      assert(blocks.length === 2 && blocks[0] && blocks[1], '独立安装的 Skill 缺少完整的两个合成输入样例');
+      const outline = join(consumer,'outline.json'), plan = join(consumer,'plan.json'), dest = join(consumer,'review-draft');
+      writeFileSync(outline,blocks[0]); writeFileSync(plan,blocks[1]);
+      for (const args of [['draft',outline,'--out',dest,'--dry-run','--json'],['plan',plan,'--preview','--json'],['draft',outline,'--out',dest,'--json'],['validate',dest,'--json'],['trace',dest,'--json']]) {
+        const result = run(cmd,args,{cwd:consumer,env});
+        assert(result.status === 0, '安装包样例失败：' + args[0] + ' ' + result.stderr);
+      }
+      d.push('独立项目只用安装包完成接入预演、两次应用、从实际安装 Skill 提取两份示例、draft/validate/trace 与 plan 预演；不等同于浏览器或宿主模型实跑。');
     });
 
     scenario('重复安装（幂等）', (d) => {
       const { prefix, cache } = fresh();
+      assert(tarball !== undefined, '缺少同源 tarball');
+      const digest = sha256(tarball);
       for (const round of [1, 2]) {
-        const r = run(npmBin, ['install', '-g', ...offlineNpmArgs(prefix, cache), gitUrl], { cwd: biz, env });
+        assert(sha256(tarball) === digest, '重复安装前候选字节已变化');
+        const r = run(npmBin, ['install', '-g', ...offlineNpmArgs(prefix, cache), tarball], { cwd: biz, env });
         assert(r.status === 0, `第 ${round} 次安装退出码 ${String(r.status)}：${r.stderr.slice(0, 2000)}`);
       }
       const entries = readdirSync(globalLayout(prefix).modules).filter((e) => !e.startsWith('.'));

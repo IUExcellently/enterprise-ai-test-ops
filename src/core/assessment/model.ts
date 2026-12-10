@@ -9,6 +9,7 @@ import {
   type TestStatus,
   type ValidDocument,
 } from '../assets/index.js';
+import { evidenceInventory } from '../evidence-budget/index.js';
 import { redactText } from '../run/index.js';
 import { evaluateRules, type Check } from './rules.js';
 
@@ -238,6 +239,7 @@ export function assess(scan: AssetScan) {
       finishedAt: run.finishedAt ?? null,
       revision: run.build?.revision ? safeText(run.build.revision) : null,
     },
+    evidenceInventory: evidenceInventory(documents.map((d) => d.document).filter((e): e is Evidence => e.kind === 'Evidence' && e.run.id === run.id)),
     summary: {
       planned: rows.length,
       caseCount: casesById.size,

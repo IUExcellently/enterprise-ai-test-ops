@@ -9,3 +9,11 @@ macOS arm64，Node 22.22.3／npm 10.9.8。使用新 HOME、空 npm 缓存、独�
 ## 0.1.0-alpha.1 制作工具续验
 
 Mac 重连后，维护者脚本从 Git 提交 `6fb2fe42a168248144ca1aea81c4b8a7e50dab17` 重新制作包，SHA-256 为 `9a20f0001b799022dfe85e3bec4ab6dc3dd01698fdb77f8fb0430cf7207035da`，与独立合成试点包逐字节一致。清单包含 78 个包文件和 7 项运行时依赖的锁定版本、许可证及完整性值。独立运行 `shasum -a 256 -c SHA256SUMS` 通过；对同一输出目录重复制作明确拒绝，现有三个制品文件的摘要不变。本地制品未上传、未发布，不构成正式渠道或跨平台验收。
+
+## alpha.1 从公开 GitHub 提交冷安装
+
+在 macOS arm64，Node 22.22.3 使用新 HOME、空 npm 缓存、独立前缀、空 npm 用户/全局配置，禁用 SSH 并固定公开 Git 提交 `6fb2fe42a168248144ca1aea81c4b8a7e50dab17`。npm 日志记录 codeload HTTPS 200（cache miss）；CLI 版本为 `0.1.0-alpha.1`。安装目录的 78 个包文件逐个与本地同版本、已核验 SHA-256 的 tarball 比较，字节完全相同。消费者实装无开发依赖，运行闭包含 ajv 8.20.0、ajv-formats 3.0.1、fast-deep-equal 3.1.3、fast-uri 3.1.9、json-schema-traverse 1.0.0、require-from-string 2.0.2、yaml 2.9.1。core setup 预演不落盘、显式安装及 doctor 通过。npm 打印的 Git 依赖 SSH 显示名不代表传输走 SSH，实际取包走 HTTPS。
+
+这证明已公开的 alpha.1 可通过固定提交的开发安装渠道远程复现。GitHub codeload 源码归档不是预构建发行包；下载已发布 tarball、直接核对其 SHA-256 的正式渠道验收仍待授权和执行。不推送、不发布。
+
+用上述远程实际安装的产品，在独立项目另安装 Playwright 1.65.2，并使用已安装的 Chromium 实跑本机合成事项表单：桌面、窄屏两个配置各 3 条。正常 6/6、门禁通过；加入测试用遮挡后 4/6、门禁拦截，2 条候选来自同一遮挡的两个配置。策略用合成审批替身，不是业务签字。本记录不含浏览器从空缓存下载证明。

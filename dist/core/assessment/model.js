@@ -1,5 +1,6 @@
 // 门禁和所有格式共用这一模型；业务断言失败与门禁拒绝、人工验收分别记录。
 import { compareText, indexAssets, printable, } from '../assets/index.js';
+import { evidenceInventory } from '../evidence-budget/index.js';
 import { redactText } from '../run/index.js';
 import { evaluateRules } from './rules.js';
 const statuses = ['Passed', 'Failed', 'Error', 'Blocked', 'Skipped', 'Not Run', 'Flaky'];
@@ -186,6 +187,7 @@ export function assess(scan) {
             finishedAt: run.finishedAt ?? null,
             revision: run.build?.revision ? safeText(run.build.revision) : null,
         },
+        evidenceInventory: evidenceInventory(documents.map((d) => d.document).filter((e) => e.kind === 'Evidence' && e.run.id === run.id)),
         summary: {
             planned: rows.length,
             caseCount: casesById.size,

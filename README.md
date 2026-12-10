@@ -4,9 +4,15 @@ AI 原生、可独立运行的企业级自动化测试基础设施。AI 负责�
 
 ## 当前状态
 
-**v0.1 预发布开发中，尚未发布。** 核心 CLI 已实现资产校验、可信 Playwright 脚本执行、证据、质量门禁、报告与候选缺陷，以及初始化、诊断和专用前缀安装生命周期。四种宿主可安装项目级 Skill，真实发现和实际调用的证明不同；见[兼容性与能力矩阵](docs/v0.1-capability-matrix.md)。
+**v0.1 预发布开发中，尚未发布。** 核心 CLI 已实现资产校验、可信 Playwright 脚本执行、证据、质量门禁、报告与候选缺陷，以及初始化、诊断和专用前缀安装生命周期。四种宿主可安装项目级 Skill，真实发现和实际调用的证明不同；见[兼容性与能力矩阵](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/v0.1-capability-matrix.md)。
 
-结构化提纲生成草案、追溯、合成表单计划以及交互/区域像素检查是独立切片，不代表任意需求自动执行、真实业务 SIT/UAT、整页视觉回归或代码沙箱。详见[路线图](docs/roadmap.md)。
+结构化提纲生成草案、追溯、合成表单计划以及交互/区域像素检查是独立切片，不代表任意需求自动执行、真实业务 SIT/UAT、整页视觉回归或代码沙箱。详见[路线图](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/roadmap.md)。
+
+## 第一次安装：把这段话交给你的 AI
+
+> 在我授权的本地项目接入 AI TestOps。先检测 Node ≥22.12、npm、宿主和已有配置。使用我确认来源的候选包和独立渠道给出的 SHA-256；没有可信包或摘要就停下，不猜 npm 包名或下载地址。核对摘要后在项目外的新专用前缀用 npm 安装（禁用安装脚本，不安装全局工具），直接调用前缀里的 testops 确认版本。先预演 setup，把写入清单给我；我同意后再用同一项目、宿主和 profile 执行 --apply。若预演冲突保留原文件，不覆盖。仅在我选择 Web 并许可后，检查项目自己的 Playwright 和对应浏览器，用可信合成页面实际运行；区分 CLI 可用、宿主已发现、浏览器实跑和业务验收，不把未执行当通过。
+
+使用本地 tarball 时需要 npm 能访问批准的依赖镜像或已经具备缓存。安装失败优先改用另一个专用空前缀，保留原项目，不清理全局配置。无需开发仓库即可按[包内 Skill 与完整输入示例](skills/testops-web-sit/SKILL.md)生成待审草案。下文标注仓库的开发示例仅适用于源码工作树；架构和审查资料的 HTTPS 链接指向固定历史快照。
 
 ## 校验测试资产
 ```bash
@@ -17,7 +23,7 @@ testops validate <path> [--json]
 - 命令只读，不修改、不格式化任何文件，不访问网络，不需要 AI 模型。
 - 退出码：`0` 没有错误（可以有警告），`1` 存在错误或超过资源上限，`2` 用法错误（含路径不存在）。
 - `--json` 时标准输出只有一个 JSON 对象（`reportVersion: 1`）。
-在本仓库中可以用样例资产试运行：
+仅在源码工作树中可以用开发夹具试运行（夹具不随包装入）：
 ```bash
 node bin/testops.js validate src/core/assets/__fixtures__/valid
 ```
@@ -34,7 +40,7 @@ testops run <assets-dir> --playwright-config <file> --base-url <url> [--json]
 - 运行目录包含运行快照（固定版本的用例、验收标准、需求、门禁策略原样副本）、运行清单、执行记录和证据。截图、Trace 等证据标为机密、未脱敏；文本日志按规则脱敏。`--secret-env NAME` 显式传递测试所需环境变量并尝试从文本中遮盖其值；非基础运行环境的其他变量默认不传递。不要传入非测试凭证或命令注入型环境选项。
 - 退出码 `0` 只表示自动化测试全部通过，不代表质量门禁通过或业务验收通过。
 
-**安全边界：** 被执行的脚本是你项目中的代码。它们在独立子进程中运行、有整体超时（`--timeout`，默认 1800 秒），超时后整个进程组被终止；生产环境标识（`prod`、`production`、`prd`）会被拒绝。但这不是代码沙箱，不限制脚本访问网络和文件系统，只应执行你信任的脚本。正式运行（`--purpose formal`）只执行已批准的用例；执行未批准的用例需要 `--allow-unreviewed`。设计见 [docs/adr/0009-playwright-execution-architecture.md](docs/adr/0009-playwright-execution-architecture.md)。
+**安全边界：** 被执行的脚本是你项目中的代码。它们在独立子进程中运行、有整体超时（`--timeout`，默认 1800 秒），超时后整个进程组被终止；生产环境标识（`prod`、`production`、`prd`）会被拒绝。但这不是代码沙箱，不限制脚本访问网络和文件系统，只应执行你信任的脚本。正式运行（`--purpose formal`）只执行已批准的用例；执行未批准的用例需要 `--allow-unreviewed`。设计见 [docs/adr/0009-playwright-execution-architecture.md](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/adr/0009-playwright-execution-architecture.md)。
 
 在本仓库中对示例应用执行一次（需要已安装 Chromium）：
 
@@ -61,7 +67,7 @@ testops doctor --project /absolute/path/to/project --profile web --json
 testops setup --project /absolute/path/to/project --tool codex --profile core --json
 testops setup --project /absolute/path/to/project --tool codex --profile core --apply --json
 ```
-默认只读。确认后 `--apply` 仅初始化项目并安装所选 Skill，不安装依赖、不启动浏览器、不修改全局配置。需要检查 Web 清单时改为 `--profile web`；详情见[接入与发布手册](docs/v0.1-release.md)。
+默认只读。确认后 `--apply` 仅初始化项目并安装所选 Skill，不安装依赖、不启动浏览器、不修改全局配置。需要检查 Web 清单时改为 `--profile web`；详情见[接入与发布手册](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/v0.1-release.md)。
 
 ## 项目级测试工作流
 
@@ -76,7 +82,7 @@ testops draft ./outline.json --out /absolute/path/to/project/.testops/review-dra
 
 项目级安装可选 `codex`、`claude`、`kiro` 或 `qoder`。重复安装幂等；除非能用安装收据证明是未改动的旧版，否则不会覆盖不同内容。卸载预演后显式 `--apply`，只移除本工具管理且未改动的文件。对无摘要且内容与当前版本不同的历史收据，用原安装版本核对后处理，不会自动接管。已在隔离项目验证 Codex、Claude Code、Qoder 可以实际发现 Skill；Kiro 落盘通过，但运行时扫描受登录限制。发现不等于各工具已经完成在线模型调用。`trace` 只读列出需求、验收标准和用例的版本、审核、自动化声明及缺口；不能证明用例已运行。已有可信测试脚本可跟随 Skill 对接用例。只有原始需求时起草用例并保留需确认的预期；未经审核的生成脚本不得自动执行。
 
-`draft` 接受由 AI 或人整理的受限 JSON 提纲（[示例](openspec/changes/add-ai-case-generation-and-traceability/outline-example.json)）。移除 `--dry-run` 才写入：父目录须已存在，目标目录须不存在。Windows 下草案提交使用系统 PowerShell 的无覆盖目录移动。输出始终为待审草案，不生成可执行脚本或审批，并保留缺少用例的验收项。原始需求的语义提炼由 AI 或人完成，CLI 不直接调用模型。
+`draft` 接受由 AI 或人整理的受限 JSON 提纲（[示例](skills/testops-web-sit/SKILL.md)）。移除 `--dry-run` 才写入：父目录须已存在，目标目录须不存在。Windows 下草案提交使用系统 PowerShell 的无覆盖目录移动。输出始终为待审草案，不生成可执行脚本或审批，并保留缺少用例的验收项。原始需求的语义提炼由 AI 或人完成，CLI 不直接调用模型。
 
 ## 声明式合成表单测试
 
@@ -85,7 +91,7 @@ testops plan ./plan.json --preview --json
 testops plan ./plan.json --approved-sha256 <人工审核所得摘要> --json
 ```
 
-计划只能使用有限的功能动作和断言，不能携带 JS、系统命令、认证或外部链接。默认运行内置合成表单；也可显式指定实现[合成表单协议](openspec/changes/add-ai-case-generation-and-traceability/design.md)的 `--target http://127.0.0.1:端口/路径`。预演不连接目标，更换目标或步骤须重新审阅。它不适用于任意 Vue/React 站点，也不替代正式 SIT、人工批准或门禁报告。
+计划只能使用有限的功能动作和断言，不能携带 JS、系统命令、认证或外部链接。默认运行内置合成表单；也可显式指定实现[合成表单协议](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/openspec/changes/add-ai-case-generation-and-traceability/design.md)的 `--target http://127.0.0.1:端口/路径`。预演不连接目标，更换目标或步骤须重新审阅。它不适用于任意 Vue/React 站点，也不替代正式 SIT、人工批准或门禁报告。
 
 ## 质量门禁与报告
 
@@ -129,7 +135,7 @@ testops report <run-dir> --format json > report.json
 
 ## 人工例外记录核验
 
-用 `testops exception <run-dir> --digest --json` 获取不可变运行绑定摘要。经授权的人应按[协议](openspec/changes/archive/2026-12-10-add-quality-gate-and-reports/design.md)在独立流程审签。用以下命令核验身份与签名：
+用 `testops exception <run-dir> --digest --json` 获取不可变运行绑定摘要。经授权的人应按[协议](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/openspec/changes/archive/2026-12-10-add-quality-gate-and-reports/design.md)在独立流程审签。用以下命令核验身份与签名：
 
 ```bash
 testops exception <run-dir> --record <review.json> --signature <signature.base64> --public-key <trusted.pem> --reviewer <trusted-id> --json
@@ -153,14 +159,14 @@ testops lifecycle install --prefix <existing-empty-dir> --artifact <trusted.tgz>
 
 ## 安装（当前阶段）
 
-现有远程开发基线按已知提交固定（该基线版本为 `0.0.0`，不是新的 alpha 包）。使用专用目录，避免改动全局 npm 安装：
+现有公开源码基线按提交固定（`0.1.0-alpha.1`，不是后续本地候选的远程预构建 tarball）。使用专用目录，避免改动全局 npm 安装：
 
 ```bash
-npm install --prefix ./testops-tools --ignore-scripts 'git+https://github.com/IUExcellently/enterprise-ai-test-ops.git#55cc7a45c412737de77c72975987b9ce489e43e6'
+npm install --prefix ./testops-tools --ignore-scripts 'git+https://github.com/IUExcellently/enterprise-ai-test-ops.git#6fb2fe42a168248144ca1aea81c4b8a7e50dab17'
 ./testops-tools/node_modules/.bin/testops --version
 ```
 
-Windows PowerShell 可调用对应的 `testops.cmd`。普通预构建版本包、制品摘要、兼容性和放行记录见[发布手册](docs/v0.1-release.md)。新制品只有获得授权后才会通过正式渠道分发。运行时依赖需要 npm registry 或批准的镜像；企业内网镜像和完全离线交付不属于 v0.1。
+Windows PowerShell 可调用对应的 `testops.cmd`。普通预构建版本包、制品摘要、兼容性和放行记录见[发布手册](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/v0.1-release.md)。新制品只有获得授权后才会通过正式渠道分发。运行时依赖需要 npm registry 或批准的镜像；企业内网镜像和完全离线交付不属于 v0.1。
 
 ## 从源码开发
 
@@ -183,10 +189,10 @@ node bin/testops.js --version
 
 ## 文档
 
-- 项目规范：[docs/standards/](docs/standards/)
-- 架构决策：[docs/adr/](docs/adr/)
-- 路线图：[docs/roadmap.md](docs/roadmap.md)
-- AI 工具协作约定：[AGENTS.md](AGENTS.md)
+- 项目规范：[docs/standards/](https://github.com/IUExcellently/enterprise-ai-test-ops/tree/393b35bd29787bf15948f99c93a010595f010f97/docs/standards)
+- 架构决策：[docs/adr/](https://github.com/IUExcellently/enterprise-ai-test-ops/tree/393b35bd29787bf15948f99c93a010595f010f97/docs/adr)
+- 路线图：[docs/roadmap.md](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/roadmap.md)
+- AI 工具协作约定：[AGENTS.md](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/AGENTS.md)
 
 ## 许可证
 
