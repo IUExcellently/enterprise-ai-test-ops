@@ -6,7 +6,7 @@ import { join,resolve } from 'node:path';
  * 先在仅所有者可访问的目录独占落盘，再允许调用侧考虑启动。中断留下的空标记同样阻止重放。
  */
 export function reserveWebRoundConsumption(root:string, roundKey:string, executionDigest:string):void {
-  if(!/^[a-z0-9]{20,64}-r[1-3]$/u.test(roundKey)||!/^sha256:[0-9a-f]{64}$/u.test(executionDigest))throw new Error('invalid-round-binding');
+  if(!(/^[a-z0-9]{20,64}-r[1-3]$/u.test(roundKey)||/^scenario[a-z0-9]{20,48}-r4$/u.test(roundKey))||!/^sha256:[0-9a-f]{64}$/u.test(executionDigest))throw new Error('invalid-round-binding');
   const dir=resolve(root);
   if(!process.getuid||!constants.O_NOFOLLOW||realpathSync.native(dir)!==dir)throw new Error('unverified-consumption-directory');
   const baseline=lstatSync(dir,{bigint:true});

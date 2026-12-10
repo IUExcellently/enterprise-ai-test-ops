@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import {expect,it,vi} from 'vitest';
 import {makeWebScenarioReview} from '../../core/generation/web-scenario-review.js';
 import {projectWebScenarioObservation} from '../../core/run/web-scenario-observation.js';
-import {observeWebScenario,type ScenarioExchange} from './web-scenario-observer.js';
+import {observeWebScenario,type ScenarioExchange,type ScenarioFailurePng} from './web-scenario-observer.js';
 
 const origin='http://127.0.0.1:43977', target=origin+'/list', viewports=['375x900','1280x900'];
 const encode=(v:unknown)=>Buffer.from(JSON.stringify(v));
@@ -83,3 +83,25 @@ online('离线真实 Chromium：未知目标重定向、隐含提交字段及额
     }
   }finally{await browser.close();}
 },24000);
+
+online('离线真实 Chromium：只有绑定本视口的明确失败可交出 PNG，收图失败不改变断言',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const steps=[{op:'navigate',path:'/form'},{op:'expect-text',role:'heading',name:'Record',value:'Approved'}];
+    const bytes=encode({scenarioVersion:1,steps});
+    const material=makeWebScenarioReview(bytes,scopeBytes,target,viewports,'failure-screenshot');
+    const config={...input,planBytes:bytes,evidence:'failure-screenshot' as const,expectedReviewDigest:material.reviewDigest};
+    const take=vi.fn<(ev:ScenarioFailurePng)=>void>();
+    const capture={planDigest:material.planDigest,reviewDigest:material.reviewDigest,viewport:input.viewport,onFailurePng:take};
+    const transport=(val:string)=>({allowPost:()=>false,exchange:()=>Promise.resolve({status:200 as const,html:wrap('<h1 aria-label="Record">'+val+'</h1>')})});
+    await expect(observeWebScenario(browser,config,transport('No'),{...capture,planDigest:'wrong'})).rejects.toThrow('capture-scope');
+    expect((await observeWebScenario(browser,config,transport('Approved'),capture)).outcome).toBe('passed');
+    expect(take).not.toHaveBeenCalled();
+    expect((await observeWebScenario(browser,config,transport('No'),capture)).outcome).toBe('failed');
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(take.mock.calls[0]?.[0]).toMatchObject({step:2,viewport:input.viewport,planDigest:material.planDigest,reviewDigest:material.reviewDigest});
+    expect(Buffer.isBuffer(take.mock.calls[0]?.[0].png)).toBe(true);
+    take.mockImplementation(()=>{throw Error('合成接收器拒绝');});
+    expect((await observeWebScenario(browser,config,transport('No'),capture)).outcome).toBe('failed');
+  }finally{await browser.close();}
+},20000);

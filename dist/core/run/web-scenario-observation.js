@@ -43,6 +43,7 @@ export function projectWebScenarioObservation(bytes, review, viewport, timing) {
             return deny();
         const assert = op.op === 'expect-value' || op.op === 'expect-text' || op.op === 'expect-no-horizontal-overflow';
         let message = '断言不满足';
+        let expected = '批准的断言成立';
         if (status === 'indeterminate' && outcome === 'blocked') {
             if (error === undefined || layout !== undefined)
                 return deny();
@@ -69,12 +70,17 @@ export function projectWebScenarioObservation(bytes, review, viewport, timing) {
                     !Number.isInteger(scroll) || scroll < viewport.width || scroll > 65535 || delta !== scroll - viewport.width ||
                     (status === 'passed') !== (scroll - viewport.width <= op.toleranceCssPx))
                     return deny();
+                expected = '整页横向溢出不超过 ' + String(op.toleranceCssPx) + ' CSS 像素';
                 message = '整页实际横向溢出 ' + String(delta) + ' CSS 像素，批准容差 ' + String(op.toleranceCssPx);
             }
         }
         else if (assert) {
             if (layout !== undefined || !(status === 'passed' && outcome === 'match' || status === 'failed' && outcome === 'mismatch'))
                 return deny();
+            if (op.op !== 'expect-value' && op.op !== 'expect-text')
+                return deny();
+            expected = '等于已审核值：' + op.value;
+            message = '不匹配；实际值未获准采集';
         }
         else if (status !== 'passed' || layout !== undefined || outcome !== undefined)
             return deny();
@@ -82,7 +88,7 @@ export function projectWebScenarioObservation(bytes, review, viewport, timing) {
             terminal = status;
         steps.push({ title: '场景步骤 ' + String(i + 1) + '：' + op.op, category: 'test.step',
             ...(status === 'indeterminate' ? { error: '不可判定' } : {}),
-            steps: assert && status !== 'indeterminate' ? [{ title: '批准的断言成立', category: 'expect', steps: [], ...(status === 'failed' ? { error: message } : {}) }] : [] });
+            steps: assert && status !== 'indeterminate' ? [{ title: expected, category: 'expect', steps: [], ...(status === 'failed' ? { error: message } : {}) }] : [] });
     }
     const overall = r['outcome'];
     if (overall !== 'passed' && overall !== 'failed' && overall !== 'indeterminate')
