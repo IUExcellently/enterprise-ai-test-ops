@@ -207,6 +207,34 @@ describe('testops run：真实执行', { timeout: 120_000 }, () => {
       const r=await run(args);expect(r.code,r.stdout).toBe(0);
     }finally{vi.unstubAllEnvs();}
   });
+  it('正式断言通过但附件超出预算：保留断言及较小附件、拒绝严格门禁', async () => {
+    const suite=join(project,'budget-tests'); mkdirSync(suite);
+    const config=join(project,'budget.config.mjs');
+    writeFileSync(config,"export default {testDir:'./budget-tests',projects:[{name:'node'}]};");
+    writeFileSync(join(suite,'a.spec.mjs'), `import { test, expect } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+test('容量', {tag:'@tc-pass'}, async ({},info)=>{
+  for(const [name,size] of [['big',5*1024*1024+1],['small',4]]){
+    const p=info.outputPath(name+'.bin');writeFileSync(p, Buffer.alloc(size,42));
+    await info.attach(name,{path:p,contentType:'application/octet-stream'});
+  }
+  expect(1).toBe(1);
+});`);
+    const args=base(join(root,'runs-budget'),['--purpose','formal','--gate','gate-it','--case','tc-pass']);args[2]=config;
+    const r=await run(args), report=parse(r.stdout);
+    expect(r.code).toBe(1);
+    expect(report.counts.Passed).toBe(1);
+    expect(report.run?.state).toBe('aborted');
+    expect(report.issues.some(i=>i.stage==='evidence' && i.message.includes('单件入库预算'))).toBe(true);
+    const dir=report.run!.dir;
+    const ev=readdirSync(join(dir,'evidence')).map(f=>JSON.parse(readFileSync(join(dir,'evidence',f),'utf8')) as {size:number;location:{path:string}});
+    expect(ev.some(e=>e.size===4 && readFileSync(join(dir,e.location.path)).equals(Buffer.alloc(4,42)))).toBe(true);
+    expect(readFileSync(join(dir,report.run!.id+'.json'),'utf8')).toContain('证据采集不完整');
+    expect(readFileSync(join(dir,'evidence-issues.txt'),'utf8')).toContain('单件入库预算');
+    expect(['blocked','invalid']).toContain(assess(scanAssetPath(dir)).gate.outcome);
+    expect(existsSync(join(dir,'.work'))).toBe(false);
+  });
+
   it('正式用例断言通过但全局清理报错：保留观察结果，运行中止且门禁拒绝', async () => {
     const config=join(project, 'teardown.config.mjs');
     writeFileSync(config,"export default { testDir: './tests', projects: [{name:'node'}], globalTeardown:'./teardown.mjs' };");

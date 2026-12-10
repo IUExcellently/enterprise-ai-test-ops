@@ -168,11 +168,15 @@ npm install --prefix ./testops-tools --ignore-scripts 'git+https://github.com/IU
 
 Windows PowerShell 可调用对应的 `testops.cmd`。普通预构建版本包、制品摘要、兼容性和放行记录见[发布手册](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/v0.1-release.md)。新制品只有获得授权后才会通过正式渠道分发。运行时依赖需要 npm registry 或批准的镜像；企业内网镜像和完全离线交付不属于 v0.1。
 
-### v0.2 开发预览：审核交接与横向溢出
+### v0.2 开发预览：审核交接、证据预算与布局检查
 
 在独立合成项目中，先保留需求原文及生成草案。用 `testops review-bundle review.json --json` 取得绑定需求、用例、目标与文件摘要的只读回执。它不是执行授权；脚本模式只能声明待人工核对的操作，不执行脚本，也不输出文件正文。受限计划批准与本命令的交接摘要不能互换。
 
-`ai-testops/playwright/ui-layout` 提供页面根横向溢出探针：整页超宽、内部滚动区与垂直布局分别判断；裁剪或采样不稳定标为不可判定。当前证据限于合成 Chromium 双视口，不是全量视觉检测或真机验收。
+如需中断后继续，在同一合成目录用 `testops task-snapshot prepare --json` 独占写入待审检查点，之后用 `testops task-snapshot resume --json` 重算原始需求、草案及范围的摘要。原文变化或已存快照不一致会拒绝恢复；恢复只提供待审上下文，不批准或执行。
+
+`ai-testops/playwright/ui-layout` 提供页面根横向溢出探针：整页超宽、内部滚动区与垂直布局分别判断；裁剪或采样不稳定标为不可判定。当前证据限于合成 Chromium 双视口，不是全量视觉检测或真机验收。 同一入口的 `measureSingleLineClipping(locator)` 可检查符合条件的单行 CSS 裁剪或省略号；嵌套、隐藏、字体未稳定等场景不判为正常，返回 `inconclusive`。
+
+可信运行限制单件证据及本轮实际入库字节（累计 512 MiB）。证据无法入库时保留已登记的事实和合格附件，记录缺件，不通过严格门禁。它不限制 Playwright 正在生成的原件，也不预留跨进程磁盘容量。
 
 ## 从源码开发
 

@@ -469,11 +469,18 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
       store.writeNew(`executions/${exe.id}.json`, `${JSON.stringify(exe, null, 2)}\n`);
       report.counts[exe.status] += 1;
     }
+    const evidenceFailures: string[] = [];
     for (const planEv of converted.evidence) {
       const stored = store.storeEvidence(planEv, outputDir);
       if ('digest' in stored) store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored satisfies Evidence, null, 2)}\n`);
-      else fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
+      else {
+        fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
+        evidenceFailures.push(`${stored.evidenceId}：${stored.message}`);
+        abortMessage ??= `证据采集不完整：${stored.evidenceId}，${stored.message}`;
+      }
     }
+
+    if (evidenceFailures.length) store.writeNew('evidence-issues.txt', evidenceFailures.join('\n') + '\n');
 
     // 11. 运行清单的最终状态
     const finished: TestRun = {

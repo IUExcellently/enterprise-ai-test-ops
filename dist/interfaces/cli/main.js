@@ -11,6 +11,7 @@ import { runLifecycle } from './lifecycle.js';
 import { runException } from './exception.js';
 import { runPlan } from './plan.js';
 import { runReviewBundle } from './review-bundle.js';
+import { runTaskSnapshot } from './task-snapshot.js';
 import { runValidate } from './validate.js';
 const HELP_TEXT = (ctx) => [
     `${ctx.name} ${ctx.version}`,
@@ -29,6 +30,7 @@ const HELP_TEXT = (ctx) => [
     '  doctor [--project <dir>] [--profile core|web] [--json]   只读环境诊断',
     '  gate <run-dir> [--json]     对运行快照执行质量门禁',
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
+    '  task-snapshot prepare|resume [--json]   建立或只读恢复待审核任务',
     '  review-bundle review.json [--json]   只读生成审核绑定摘要（不批准、不执行）',
     '  draft <outline.json> --out <new-dir> [--dry-run] [--json]   创建待审资产草案',
     '  trace <assets-dir> [--json]    只读查看需求、验收及用例的追溯关系',
@@ -61,6 +63,8 @@ export function runCli(argv, ctx, io, signal) {
         return runBootstrap(argv[0], argv.slice(1), io);
     if (argv[0] === 'gate' || argv[0] === 'report')
         return runAssessment(argv[0], argv.slice(1), io);
+    if (argv[0] === 'task-snapshot')
+        return runTaskSnapshot(argv.slice(1), io);
     if (argv[0] === 'review-bundle')
         return runReviewBundle(argv.slice(1), io);
     if (argv[0] === 'draft')

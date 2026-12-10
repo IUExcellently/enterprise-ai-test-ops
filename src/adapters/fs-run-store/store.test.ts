@@ -1,7 +1,8 @@
+import * as policy from '../../core/evidence-budget/index.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EvidencePlan } from '../../core/run/index.js';
 import { hashFile } from '../fs-asset-source/index.js';
 import { RunDirectoryExistsError, RunStore } from './store.js';
@@ -84,4 +85,18 @@ describe('证据写入', () => {
     expect(messageOf(store.storeEvidence(plan({ kind: 'text', text: 'b' }, 'artifacts/l.log'), tmp))).toContain('EEXIST');
     expect(readFileSync(join(store.dir, 'artifacts/l.log'), 'utf8')).toBe('a');
   });
+});
+
+it('缩小剩余预算后实测同一运行的累计入库；拒绝不消耗余额，不覆盖先前的证据', () => {
+  const admission = policy.evidenceAdmission;
+  const probe = vi.spyOn(policy,'evidenceAdmission').mockImplementation((type,bytes,used)=>admission(type,bytes,used+512*1024*1024-5));
+  try {
+    const store=RunStore.create(join(tmp,'runs'),RUN);
+    const save=(text:string,path:string)=>store.storeEvidence(plan({kind:'text',text},'artifacts/'+path),tmp);
+    expect(save('甲','first')).toHaveProperty('size',3);
+    expect(messageOf(save('abc','reject'))).toContain('累计');
+    expect(save('ok','last')).toHaveProperty('size',2);
+    expect(messageOf(save('z','over'))).toContain('累计');
+    expect(readFileSync(join(store.dir,'artifacts/first'),'utf8')).toBe('甲');
+  } finally { probe.mockRestore(); }
 });

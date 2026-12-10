@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evidenceInventory } from './index.js';
+import { evidenceAdmission, evidenceInventory } from './index.js';
 
 describe('证据逻辑容量只读盘点', () => {
   const MiB = 1024 * 1024;
@@ -19,4 +19,13 @@ describe('证据逻辑容量只读盘点', () => {
     expect(evidenceInventory([{type:'trace',size:513*MiB},{type:'log',size:NaN}]))
       .toMatchObject({runStatus:'over',logicalBytes:null,itemsOverLimit:1});
   });
+});
+
+it('入库预算核对单件、通用附件、运行边界和不明大小', () => {
+  const m = 1024 * 1024;
+  expect(evidenceAdmission('log', 2*m, 510*m)).toBeUndefined();
+  expect(evidenceAdmission('log', 2*m+1, 0)).toContain('单件');
+  expect(evidenceAdmission('other', 5*m+1, 0)).toContain('单件');
+  expect(evidenceAdmission('log', 1, 512*m)).toContain('累计');
+  expect(evidenceAdmission('log', NaN, 0)).toContain('无法核实');
 });

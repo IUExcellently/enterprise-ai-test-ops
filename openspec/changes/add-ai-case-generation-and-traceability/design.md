@@ -23,3 +23,6 @@ plan 表单层：输入 JSON UTF-8 最大 8192 字节，根只接受 planVersion
 清单可另设 `includeRequirements: true`，从固定 `requirements.md` 读取最多 128 KiB 原始字节，仅纳入长度与摘要。未选入时不读取，也不声称原始需求已绑定；选择后缺失即失败。此项不推断需求语义覆盖。
 
 对没有受限计划的合成脚本使用 `mode: "script-only"` 并指定 `includeScript: true`；不读取或声称验证 plan.json。此时 operations 仅为作者声明的计划操作（另可声明 http-get、http-post、http-delete；这三项不在受限计划动作中），由人按脚本原文核对，不能视为已限制代码能力。生产、业务目标和任意脚本运行均不在范围内。
+
+### File First 任务恢复首切片
+在合成项目目录先设置 review.json 的 includeRequirements=true，备齐 review-bundle 所需原件后运行 `testops task-snapshot prepare --json`。成功后保留同目录的原件和 task-snapshot.json；另一会话可用 `testops task-snapshot resume --json` 恢复待人工核对上下文。prepare 不覆盖历史文件，resume 不写入。需求正文不复制到状态文件。检查点只接受当前原件重新派生的规范字节（包括目标、当前阶段、下一步和限制）；既不是签名也不是不可变存储。如果整套原件和检查点被同时替换，本机制不能认证其历史或作者。跨阶段调度、跨目录迁移映射、断点续跑、业务批准与运行凭据不在本切片。

@@ -45,3 +45,30 @@ it.skipIf(process.env.TESTOPS_LAYOUT_BROWSER !== '1')('双视口验证局部滚�
     }
   } finally { await browser.close(); }
 }, 30000);
+
+it.skipIf(process.env.TESTOPS_LAYOUT_BROWSER !== '1')('公开入口单行文本：正常、两种裁剪、恢复和不可判定', async () => {
+  const { measureSingleLineClipping } = await import('ai-testops/playwright/ui-layout');
+  const dir = await mkdtemp(join(tmpdir(), 'testops-single-line-'));
+  const browser = await chromium.launch();
+  try {
+    for (const width of [375, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: 760 } });
+      for (const [state, css, html, status] of [
+        ['normal', 'width:300px', 'Synthetic menu label', 'fits'],
+        ['fault-ellipsis', 'width:32px;text-overflow:ellipsis', 'Synthetic menu label', 'clipped'],
+        ['fault-clip', 'width:32px', 'Synthetic menu label', 'clipped'],
+        ['recovery', 'width:300px', 'Synthetic menu label', 'fits'],
+        ['nested', 'width:32px', '<span>Synthetic menu label</span>', 'inconclusive'],
+        ['hidden', 'width:300px;visibility:hidden', 'Synthetic menu label', 'inconclusive'],
+      ] as const) {
+        await page.setContent('<!doctype html><div id="leaf" style="font:20px monospace;white-space:nowrap;overflow:hidden;' + css + '">' + html + '</div>');
+        const result = await measureSingleLineClipping(page.locator('#leaf'));
+        const base = join(dir, width + '-' + state);
+        await page.screenshot({ path: base + '.png' });
+        await writeFile(base + '.json', JSON.stringify({ width, state, result }));
+        expect(result.status).toBe(status);
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+}, 30000);

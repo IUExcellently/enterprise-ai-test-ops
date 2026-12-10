@@ -434,13 +434,19 @@ async function execute(o, report, signal) {
             store.writeNew(`executions/${exe.id}.json`, `${JSON.stringify(exe, null, 2)}\n`);
             report.counts[exe.status] += 1;
         }
+        const evidenceFailures = [];
         for (const planEv of converted.evidence) {
             const stored = store.storeEvidence(planEv, outputDir);
             if ('digest' in stored)
                 store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored, null, 2)}\n`);
-            else
+            else {
                 fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
+                evidenceFailures.push(`${stored.evidenceId}：${stored.message}`);
+                abortMessage ??= `证据采集不完整：${stored.evidenceId}，${stored.message}`;
+            }
         }
+        if (evidenceFailures.length)
+            store.writeNew('evidence-issues.txt', evidenceFailures.join('\n') + '\n');
         // 11. 运行清单的最终状态
         const finished = {
             ...manifest,

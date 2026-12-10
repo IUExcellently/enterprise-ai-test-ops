@@ -55,3 +55,58 @@ export const measureHorizontalOverflow = async (page, timeoutMs = 1000) => {
         clearTimeout(timer);
     }
 };
+function sampleLeaf(input) {
+    const el = input;
+    const doc = el.ownerDocument;
+    const win = doc.defaultView;
+    if (!el.isConnected || !win || win.top !== win || el.getRootNode() !== doc || doc.compatMode !== 'CSS1Compat' ||
+        doc.fonts?.status !== 'loaded' || !el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }))
+        return null;
+    if (!['span', 'div', 'p', 'label', 'td', 'th'].includes(el.localName) || el.childNodes.length !== 1 ||
+        el.childNodes[0]?.nodeType !== 3 || !el.childNodes[0]?.length)
+        return null;
+    const s = win.getComputedStyle(el);
+    const mode = s.textOverflow;
+    if (!['block', 'inline-block', 'table-cell'].includes(s.display ?? '') || s.whiteSpace !== 'nowrap' ||
+        s.direction !== 'ltr' || s.writingMode !== 'horizontal-tb' || s.textIndent !== '0px' ||
+        !['clip', 'hidden'].includes(s.overflowX ?? '') || (mode !== 'clip' && mode !== 'ellipsis') ||
+        ['::before', '::after'].some(p => !['none', 'normal'].includes(win.getComputedStyle(el, p).content ?? '')))
+        return null;
+    if (el.clientHeight < 1 || el.clientWidth < 1 || el.scrollWidth < el.clientWidth)
+        return null;
+    return [el.clientWidth, el.scrollWidth, mode];
+}
+export const measureSingleLineClipping = async (locator, timeoutMs = 1000) => {
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10_000)
+        throw new RangeError('timeoutMs 必须是 100 到 10000 之间的整数');
+    const inspect = async () => {
+        const el = await locator.elementHandle({ timeout: timeoutMs });
+        if (!el)
+            return { status: 'inconclusive' };
+        try {
+            const first = await el.evaluate(sampleLeaf);
+            if (!first)
+                return { status: 'inconclusive' };
+            await delay(40);
+            const second = await el.evaluate(sampleLeaf);
+            if (!second || first.some((v, i) => v !== second[i]))
+                return { status: 'inconclusive' };
+            return { status: second[1] > second[0] ? 'clipped' : 'fits', clientWidth: second[0], scrollWidth: second[1], mode: second[2] };
+        }
+        finally {
+            await el.dispose();
+        }
+    };
+    let timer;
+    try {
+        return await Promise.race([inspect(), new Promise((resolve) => {
+                timer = setTimeout(() => resolve({ status: 'inconclusive' }), timeoutMs);
+            })]);
+    }
+    catch {
+        return { status: 'inconclusive' };
+    }
+    finally {
+        clearTimeout(timer);
+    }
+};

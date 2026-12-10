@@ -39,6 +39,7 @@ const REQUIRED_IN_INSTALL = [
   'bin/testops.js',
   'bin/node-version.js',
   'dist/interfaces/cli/main.js',
+  'dist/interfaces/cli/task-snapshot.js',
   'dist/core/assets/validate.js',
   'dist/adapters/playwright/ui-occlusion.js',
   'dist/adapters/playwright/ui-layout.js',
@@ -107,7 +108,7 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'review-bundle', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'review-bundle', 'task-snapshot', 'exception', 'lifecycle']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
   }
