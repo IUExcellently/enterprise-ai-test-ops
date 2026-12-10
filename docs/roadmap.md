@@ -17,7 +17,7 @@
 | add-agent-skills-and-tool-adapters | in-progress | add-cli-and-install-lifecycle | v0.1 | 通用 Skill 与 Claude Code、Codex、Kiro、Qoder 适配及实测记录 |
 | prepare-v0-1-versioned-distribution | in-progress | add-cli-and-install-lifecycle | v0.1 | 固定提交、本地预构建包、SHA-256、依赖许可和发布凭证；授权渠道验同一包 |
 | plan-safe-project-setup | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution | v0.1 | 最小接入路径与预演设计，不默认装浏览器、不改配置 |
-| harden-trusted-execution-integrity | in-progress | add-playwright-execution-and-evidence, add-quality-gate-and-reports | v0.1 | 全局执行异常不能放行；显式版本快照、凭证边界和中断清理 |
+| harden-trusted-execution-integrity | archived | add-playwright-execution-and-evidence, add-quality-gate-and-reports | v0.1 | 全局执行异常不能放行；显式版本快照、凭证边界和中断清理 |
 | run-v0-1-rc-pilot | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution, harden-trusted-execution-integrity | v0.1 | 在独立于本仓库的测试应用上做 RC 试点：干净环境安装、初始化、执行、证据、缺陷报告、门禁、修复后回归、用户配置不被破坏 |
 | add-ai-case-generation-and-traceability | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 需求到用例和脚本的生成、草稿审核、追溯查询 |
 | add-defect-triage-and-regression | planned | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |

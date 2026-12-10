@@ -7,10 +7,10 @@
 ```bash
 node bin/testops.js run examples/demo-target-app/visual/assets \
   --playwright-config examples/demo-target-app/visual/playwright.config.mjs \
-  --base-url http://127.0.0.1:4199 --allow-unreviewed --runs-dir /tmp/testops-visual-runs
+  --base-url http://127.0.0.1:4199 --allow-unreviewed --secret-env DEMO_UI_COVER --runs-dir /tmp/testops-visual-runs
 ```
 
-正常对照期望 6 Passed；再次运行，在命令前加入 `DEMO_UI_COVER=1`：此时业务用例 `tc-visual-001` 在两个视口应当都 Failed（期望 reachable，实际 occluded），其他 4 个执行仍应通过。单独的遮挡自检是探测器正向验证，不是业务放行。运行标注为探索性，不代表质量门禁通过。以 `testops validate <运行目录>` 核验证据；默认截图和失败 Trace 为机密未脱敏，不要上传。
+正常对照期望 6 Passed；再次运行，在命令前加入 `DEMO_UI_COVER=1`（保留命令中的 `--secret-env DEMO_UI_COVER`，否则子进程不会收到合成开关）：此时业务用例 `tc-visual-001` 在两个视口应当都 Failed（期望 reachable，实际 occluded），其他 4 个执行仍应通过。单独的遮挡自检是探测器正向验证，不是业务放行。运行标注为探索性，不代表质量门禁通过。以 `testops validate <运行目录>` 核验证据；默认截图和失败 Trace 为机密未脱敏，不要上传。
 
 在本地安装本包的 Playwright 项目中复用（不是只将 CLI 全局安装）：
 

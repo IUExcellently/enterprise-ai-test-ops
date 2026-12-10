@@ -15,11 +15,11 @@ node examples/demo-target-app/visual/pixel/serve.mjs 4207
 ```bash
 node bin/testops.js run examples/demo-target-app/visual/pixel/assets \
   --playwright-config examples/demo-target-app/visual/pixel/playwright.config.mjs \
-  --base-url http://127.0.0.1:4207 --allow-unreviewed --runs-dir /tmp/testops-pixel-runs
+  --base-url http://127.0.0.1:4207 --allow-unreviewed --secret-env DEMO_PIXEL_COVER --runs-dir /tmp/testops-pixel-runs
 ```
 
 - **正常、重复、恢复：** 不设置 `DEMO_PIXEL_COVER`。桌面与窄屏各有一条通过记录。
-- **遮住文字：** 在同一命令前加 `DEMO_PIXEL_COVER=1`。两次试点按仍应可达；两条保存按钮区域的截图断言均应失败，需要保留 expected / actual / diff 和失败 Trace。
+- **遮住文字：** 在同一命令前加 `DEMO_PIXEL_COVER=1`（保留命令中的 `--secret-env DEMO_PIXEL_COVER`，否则子进程不会收到合成开关）。两次试点按仍应可达；两条保存按钮区域的截图断言均应失败，需要保留 expected / actual / diff 和失败 Trace。
 - 这只验证 Playwright 固定局部区域在 `maxDiffPixels: 0, threshold: 0` 下的差异，不证明其他页面、动态内容、真机或其他浏览器表现正确。原始截图、预期图、差异及 Trace 按既有运行证据规则保存，不外传。
 - `synthetic-fixtures/` 全部来自生成的合成测试页面，清单标 `synthetic-fixture`。这不是人审记录，套件读取 TestOps 已落盘的运行目的，非探索运行即停止；不能拿这两张图直接做正式产品验收。
 
