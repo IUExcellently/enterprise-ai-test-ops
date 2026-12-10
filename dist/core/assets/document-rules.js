@@ -90,6 +90,11 @@ function checkRun(run, err) {
             new Set([web.planDigest, web.reviewDigest, web.executionDigest]).size !== 3))) {
         err('declarative-web-inconsistent', '/execution/declarativeWeb', '声明式 Web 运行必须绑定唯一正式用例、完整 Chromium 视口矩阵及不同域的审核、执行和计划原件摘要');
     }
+    const scenario = web?.scenarioBinding;
+    if (scenario && (!(run.labels ?? []).includes('declarative-web-scenario') || scenario.executionDigest !== web.executionDigest ||
+        scenario.maxPostRequests > scenario.maxRequests)) {
+        err('declarative-web-inconsistent', '/execution/declarativeWeb/scenarioBinding', '多页面旁车必须绑定同一正式执行摘要和有效预算');
+    }
     checkUnique(run.configurations.map((c) => c.id), (i) => pointerOf('configurations', i, 'id'), '配置 ID', err);
     checkUnique(run.plan.map((p) => p.testCase.id), (i) => pointerOf('plan', i, 'testCase', 'id'), '计划中的用例', err);
     const configIds = new Set(run.configurations.map((c) => c.id));

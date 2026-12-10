@@ -32,6 +32,11 @@ export function compareFailedAssertions(first, later) {
     });
 }
 function executionBaseline(execution) {
+    if (execution?.declarativeWeb?.scenarioBinding) {
+        // 每组的夹具／轮次旁车不同；公共执行摘要已绑定四组矩阵，不能丢掉公共计划或审核基线。
+        const { planDigest, reviewDigest, executionDigest } = execution.declarativeWeb;
+        return { ...execution, declarativeWeb: { planDigest, reviewDigest, executionDigest } };
+    }
     if (!execution?.declarativeApi)
         return execution;
     // 观测摘要属于每次运行的结果，不属于固定的计划与执行器基线。

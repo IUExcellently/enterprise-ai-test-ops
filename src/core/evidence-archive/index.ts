@@ -27,7 +27,8 @@ function allowed(x: unknown, runId?: string): x is string {
   const artifact = /^artifacts\/([^/]+)\/(?:[a-zA-Z0-9_-]+\/)?[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.exec(x);
   return !!artifact && isValidAssetId('ExecutionRecord',artifact[1]!);
 }
-function entries(input: unknown, runId?: string): Entry[] {
+export const SCENARIO_BINDING_PATH = 'web-scenario-binding.txt';
+function entries(input: unknown, runId?: string, binding?: string): Entry[] {
   if (!Array.isArray(input) || input.length === 0 || input.length > LIMIT.files) throw new Error('条目数无效');
   const files = new Set<string>(), directories = new Map<string, string>();
   let total = 0;
@@ -35,7 +36,8 @@ function entries(input: unknown, runId?: string): Entry[] {
   for (const item of input) {
     if (!object(item) || Object.keys(item).sort().join(',') !== 'digest,path,size') throw new Error('条目字段无效');
     const { path, digest, size } = item;
-    if (!allowed(path, runId) || !hash(digest) || typeof size !== 'number' || !Number.isSafeInteger(size) ||
+    const bound = !!runId && !!binding && path === SCENARIO_BINDING_PATH && digest === binding && typeof size === 'number' && size > 0 && size <= 2048;
+    if ((!allowed(path, runId) && !bound) || typeof path !== 'string' || !hash(digest) || typeof size !== 'number' || !Number.isSafeInteger(size) ||
       size < 0 || size > LIMIT.file || (total += size) > LIMIT.total) throw new Error('路径、摘要或容量无效');
     const key = path.toLowerCase();
     if (files.has(key) || directories.has(key)) throw new Error('路径冲突');
@@ -56,14 +58,17 @@ export function archiveFingerprint(bytes: Uint8Array): string {
   const doc = parseAssetBytes(bytes, 'archive.json', 'json');
   if (!doc.ok || !object(doc.value)) throw new Error('清单格式无效');
   const v = doc.value;
-  if (Object.keys(v).sort().join(',') !== 'entries,runId,sourceDigest,version' || (v.version !== 1 && v.version !== 2) ||
+  const binding = v.bindingDigest;
+  if (binding !== undefined && (v.version !== 2 || !hash(binding))) throw new Error('旁车归档锚点无效');
+  if (Object.keys(v).sort().join(',') !== (binding === undefined ? 'entries,runId,sourceDigest,version' : 'bindingDigest,entries,runId,sourceDigest,version') || (v.version !== 1 && v.version !== 2) ||
     typeof v.runId !== 'string' || v.runId.length !== 30 || !isValidAssetId('TestRun', v.runId) || !hash(v.sourceDigest)) {
     throw new Error('清单头无效');
   }
   const id=v.runId;
-  const items = entries(v.entries, v.version === 2 ? id : undefined);
+  const items = entries(v.entries, v.version === 2 ? id : undefined, binding);
+  if (binding && !items.some(e => e.path === SCENARIO_BINDING_PATH && e.digest === binding)) throw new Error('缺少受绑定的旁车');
   if (v.version === 2 && !items.some(e=>e.path === id + '.json' && e.digest === v.sourceDigest)) throw new Error('源运行记录未绑定');
-  return contentDigest({ version: v.version, runId: v.runId, sourceDigest: v.sourceDigest, entries: items });
+  return contentDigest({ version: v.version, runId: v.runId, sourceDigest: v.sourceDigest, entries: items, ...(binding ? {bindingDigest:binding} : {}) });
 }
 
 /** inventory 必须来自独立完整枚举和逐件读取得到的实测值；纯规则不验证文件系统或还原可用性。 */
@@ -75,8 +80,9 @@ export function assessArchiveFacts(bytes: Uint8Array, expected: string | null, i
     const parsed = parseAssetBytes(bytes, 'archive.json', 'json');
     if (!parsed.ok || !object(parsed.value)) return 'rejected';
     const id = parsed.value.version === 2 ? String(parsed.value.runId) : undefined;
-    const observed = entries(inventory, id);
-    if (contentDigest({ entries: observed }) !== contentDigest({ entries: entries(parsed.value.entries, id) })) return 'rejected';
+    const binding = typeof parsed.value.bindingDigest === 'string' ? parsed.value.bindingDigest : undefined;
+    const observed = entries(inventory, id, binding);
+    if (contentDigest({ entries: observed }) !== contentDigest({ entries: entries(parsed.value.entries, id, binding) })) return 'rejected';
     return expected === null ? 'unknown' : 'matched';
   } catch { return 'rejected'; }
 }

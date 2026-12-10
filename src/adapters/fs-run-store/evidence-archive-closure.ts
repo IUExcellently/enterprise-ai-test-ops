@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, opendirSync, realpathSync } from 'node:fs';
+import { lstatSync, opendirSync, realpathSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { contentDigest, indexAssets } from '../../core/assets/index.js';
-import { archiveFingerprint } from '../../core/evidence-archive/index.js';
+import { parseAssetBytes } from '../../core/assets/parse.js';
+import { archiveFingerprint, SCENARIO_BINDING_PATH } from '../../core/evidence-archive/index.js';
 import { assess } from '../../core/assessment/model.js';
 import { scanAssetPath } from '../fs-asset-source/index.js';
 
@@ -23,7 +24,7 @@ export function rehearseFormalClosure(root: string, expected?: string) {
       try { for (let e = d.readSync(); e; e = d.readSync()) walk(p ? p + '/' + e.name : e.name); } finally { d.closeSync(); }
     } else {
       if (!s.isFile() || s.nlink !== 1n || s.size > 32n * 1024n ** 2n || files.size >= 256 ||
-        (!/^(?:run-[a-z0-9]+\.json|snapshot\/[A-Za-z0-9_-]+@[0-9]+\.(?:json|ya?ml)|executions\/exe-[a-z0-9]+\.json|evidence\/ev-[a-z0-9]+\.json|artifacts\/(?:[A-Za-z0-9_-]+\/){1,2}[A-Za-z0-9_-][A-Za-z0-9._-]*)$/.test(p))) no('未知文件、链接或超限');
+        (p === SCENARIO_BINDING_PATH ? s.size > 2048n : !/^(?:run-[a-z0-9]+\.json|snapshot\/[A-Za-z0-9_-]+@[0-9]+\.(?:json|ya?ml)|executions\/exe-[a-z0-9]+\.json|evidence\/ev-[a-z0-9]+\.json|artifacts\/(?:[A-Za-z0-9_-]+\/){1,2}[A-Za-z0-9_-][A-Za-z0-9._-]*)$/.test(p))) no('未知文件、链接或超限');
       total += Number(s.size); if (total > 128 * 1024 ** 2) no('合计超限');
       files.add(p);
     }
@@ -39,6 +40,25 @@ export function rehearseFormalClosure(root: string, expected?: string) {
   const slots = new Set(run.plan.flatMap(p => p.configurations.map(c => p.testCase.id + ':' + c)));
   const inventory = new Map<string, { size: number; digest: string }>();
   for (const e of scan.entries) inventory.set(e.path, { size: e.bytes.length, digest: sha(e.bytes) });
+  const scenario = run.labels?.includes('declarative-web-scenario') === true;
+  const web = run.execution?.declarativeWeb, anchor = web?.scenarioBinding;
+  if (scenario !== !!anchor || scenario !== files.has(SCENARIO_BINDING_PATH)) no('旁车、原生锚点和正式场景标签不一致');
+  if (anchor) {
+    const raw = readFileSync(join(root,SCENARIO_BINDING_PATH)), digest = sha(raw);
+    const parsed = parseAssetBytes(raw, SCENARIO_BINDING_PATH, 'json');
+    const fields = parsed.ok ? parsed.value : undefined;
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new Error('旁车格式无效');
+    const item = fields as Record<string,unknown>;
+    const keys = ['executionDigest','fixtureDigest','runnerDigest','evidencePolicyDigest','round','maxRequests','maxPostRequests'] as const;
+    if (Object.keys(item).sort().join(',') !== [...keys,'version','runId'].sort().join(',') ||
+        item.version !== 2 || item.runId !== run.id || anchor.executionDigest !== web?.executionDigest || digest !== anchor.digest ||
+        keys.some(key => item[key] !== anchor[key]) ||
+        [anchor.executionDigest,anchor.fixtureDigest,anchor.runnerDigest,anchor.evidencePolicyDigest].some(h=>!/^sha256:[a-f0-9]{64}$/.test(h)) ||
+        ![anchor.round,anchor.maxRequests,anchor.maxPostRequests].every(Number.isSafeInteger) ||
+        anchor.round < 1 || anchor.round > 4 || anchor.maxRequests < 1 || anchor.maxRequests > 32 ||
+        anchor.maxPostRequests < 0 || anchor.maxPostRequests > Math.min(12,anchor.maxRequests)) no('旁车与本次运行锚点不符');
+    inventory.set(SCENARIO_BINDING_PATH,{digest,size:raw.length});
+  }
   for (const { document: d, file } of documents) {
     if (d.kind === 'TestRun') { if (file !== run.id + '.json') no('运行清单位置不符'); }
     else if (d.kind === 'ExecutionRecord') {
@@ -61,6 +81,6 @@ export function rehearseFormalClosure(root: string, expected?: string) {
   const entries = [...inventory.keys()].sort().map(path => ({ path, ...inventory.get(path)! }));
   const closureDigest = contentDigest({ runId: run.id, entries });
   if (expected !== undefined && expected !== closureDigest) no('与独立预演指纹不符');
-  const manifest = Buffer.from(JSON.stringify({version:2,runId:run.id,sourceDigest:inventory.get(run.id+'.json')!.digest,entries}));
+  const manifest = Buffer.from(JSON.stringify({version:2,...(anchor ? {bindingDigest:anchor.digest} : {}),runId:run.id,sourceDigest:inventory.get(run.id+'.json')!.digest,entries}));
   return { runId: run.id, entries, closureDigest, copyReady: true as const, manifest, fingerprint: archiveFingerprint(manifest) };
 }

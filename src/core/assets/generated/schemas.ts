@@ -1947,6 +1947,53 @@ export const BUNDLED_SCHEMAS: readonly Readonly<Record<string, unknown>>[] = [
               },
               "executionDigest": {
                 "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+              },
+              "scenarioBinding": {
+                "description": "新多页面正式运行的逐轮旁车原始字节摘要和低敏镜像；旧记录可读，未锚定旁车不可归档。",
+                "type": "object",
+                "properties": {
+                  "digest": {
+                    "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                  },
+                  "executionDigest": {
+                    "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                  },
+                  "fixtureDigest": {
+                    "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                  },
+                  "runnerDigest": {
+                    "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                  },
+                  "evidencePolicyDigest": {
+                    "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                  },
+                  "round": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4
+                  },
+                  "maxRequests": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "maxPostRequests": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "digest",
+                  "executionDigest",
+                  "fixtureDigest",
+                  "runnerDigest",
+                  "evidencePolicyDigest",
+                  "round",
+                  "maxRequests",
+                  "maxPostRequests"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [

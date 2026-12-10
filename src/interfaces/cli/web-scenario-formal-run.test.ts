@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -10,6 +10,8 @@ import type * as ScenarioFormalModule from './web-scenario-formal-run.js';
 import type { ScenarioRunInput } from './web-scenario-formal-run.js';
 import { assess } from '../../core/assessment/model.js';
 import { compareRegression } from '../../core/assessment/regression.js';
+import { rehearseFormalClosure } from '../../adapters/fs-run-store/evidence-archive-closure.js';
+import { copySyntheticArchive } from '../../adapters/fs-run-store/evidence-archive.js';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 
 const sha=(c:string)=>'sha256:'+c.repeat(64);
@@ -112,7 +114,25 @@ engine('独立真实环回工程对照：逐视口初始化、失败截图绑定
     expect(sources).toHaveLength(3);
     expect(shot?.e.step).toBe('s5');
     expect(compareRegression(scanAssetPath(fault.out.dir),scanAssetPath(clean.out.dir),'tc-engineering','web-375x900')).toMatchObject({outcome:'observed-recovery'});
+    // 由真实正式工程输出创建独立合成副本，归档后移开副本，不动原运行。
+    const copy=join(dir,'formal-copy'),archive=join(dir,'formal-archive'),restored=join(dir,'formal-restored');
+    cpSync(fault.out.dir,copy,{recursive:true});
+    const protect=(path:string)=>{
+      if(!lstatSync(path).isDirectory())return;
+      chmodSync(path,0o700);
+      for(const child of readdirSync(path))protect(join(path,child));
+    };
+    protect(copy);
+    const closure=rehearseFormalClosure(copy);
+    copySyntheticArchive('archive',copy,archive,closure.manifest,closure.fingerprint);
+    renameSync(copy,join(dir,'detached-formal-copy'));
+    copySyntheticArchive('restore',archive,restored,closure.manifest,closure.fingerprint);
+    const recovered=join(restored,'data');
+    expect(rehearseFormalClosure(recovered).fingerprint).toBe(closure.fingerprint);
+    expect(assess(scanAssetPath(recovered))).toMatchObject({valid:true,gate:{outcome:'blocked'}});
+    expect(readFileSync(join(recovered,'web-scenario-binding.txt'))).toEqual(readFileSync(join(fault.out.dir,'web-scenario-binding.txt')));
     const bad=join(dir,'copy');cpSync(fault.out.dir,bad,{recursive:true});
+
     // 对拷贝做故障注入，原失败事实和原 PNG 保持不变。
     writeFileSync(join(bad,shot!.e.location.path),'broken');
     expect(compareRegression(scanAssetPath(bad),scanAssetPath(clean.out.dir),'tc-engineering','web-375x900')).not.toMatchObject({outcome:'observed-recovery'});

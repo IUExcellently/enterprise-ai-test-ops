@@ -111,6 +111,9 @@ export async function runSupervisedScenario(input, authority, cancellation) {
     const runId = createAssetId('TestRun'), store = RunStore.create(a.runsDir, runId), startedAt = new Date().toISOString();
     const cfg = nonEmpty(review.viewports.map(viewport => ({ id: 'web-' + viewport.width + 'x' + viewport.height,
         browser: { name: 'chromium' }, os: { name: platform(), version: release() + ' ' + arch() }, viewport })));
+    const bindingMirror = { executionDigest: binding.executionDigest, fixtureDigest, runnerDigest: binding.scope.runnerDigest,
+        evidencePolicyDigest: binding.scope.evidencePolicyDigest, round: g.round, maxRequests: limits.maxRequests, maxPostRequests: limits.maxPostRequests };
+    const bindingSidecar = JSON.stringify({ version: 2, runId, ...bindingMirror }) + '\n';
     const manifest = {
         schemaVersion: 1, kind: 'TestRun', id: runId, title: '受监督多页面合成 Web', purpose: 'formal', state: 'running',
         createdAt: startedAt, startedAt, recordedBy: { type: 'program', id: 'ai-testops' },
@@ -120,7 +123,8 @@ export async function runSupervisedScenario(input, authority, cancellation) {
         execution: { engine: { name: 'playwright', version: '1.65.2' }, timeoutMs: limits.timeoutMs, retries: 0,
             scripts: [{ path: 'approved-web-plan.json', digest: review.planDigest, size: a.planBytes.length },
                 { path: 'approved-web-scope.json', digest: review.scopeDigest, size: a.scopeBytes.length }],
-            declarativeWeb: { planDigest: review.planDigest, reviewDigest: review.reviewDigest, executionDigest: binding.executionDigest } },
+            declarativeWeb: { planDigest: review.planDigest, reviewDigest: review.reviewDigest, executionDigest: binding.executionDigest,
+                scenarioBinding: { digest: sha(bindingSidecar), ...bindingMirror } } },
         labels: ['declarative-web-plan', 'declarative-web-scenario'],
     };
     const manifestFile = runId + '.json';
@@ -140,11 +144,7 @@ export async function runSupervisedScenario(input, authority, cancellation) {
             writeFileSync(join(store.dir, 'snapshot', s.leaf), s.bytes, { flag: 'wx', mode: 0o600 });
         }
         mkdirSync(stage, { mode: 0o700 });
-        store.writeNew('web-scenario-binding.txt', JSON.stringify({
-            executionDigest: binding.executionDigest, fixtureDigest, runnerDigest: binding.scope.runnerDigest,
-            evidencePolicyDigest: binding.scope.evidencePolicyDigest, round: g.round, maxRequests: limits.maxRequests,
-            maxPostRequests: limits.maxPostRequests,
-        }) + '\n');
+        store.writeNew('web-scenario-binding.txt', bindingSidecar);
         for (const c of cfg) {
             signal.throwIfAborted();
             if (!unchanged())

@@ -43,3 +43,13 @@ it('v2 只接受绑定到本次运行的清单，版本例外不扩散到其它�
     expect(()=>archiveFingerprint(bytes({...v2,entries:[run,{...snap,path}]}))).toThrow();
   }
 });
+
+it('v2 绑定头与受限旁车双向必需；通用 v1 不接受新头',()=>{
+  const run={...a,path:doc.runId+'.json'}, side={...a,path:'web-scenario-binding.txt',size:120};
+  const v2={...doc,version:2,bindingDigest:hash,entries:[run,side]};
+  const fp=archiveFingerprint(bytes(v2));
+  expect(assessArchiveFacts(bytes(v2),fp,[side,run])).toBe('matched');
+  for(const patch of [{version:1},{entries:[run]},{bindingDigest:'sha256:'+'b'.repeat(64)},
+    {entries:[run,{...side,size:2049}]},{entries:[run,{...side,path:'other-binding.txt'}]}])
+    expect(()=>archiveFingerprint(bytes({...v2,...patch}))).toThrow();
+});

@@ -790,6 +790,19 @@ export interface TestRun {
       planDigest: Digest;
       reviewDigest: Digest;
       executionDigest: Digest;
+      /**
+       * 新多页面正式运行的逐轮旁车原始字节摘要和低敏镜像；旧记录可读，未锚定旁车不可归档。
+       */
+      scenarioBinding?: {
+        digest: Digest;
+        executionDigest: Digest;
+        fixtureDigest: Digest;
+        runnerDigest: Digest;
+        evidencePolicyDigest: Digest;
+        round: number;
+        maxRequests: number;
+        maxPostRequests: number;
+      };
     };
     /**
      * 经过审核的声明式 API 计划原始字节摘要；运行结束后可绑定脱敏入库的唯一观测附件摘要。缺少观测不覆盖失败事实，但不得放行。
