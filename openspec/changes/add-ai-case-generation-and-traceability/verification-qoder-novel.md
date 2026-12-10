@@ -31,3 +31,15 @@ v0.2 独立开发分支，不计入冻结的 alpha.2 验收。宿主为隔离 Qo
 | 恢复 | 0 | 恢复原始服务字节后，原样脚本全部断言再次通过 |
 
 故障组 stderr SHA-256：`adb5fa51a0247ebc514adf24108ac845c8ea65a22f62ca74cdbe3de3161de5fd`。三轮都已停止对应服务；测试记录仅生存在已销毁的进程内存中。该结果是有人工审核的合成 API 盲测，检出预埋 API 缺陷 1/1，两个正常对照均通过。独立 UI 故障尚未执行或计分；不推算总检出率。执行由独立 Node 进程完成，不是 TestOps 正式运行、门禁、已验证沙箱或真实企业 SIT/UAT。
+
+### 人审后经正式 TestOps 入口的已知缺陷回归
+
+2026-12-10，macOS ARM64。本次单独取得用户对新入口、用例/策略审核登记及限定三轮的批准。原稿 SHA-256 `c7a9966f53b942b58f92624dd1ae44afac50d5b50d0c5ee044d755aea6d04943`，正式运行绑定 `484ed043823f7a3967c2dc50069ddd72c3b7630ff3e08bf24e3cf3e29caa4790`；实际代码 `f380d56ed279cd2588c0b7d141c2444025e88b3f`。没有重新生成脚本或复用旧授权。
+
+| 组别 | 运行 ID | 正式结果 / 门禁 | 证据件数 |
+| --- | --- | --- | --- |
+| 正常 | `run-01m9fgbanzrehjmgxw46vyzkw1` | Passed / passed | 1 |
+| 已知故障 | `run-01m9fgbdwrqsxr4fajpf6rsmwb` | Failed / blocked；撤销后库存期望 1、实际 0；生成候选缺陷 | 3 |
+| 恢复 | `run-01m9fgbgq4v1m095471wjsvm95` | Passed / passed；原失败断言通过 | 1 |
+
+`tc-booking-a5@2` 三次均留下 TestRun、ExecutionRecord 与独立正式门禁；validate 通过，附件逐件复核大小与 SHA-256，输出 HTML、Markdown、JSON、JUnit。只读回归为 observed-recovery，原失败运行文件摘要不变；临时合成服务全部关闭。当前只证明这个合成 API 的已知缺陷回归闭环；不计为新盲测、新 Qoder 自主调用、UI、安全沙箱或 v0.2 全项通过。
