@@ -9,11 +9,11 @@ const binding=makeWebFormalBinding(Buffer.from(JSON.stringify({planVersion:1,fix
   rounds:3,evidence:'failure-screenshot',actorApprovedOperations:['navigation'],
 });
 const approved:WebRoundApproval={version:1,approvalId:'individualproof123456789',approvedAt:'2026-12-10T00:00:00.000Z',
-  expiresAt:'2026-12-10T00:30:00.000Z',scope:{target:binding.target,executionDigest:binding.executionDigest,reviewDigest:binding.reviewDigest,
+  expiresAt:'2026-12-10T00:30:00.000Z',fixtureDigest:digest,destinationDigest:digest,scope:{target:binding.target,executionDigest:binding.executionDigest,reviewDigest:binding.reviewDigest,
     caseRef:binding.caseRef,gateRef:binding.gateRef,configurations:binding.configurations,budget:binding.budget,evidence:binding.evidence,
     actorApprovedOperations:binding.actorApprovedOperations}};
 const now=Date.parse('2026-12-10T00:10:00.000Z');
-const input={binding,round:1,now,approvalBytes:Buffer.from(JSON.stringify(approved))};
+const input={binding,round:1,now,fixtureDigest:digest,destinationDigest:digest,approvalBytes:Buffer.from(JSON.stringify(approved))};
 it('轮次键独立且有有效期，匹配材料也不自证授权',()=>{
   expect(verifyWebRoundApproval(input)).toMatchObject({roundKey:'individualproof123456789-r1',sourceAuthorityVerified:false,executionAuthorized:false});
   expect(verifyWebRoundApproval({...input,round:3}).roundKey).toBe('individualproof123456789-r3');
@@ -23,7 +23,7 @@ it('轮次键独立且有有效期，匹配材料也不自证授权',()=>{
 it('漂移、缺字段、重复键和审查回执不能当作审批',()=>{
   for (const value of [{...approved,scope:{...approved.scope,target:'http://127.0.0.1:4174/profile'}},
     {...approved,scope:{...approved.scope,evidence:'summary'}},{...approved,scope:{...approved.scope,reviewDigest:'a'.repeat(64)}},
-    {...approved,expiresAt:'2026-12-10T02:00:00.000Z'},binding.review]) {
+    {...approved,expiresAt:'2026-12-10T02:00:00.000Z'},{...approved,fixtureDigest:'bad'},{...approved,destinationDigest:'bad'},binding.review]) {
     expect(()=>verifyWebRoundApproval({...input,approvalBytes:Buffer.from(JSON.stringify(value))})).toThrow();
   }
   expect(()=>verifyWebRoundApproval({...input,approvalBytes:Buffer.from(JSON.stringify(approved).replace('{','{"version":1,'))})).toThrow();

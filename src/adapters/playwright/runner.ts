@@ -38,7 +38,7 @@ export const REPORTER_PATH = existsSync(join(here, 'reporter.js')) ? join(here, 
  * 生成包装配置：导入用户配置，只覆盖 Reporter、输出目录、重试次数和证据采集设置，相对路径改为基于用户配置目录的绝对路径。
  * 用户项目中的文件不被修改（零侵入）。
  */
-export function writeWrapperConfig(workDir: string, userConfig: string, options: { outputDir: string; retries: number; reporter?: string }): string {
+export function writeWrapperConfig(workDir: string, userConfig: string, options: { outputDir: string; retries: number; reporter?: string; approvedWebEvidenceOnly?: boolean }): string {
   const file = join(workDir, 'playwright.config.mjs');
   const j = JSON.stringify;
   const source = `// 由 AI TestOps 生成的包装配置，运行结束后删除。只覆盖 Reporter、输出目录、重试次数与证据采集设置。
@@ -47,7 +47,7 @@ import * as mod from ${j(pathToFileURL(userConfig).href)};
 const user = mod.default ?? {};
 const dir = ${j(dirname(userConfig))};
 const abs = (p) => (typeof p === 'string' ? (isAbsolute(p) ? p : resolve(dir, p)) : p);
-const force = (use) => ({ ...(use ?? {}), screenshot: 'on', trace: 'retain-on-failure' });
+const force = (use) => ({ ...(use ?? {}), ...${j(options.approvedWebEvidenceOnly ? {screenshot:'off',trace:'off',video:'off'} : {screenshot:'on',trace:'retain-on-failure'})} });
 const project = (p) => {
   const { outputDir: _o, ...rest } = p;
   return { ...rest, ...(p.testDir ? { testDir: abs(p.testDir) } : {}), retries: ${j(options.retries)}, use: force(p.use) };

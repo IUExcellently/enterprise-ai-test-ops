@@ -34,6 +34,7 @@ export type IssueCode =
   | 'time-order'
   | 'run-configuration-unknown'
   | 'reviewed-api-inconsistent'
+  | 'declarative-web-inconsistent'
   | 'declarative-api-inconsistent'
   | 'review-self-approval'
   | 'defect-ledger-invalid'

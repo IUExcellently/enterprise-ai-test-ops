@@ -38,7 +38,7 @@ import * as mod from ${j(pathToFileURL(userConfig).href)};
 const user = mod.default ?? {};
 const dir = ${j(dirname(userConfig))};
 const abs = (p) => (typeof p === 'string' ? (isAbsolute(p) ? p : resolve(dir, p)) : p);
-const force = (use) => ({ ...(use ?? {}), screenshot: 'on', trace: 'retain-on-failure' });
+const force = (use) => ({ ...(use ?? {}), ...${j(options.approvedWebEvidenceOnly ? { screenshot: 'off', trace: 'off', video: 'off' } : { screenshot: 'on', trace: 'retain-on-failure' })} });
 const project = (p) => {
   const { outputDir: _o, ...rest } = p;
   return { ...rest, ...(p.testDir ? { testDir: abs(p.testDir) } : {}), retries: ${j(options.retries)}, use: force(p.use) };

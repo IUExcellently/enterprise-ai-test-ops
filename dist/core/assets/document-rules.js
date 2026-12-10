@@ -76,6 +76,20 @@ function checkRun(run, err) {
     if (run.baseline?.defectLedger)
         for (const problem of ledgerProblems(run.baseline.defectLedger, run.project, run.startedAt))
             err('defect-ledger-invalid', '/baseline/defectLedger', problem);
+    const web = run.execution?.declarativeWeb;
+    const webFiles = run.execution?.scripts?.filter((s) => s.path === 'approved-web-plan.json') ?? [];
+    const webProjects = run.plan[0]?.configurations ?? [];
+    if ((run.labels ?? []).includes('declarative-web-plan') !== !!web || (webFiles.length > 0 && !web) ||
+        (web && (api || declarative || run.purpose !== 'formal' || run.plan.length !== 1 ||
+            run.configurations.length < 1 || run.configurations.length > 4 ||
+            webProjects.length !== run.configurations.length || new Set(webProjects).size !== webProjects.length ||
+            run.configurations.some(({ id, browser, viewport }) => !viewport || browser?.name !== 'chromium' ||
+                viewport.width < 240 || viewport.width > 1920 || viewport.height < 240 || viewport.height > 1440 ||
+                id !== 'web-' + viewport.width + 'x' + viewport.height || !webProjects.includes(id)) ||
+            webFiles.length !== 1 || webFiles[0]?.size === 0 || webFiles[0]?.digest !== web.planDigest ||
+            new Set([web.planDigest, web.reviewDigest, web.executionDigest]).size !== 3))) {
+        err('declarative-web-inconsistent', '/execution/declarativeWeb', '声明式 Web 运行必须绑定唯一正式用例、完整 Chromium 视口矩阵及不同域的审核、执行和计划原件摘要');
+    }
     checkUnique(run.configurations.map((c) => c.id), (i) => pointerOf('configurations', i, 'id'), '配置 ID', err);
     checkUnique(run.plan.map((p) => p.testCase.id), (i) => pointerOf('plan', i, 'testCase', 'id'), '计划中的用例', err);
     const configIds = new Set(run.configurations.map((c) => c.id));

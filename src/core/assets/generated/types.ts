@@ -784,6 +784,14 @@ export interface TestRun {
       size: number;
     }[];
     /**
+     * 正式合成 Web 运行的计划字节摘要、审核摘要和执行范围摘要；这些标识不构成授权、身份或通过证明。
+     */
+    declarativeWeb?: {
+      planDigest: Digest;
+      reviewDigest: Digest;
+      executionDigest: Digest;
+    };
+    /**
      * 经过审核的声明式 API 计划原始字节摘要；运行结束后可绑定脱敏入库的唯一观测附件摘要。缺少观测不覆盖失败事实，但不得放行。
      */
     declarativeApi?: {

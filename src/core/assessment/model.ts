@@ -11,6 +11,7 @@ import {
 } from '../assets/index.js';
 import { evidenceInventory } from '../evidence-budget/index.js';
 import { redactText } from '../run/index.js';
+import { checkWebViewportEvidence } from './web-viewport-evidence.js';
 import { evaluateRules, type Check } from './rules.js';
 
 const statuses: TestStatus[] = ['Passed', 'Failed', 'Error', 'Blocked', 'Skipped', 'Not Run', 'Flaky'];
@@ -78,6 +79,21 @@ export function matchesDeclarativeObservation(all: Evidence[], runId: string, di
       observation.classification === 'confidential' && observation.size > 0 && observation.size <= 64 * 1024 &&
       !!row?.executionId && observation.execution?.id === row.executionId &&
       row.attempts.length === 1 && observation.attempt === row.attempts[0]?.number;
+}
+
+/** 仅对已通过完整性检查的附件做归属核对；不在这里重新解析文件内容。 */
+export function assessWebEvidence(runId:string,configurations:readonly string[],rows:readonly Row[],attachments:readonly Evidence[]) {
+  const slots=rows.flatMap(r=>r.executionId && r.attempts.length===1 && r.attempts[0]?.status===r.status?
+    [{configuration:r.configuration,executionId:r.executionId,attempt:r.attempts[0].number,status:r.status}]:[]);
+  const result=checkWebViewportEvidence(runId,configurations,slots,attachments);
+  const designated=attachments.filter(e=>e.run.id===runId && (e.description==='Playwright 附件 declarative-web-observations（已按规则脱敏）' ||
+    e.description==='Playwright 附件 approved-web-failure'));
+  const expectedScreens=result.claims.filter(c=>c.status==='Failed').length;
+  const matrix=rows.length===configurations.length && slots.length===configurations.length &&
+    new Set(slots.map(s=>s.executionId)).size===slots.length && new Set(configurations).size===configurations.length;
+  const evidenceComplete=matrix && result.claims.every(c=>c.observation==='verified-metadata' && c.failureScreenshot!=='missing') &&
+    designated.length===configurations.length+expectedScreens;
+  return {...result,evidenceComplete};
 }
 
 export function assess(scan: AssetScan) {
@@ -268,6 +284,14 @@ export function assess(scan: AssetScan) {
     check('run:declarative-api-result', rows.length === 1 && row?.status === 'Passed',
       row?.status ?? 'missing', 'Passed', '声明式 API 计划必须完整通过；缺失证据不能覆盖原始失败事实');
   }
+  const webEvidence=run.execution?.declarativeWeb ? assessWebEvidence(run.id,run.configurations.map(c=>c.id),rows,
+    documents.map(d=>d.document).filter((d):d is Evidence=>d.kind==='Evidence')):undefined;
+  if(webEvidence){
+    check('run:declarative-web-evidence',webEvidence.evidenceComplete,webEvidence.evidenceComplete?'complete':'missing-or-mismatched','complete',
+      '每个视口须有本次尝试的唯一完整观测，失败视口还须保留本次原始截图');
+    check('run:declarative-web-result',webEvidence.eligible && webEvidence.evidenceComplete,
+      webEvidence.claims.filter(c=>c.ready).length,run.configurations.length,'所有已批准视口必须分别执行并通过');
+  }
   const critical = rows.filter((r) => casesById.get(r.caseId)?.priority === 'critical' && r.status !== 'Passed').length;
   check('run:critical', critical === 0, critical, 0, '关键业务用例必须全部通过');
   if (policy)
@@ -303,6 +327,7 @@ export function assess(scan: AssetScan) {
       finishedAt: run.finishedAt ?? null,
       revision: run.build?.revision ? safeText(run.build.revision) : null,
       ...(run.execution?.declarativeApi ? { declarativeApi: run.execution.declarativeApi } : {}),
+      ...(run.execution?.declarativeWeb && webEvidence ? {declarativeWeb:{...run.execution.declarativeWeb,views:webEvidence.claims}} : {}),
       ...(run.execution?.reviewedApi ? { reviewedApi: run.execution.reviewedApi } : {}),
     },
     evidenceInventory: evidenceInventory(documents.map((d) => d.document).filter((e): e is Evidence => e.kind === 'Evidence' && e.run.id === run.id)),

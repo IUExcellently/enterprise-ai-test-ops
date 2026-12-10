@@ -38,6 +38,11 @@ import {
 import { engineAbortReason } from '../../core/run/events.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 import type { CliContext, CliIo } from './io.js';
+import { makeDeclarativeWebTemplates } from '../../adapters/playwright/declarative-web-templates.js';
+import { reserveWebRoundConsumption } from '../../adapters/fs-run-store/web-round-consumption.js';
+import { verifyWebRoundApproval } from '../../core/generation/web-round-authorization.js';
+import { checkWebViewportEvidence } from '../../core/assessment/web-viewport-evidence.js';
+import { assembleWebFormalReview, type WebFormalReviewInput } from './web-formal-review.js';
 import { makeDeclarativeApiTemplates } from '../../adapters/playwright/declarative-api.js';
 import { reviewApiPlan } from '../../core/generation/api-plan.js';
 import { loadReviewFile } from './review-bundle.js';
@@ -347,7 +352,75 @@ async function executeDeclarative(o: Options, report: RunReport, signal: AbortSi
   } finally {rmSync(work,{recursive:true,force:true});}
 }
 
-async function execute(o: Options, report: RunReport, signal: AbortSignal | undefined, declarative?: DeclarativeBinding): Promise<void> {
+type WebReview = ReturnType<typeof assembleWebFormalReview>['binding'];
+type SupervisedWebBinding = {
+  install:PlaywrightInstall; binding:WebReview; planBytes:number; assertStillBound:()=>boolean;
+  fixtureDigest:string; authorizeRound:()=>void;
+};
+
+/** 仅由私有、可核验的监督器调用；不在公开 CLI 中暴露。监督器必须持有自建的冻结夹具，不得把 URL 或自报 JSON 视为证明。 */
+export async function runSupervisedWeb(
+  input:WebFormalReviewInput & {runsDir:string},
+  authority:{
+    acquire:(binding:WebReview)=>Promise<null | {approvalBytes:Uint8Array;round:number;ledgerDir:string;
+      fixtureDigest:string; ownsExactListener:(target:string,fixtureDigest:string)=>boolean}>;
+  },
+  signal?:AbortSignal,
+) {
+  const report:RunReport={ok:false,counts:Object.fromEntries(STATUSES.map(s=>[s,0])) as Record<TestStatus,number>,issues:[]};
+  const fail=(message:string)=>report.issues.push({stage:'preflight',severity:'error',message});
+  try {
+    const assets=realpathSync(input.assets),runsDir=realpathSync(input.runsDir);
+    if(signal?.aborted || !statSync(runsDir).isDirectory() || runsDir===assets || runsDir.startsWith(assets+sep)) {
+      fail('Web 正式运行需独立现有证据目录'); return report;
+    }
+    const {binding,install,raw}=assembleWebFormalReview({...input,assets});
+    const grant=await authority.acquire(binding);
+    if(!grant || signal?.aborted || !/^sha256:[0-9a-f]{64}$/.test(grant.fixtureDigest) || !grant.ownsExactListener(binding.target,grant.fixtureDigest)){
+      fail('没有核验 Web 执行授权和新启动夹具的归属');return report;
+    }
+    const assertStillBound=()=>{
+      try {
+        return grant.ownsExactListener(binding.target,grant.fixtureDigest) &&
+          assembleWebFormalReview({...input,assets}).binding.executionDigest===binding.executionDigest;
+      } catch {return false;}
+    };
+    const destinationDigest='sha256:'+createHash('sha256').update('ai-testops:web-output-directory:v1\0').update(runsDir).digest('hex');
+    const checkGrant=()=>verifyWebRoundApproval({binding,approvalBytes:grant.approvalBytes,round:grant.round,now:Date.now(),
+      fixtureDigest:grant.fixtureDigest,destinationDigest});
+    checkGrant();
+    const ledgerDir=realpathSync(grant.ledgerDir);
+    if(ledgerDir===assets||ledgerDir.startsWith(assets+sep)||ledgerDir===runsDir||ledgerDir.startsWith(runsDir+sep)) {
+      fail('轮次账本不能由本次资产和运行目录控制');return report;
+    }
+    if(!assertStillBound()){fail('Web 审核范围在执行前变化');return report;}
+    const adapterPath=fileURLToPath(new URL('../../adapters/playwright/declarative-web.js',import.meta.url));
+    const playwrightPath=createRequire(join(assets,'package.json')).resolve('@playwright/test');
+    const templates=makeDeclarativeWebTemplates({adapterPath,playwrightPath,target:binding.target,caseId:binding.caseRef.id,
+      planSha256:binding.review.planDigest,viewports:binding.configurations,timeoutMs:binding.budget.timeoutMs});
+    const work=mkdtempSync(join(tmpdir(),'testops-supervised-web-'));
+    try{
+      const config=join(work,'declarative-web.config.mjs');
+      writeFileSync(config,templates.config,{flag:'wx',mode:0o600});
+      writeFileSync(join(work,'declarative-web.spec.mjs'),templates.wrapper,{flag:'wx',mode:0o600});
+      writeFileSync(join(work,'approved-web-plan.json'),raw,{flag:'wx',mode:0o600});
+      const authorizeRound=()=>{
+        if(signal?.aborted || !assertStillBound()) throw new Error('web-round-drift');
+        const request=checkGrant();
+        reserveWebRoundConsumption(ledgerDir,request.roundKey,binding.executionDigest);
+      };
+      await execute({assets,config,baseUrl:binding.target,env:'local',purpose:'formal',gate:binding.gateRef.id,cases:[binding.caseRef.id],
+        projects:binding.configurations.map(x=>x.id),runsDir,retries:0,timeoutMs:binding.budget.timeoutMs,
+        secretEnv:[],allowUnreviewed:false,previewApi:false,json:true},report,signal,undefined,
+        {install,binding,planBytes:raw.byteLength,assertStillBound,fixtureDigest:grant.fixtureDigest,authorizeRound});
+    } finally {rmSync(work,{recursive:true,force:true});}
+    report.ok=report.run?.state==='completed' && !report.issues.some(i=>i.severity==='error') &&
+      STATUSES.every(key=>key==='Passed'||report.counts[key]===0);
+  } catch {fail('Web 正式运行条件、授权或执行证据无法核验');}
+  return report;
+}
+
+async function execute(o: Options, report: RunReport, signal: AbortSignal | undefined, declarative?: DeclarativeBinding, web?:SupervisedWebBinding): Promise<void> {
   const fail = (message: string, stage: RunIssue['stage'] = 'preflight') => report.issues.push({ stage, severity: 'error', message });
 
   // 1. 资产校验
@@ -372,7 +445,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
   // 3. 解析 Playwright
   let pw: PlaywrightInstall;
   try {
-    pw = declarative?.install ?? resolvePlaywright(o.config);
+    pw = web?.install ?? declarative?.install ?? resolvePlaywright(o.config);
   } catch (error) {
     if (error instanceof PlaywrightMissingError) return void fail(error.message);
     throw error;
@@ -409,6 +482,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
   const apiReview = report.apiReview;
   const apiEnv = apiReview ? { TESTOPS_REVIEWED_API_SOURCE_SHA256: apiReview.sourceSHA256 } : {};
   const reviewDrift = () => {
+    if (web) return !web.assertStillBound();
     if (!apiReview) return false;
     try { return recheck?.().sha256 !== apiReview.sha256; }
     catch { return true; }
@@ -421,7 +495,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
   let begin: Extract<ReporterEvent, { type: 'begin' }> | undefined;
   try {
     const eventsFile = join(listDir, 'events.jsonl');
-    const wrapper = writeWrapperConfig(listDir, o.config, { outputDir: join(listDir, 'out'), retries: 0 });
+    const wrapper = writeWrapperConfig(listDir, o.config, { outputDir: join(listDir, 'out'), retries: 0, approvedWebEvidenceOnly: !!web });
     const listed = await executePlaywright({
       cli: pw.cli,
       cwd: configDir,
@@ -432,7 +506,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     });
     const parsed = existsSync(eventsFile) ? parseReporterEvents(readFileSync(eventsFile, 'utf8')) : { events: [], rejected: 0 };
     begin = parsed.events.find((e): e is Extract<ReporterEvent, { type: 'begin' }> => e.type === 'begin');
-    if (!begin || (declarative && listed.code !== 0)) {
+    if (!begin || ((declarative || web) && listed.code !== 0)) {
       const detail = redactText(listed.output.trim().split('\n').slice(-20).join('\n'), secretValues(o));
       return void fail(`无法列出 Playwright 测试（退出码 ${String(listed.code)}）：${detail}`);
     }
@@ -451,6 +525,9 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
   if ((apiReview || declarative) && (begin.tests.length !== 1 || plan.items.length !== 1 || plan.projects.length !== 1))
     fail('审核 API 配置必须只发现一个用例和一个项目');
 
+  if (web && (begin.tests.length!==web.binding.configurations.length || plan.items.length!==1 ||
+      plan.projects.length!==web.binding.configurations.length)) fail('正式 Web 发现的项目或用例不匹配');
+
   // 5. 审核与门禁
   let gateDoc: ValidDocument | undefined;
   if (o.gate !== undefined) {
@@ -467,6 +544,16 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     fail(`以下用例未批准，探索运行需要 --allow-unreviewed 才能执行：${plan.unreviewed.join(', ')}`);
   }
 
+  if(web){
+    const tc=latest(docs,'TestCase',web.binding.caseRef.id);
+    if(!tc||!gateDoc||pinned(tc).digest!==web.binding.caseRef.digest||pinned(tc).version!==web.binding.caseRef.version||
+       pinned(gateDoc).digest!==web.binding.gateRef.digest||pinned(gateDoc).version!==web.binding.gateRef.version||
+       (tc.document as TestCase).testType!=='ui')fail('正式 Web 审核资产与实际固定版本不符');
+    const actual=configurationsOf(begin.projects,plan.projects,{name:osName(),version:`${release()} ${arch()}`});
+    if(actual.length!==web.binding.configurations.length || web.binding.configurations.some(w=>{
+      const cfg=actual.find(x=>x.id===w.id);return cfg?.viewport?.width!==w.width || cfg?.viewport?.height!==w.height;
+    }))fail('正式 Web 实际视口不符');
+  }
   // 6. 基线：用例覆盖的验收标准及其需求
   const chosenCases = plan.items.map((i) => caseDocs.find((d) => d.document.id === i.caseId)).filter((d): d is ValidDocument => !!d);
   const resolveRefs = (kind: 'AcceptanceCriterion' | 'Requirement', refs: readonly Ref[]) => {
@@ -504,6 +591,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     return [{ path: rel.split(sep).join('/'), ...hashFile(file) }];
   });
   if (apiReview && (scripts.length !== 1 || scripts[0]?.path !== API_SPEC)) fail('实际发现的脚本不是已审核桥接');
+  if (web && (scripts.length!==1 || scripts[0]?.path!=='declarative-web.spec.mjs')) fail('实际发现的脚本不是内置 Web 桥接');
   if (declarative && (scripts.length !== 1 || scripts[0]?.path !== DECLARATIVE_SPEC)) fail('实际发现的脚本不是内置声明式桥接');
   if (report.issues.some((i) => i.severity === 'error')) return;
   if (reviewDrift()) return void fail('审核材料在发现测试后发生变化');
@@ -520,6 +608,9 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     }
   }
   if (reviewDrift()) return void fail('实际执行前审核材料发生变化');
+  if(web) {
+    try{web.authorizeRound();}catch{return void fail('Web 授权无效、已占用或已漂移');}
+  }
   // 8. 创建运行目录与快照
   const runId = createAssetId('TestRun');
   let store: RunStore;
@@ -563,7 +654,10 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     execution: { engine: { name: 'playwright', version: pw.version },
       scripts: apiReview ? [...scripts, { path: API_SOURCE, digest: 'sha256:' + apiReview.sourceSHA256,
         size: apiReview.files.find((file) => file.name === API_SOURCE)?.bytes ?? 0 }]
-        : declarative ? [...scripts, declarative.adapter, {path: DECLARATIVE_PLAN,digest: declarative.planDigest,size: declarative.planBytes}] : scripts,
+        : declarative ? [...scripts, declarative.adapter, {path: DECLARATIVE_PLAN,digest: declarative.planDigest,size: declarative.planBytes}] : web ? [...scripts,{path:'approved-web-plan.json',digest:'sha256:'+web.binding.review.planDigest,size:web.planBytes}]
+        : scripts,
+      ...(web ? {declarativeWeb:{planDigest:'sha256:'+web.binding.review.planDigest,
+        reviewDigest:'sha256:'+web.binding.reviewDigest,executionDigest:web.binding.executionDigest}} : {}),
       ...(declarative ? {declarativeApi: {planDigest: declarative.planDigest}} : {}),
       ...(apiReview ? { reviewedApi: {
         bindingDigest: 'sha256:' + apiReview.sha256, bundleDigest: 'sha256:' + apiReview.bundleSHA256,
@@ -571,7 +665,7 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
       } } : {}),
       retries: o.retries, timeoutMs: o.timeoutMs,
     },
-    ...(apiReview ? { labels: ['reviewed-synthetic-api'] } : declarative ? { labels: ['declarative-api-plan'] } : {}),
+    ...(apiReview ? { labels: ['reviewed-synthetic-api'] } : declarative ? { labels: ['declarative-api-plan'] } : web ? { labels:['declarative-web-plan'] } : {}),
   };
   const manifestPath = `${runId}.json`;
   store.writeNew(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -582,14 +676,19 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     planDigest:declarative.planDigest, adapterDigest:declarative.adapter.digest, planBytes:declarative.planBytes,
   },null,2)+'\n');
 
+  if(web)store.writeNew('declarative-web-binding.txt',JSON.stringify({
+    executionDigest:web.binding.executionDigest,runnerDigest:web.binding.runnerDigest,fixtureDigest:web.fixtureDigest,
+  },null,2)+'\n');
   // 9. 执行
   const workDir = join(store.dir, '.work');
   const outputDir = join(workDir, 'test-results');
   const eventsFile = join(workDir, 'events.jsonl');
   try {
     store.writeNew('.work/events.jsonl', '');
-    const wrapper = writeWrapperConfig(workDir, o.config, { outputDir, retries: o.retries });
-    const outcome = await executePlaywright({
+    const wrapper = writeWrapperConfig(workDir, o.config, { outputDir, retries: o.retries, approvedWebEvidenceOnly: !!web });
+    const outcome = web && !web.assertStillBound()
+      ? {code:null,signal:null,timedOut:false,cancelled:false,output:''}
+      : await executePlaywright({
       cli: pw.cli,
       cwd: configDir,
       args: ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
@@ -630,11 +729,13 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
     }
     const evidenceFailures: string[] = [];
     const observations: Evidence[] = [];
+    const webEvidence:Evidence[]=[];
     for (const planEv of converted.evidence) {
       const stored = store.storeEvidence(planEv, outputDir);
       if ('digest' in stored) {
         store.writeNew(`evidence/${stored.id}.json`, `${JSON.stringify(stored satisfies Evidence, null, 2)}\n`);
         if (declarative && stored.description === OBSERVATION) observations.push(stored);
+        if(web)webEvidence.push(stored);
       }
       else {
         fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
@@ -645,6 +746,39 @@ async function execute(o: Options, report: RunReport, signal: AbortSignal | unde
 
     if (evidenceFailures.length) store.writeNew('evidence-issues.txt', evidenceFailures.join('\n') + '\n');
 
+    if(web) {
+      try {
+        const rows=converted.executions.map(exe=>({configuration:exe.configuration,executionId:exe.id,attempt:exe.attempts[0]?.number??0,status:exe.status}));
+        const checks=checkWebViewportEvidence(runId,web.binding.configurations.map(x=>x.id),rows,webEvidence);
+        if(checks.claims.some(c=>c.observation==='missing'||c.failureScreenshot==='missing'))throw new Error();
+        for(const row of rows){
+          const ev=webEvidence.find(e=>e.execution?.id===row.executionId && e.description==='Playwright 附件 declarative-web-observations（已按规则脱敏）');
+          if(!ev)throw new Error();
+          const bytes=loadReviewFile(join(store.dir,ev.location.path),65536);
+          if('sha256:'+createHash('sha256').update(bytes).digest('hex')!==ev.digest)throw new Error();
+          const receipt=JSON.parse(bytes.toString('utf8')) as {version?:number;configuration?:string;planSHA256?:string;outcome?:string;
+            viewport?:{width?:number;height?:number};steps?:{index?:number;op?:string;status?:string}[];evidenceCaptured?:boolean;error?:string}|null;
+          const cfg=web.binding.configurations.find(v=>v.id===row.configuration);
+          if(!receipt||!cfg||receipt.version!==1||receipt.planSHA256!==web.binding.review.planDigest||
+             receipt.configuration!==cfg.id||receipt.viewport?.width!==cfg.width||receipt.viewport?.height!==cfg.height||
+             !['passed','failed'].includes(receipt.outcome??'')||receipt.error||
+             row.status!==(receipt.outcome==='passed'?'Passed':'Failed')||
+             (receipt.outcome==='failed'&&receipt.evidenceCaptured!==true)||receipt.steps?.length!==web.binding.review.operations.length)
+            throw new Error();
+          let failed=false;
+          if(!receipt.steps.every((step,i)=>{
+            const expected=web.binding.review.operations[i];
+            if(step.index!==i+1||step.op!==expected?.op)return false;
+            if(failed)return step.status==='not-run';
+            if(step.status==='failed'){failed=true;return true;}
+            return step.status==='passed';
+          })||failed!==(receipt.outcome==='failed'))throw new Error();
+        }
+      }catch{
+        abortMessage ??= '逐视口观测、执行结果或失败截图不一致';
+        fail('逐视口观测、执行结果或失败截图不一致','evidence');
+      }
+    }
     let observationDigest: string | undefined;
     if (declarative) {
       try {

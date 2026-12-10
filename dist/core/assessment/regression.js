@@ -60,6 +60,10 @@ export function compareRegression(before, after, caseId, configuration) {
     if ([a, b].some(v => v.run.execution?.declarativeApi &&
         v.report.gate.checks.find(c => c.id === 'run:declarative-api-evidence')?.outcome !== 'pass'))
         return reject('declarative-observation-missing');
+    // Web 执行摘要还绑定运行器、超时及轮次预算，不能当作一次性授权标识而忽略。
+    if ([a, b].some(v => v.run.execution?.declarativeWeb &&
+        v.report.gate.checks.find(c => c.id === 'run:declarative-web-evidence')?.outcome !== 'pass'))
+        return reject('web-observation-or-screenshot-missing');
     const candidate = a.report.candidates.find(c => c.executionId === a.execution.id);
     if (!candidate || !candidate.evidence.length || a.row.status !== 'Failed' || a.report.gate.outcome !== 'blocked')
         return reject('no-evidenced-blocked-failure');

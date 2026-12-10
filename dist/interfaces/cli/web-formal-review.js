@@ -24,6 +24,33 @@ function runnerDigest() {
     }
     return 'sha256:' + hash.digest('hex');
 }
+/** 供受信编排器重算；此函数只读，无执行授权。 */
+export function assembleWebFormalReview(input) {
+    const { file, assets, caseArg, gateArg, target, viewports, operations, rounds, timeoutMs } = input;
+    const scan = scanAssetPath(assets);
+    const material = indexAssets(scan);
+    if (scan.mode !== 'collection' || !material.report.ok)
+        throw new Error('assets-unverified');
+    const pin = (kind, ref) => {
+        const m = /^([a-z0-9-]+)@([1-9][0-9]{0,10})$/.exec(ref);
+        if (!m)
+            throw new Error('asset-reference-invalid');
+        const version = Number(m[2]);
+        const matches = material.documents.filter(e => e.kind === kind && e.document.id === m[1] && 'version' in e.document
+            && e.document.version === version && !e.file.startsWith('runs/') && !e.file.includes('/snapshot/'));
+        const d = matches[0];
+        if (matches.length !== 1 || !d?.digest || !('review' in d.document) || d.document.review.status !== 'approved' ||
+            (kind === 'TestCase' && (!('testType' in d.document) || d.document.testType !== 'ui')))
+            throw new Error('approved-ui-assets-required');
+        return { id: d.document.id, version, digest: d.digest };
+    };
+    const caseRef = pin('TestCase', caseArg), gateRef = pin('QualityGatePolicy', gateArg);
+    const pw = resolvePlaywright(resolve(assets, 'package.json'));
+    const raw = loadReviewFile(file, PLAN_MAX_BYTES);
+    const binding = makeWebFormalBinding(raw, { target, viewports, caseRef, gateRef, playwrightVersion: pw.version,
+        runnerDigest: runnerDigest(), timeoutMs, rounds, actorApprovedOperations: operations, evidence: 'failure-screenshot' });
+    return { binding, raw, install: pw };
+}
 export function runWebFormalReview(argv, io) {
     let parsed;
     try {
@@ -56,29 +83,8 @@ export function runWebFormalReview(argv, io) {
     }
     const write = (fields) => io.stdout(JSON.stringify({ reportVersion: 1, executed: false, browserStarted: false, ...fields }, null, parsed.values.json ? undefined : 2) + '\n');
     try {
-        const scan = scanAssetPath(assets);
-        const material = indexAssets(scan);
-        if (scan.mode !== 'collection' || !material.report.ok)
-            throw new Error('assets-unverified');
-        const pin = (kind, ref) => {
-            const m = /^([a-z0-9-]+)@([1-9][0-9]{0,10})$/.exec(ref);
-            if (!m)
-                throw new Error('asset-reference-invalid');
-            const version = Number(m[2]);
-            const matches = material.documents.filter(e => e.kind === kind && e.document.id === m[1] && 'version' in e.document
-                && e.document.version === version && !e.file.startsWith('runs/') && !e.file.includes('/snapshot/'));
-            const d = matches[0];
-            if (matches.length !== 1 || !d?.digest || !('review' in d.document) || d.document.review.status !== 'approved' ||
-                (kind === 'TestCase' && (!('testType' in d.document) || d.document.testType !== 'ui')))
-                throw new Error('approved-ui-assets-required');
-            return { id: d.document.id, version, digest: d.digest };
-        };
-        const caseRef = pin('TestCase', caseArg), gateRef = pin('QualityGatePolicy', gateArg);
-        const pw = resolvePlaywright(resolve(assets, 'package.json'));
-        const binding = makeWebFormalBinding(loadReviewFile(file, PLAN_MAX_BYTES), {
-            target, viewports: viewport, caseRef, gateRef, playwrightVersion: pw.version, runnerDigest: runnerDigest(),
-            timeoutMs: Number(timeout), rounds: Number(rounds), actorApprovedOperations: ops, evidence,
-        });
+        const { binding } = assembleWebFormalReview({ file, assets, caseArg, gateArg, target, viewports: viewport, operations: ops,
+            rounds: Number(rounds), timeoutMs: Number(timeout) });
         write({ outcome: 'review-only', ...binding });
         return ExitCode.Success;
     }

@@ -164,3 +164,34 @@ describe('声明式 API 运行范围与计划摘要', () => {
     expect(codesOf(check(RUN_FILE, (d) => { configure(d); mutate(d); }))).toContain('declarative-api-inconsistent');
   });
 });
+
+describe('正式 Web 资产范围', () => {
+  const digest = (c:string) => 'sha256:' + c.repeat(64);
+  function fixture(d:Doc) {
+    d.labels = ['declarative-web-plan'];
+    d.configurations = [300,600].map(width => ({id:'web-'+width+'x400',browser:{name:'chromium'},viewport:{width,height:400}}));
+    d.plan[0].configurations = ['web-300x400','web-600x400'];
+    d.execution = {engine:{name:'playwright',version:'1'},declarativeWeb:{planDigest:digest('a'),reviewDigest:digest('b'),executionDigest:digest('c')},
+      scripts:[{path:'approved-web-plan.json',size:20,digest:digest('a')}]};
+  }
+  it('接受完整合成视口范围，不把清单校验当作执行证据',()=>{
+    expect(codesOf(check(RUN_FILE,fixture))).toEqual([]);
+  });
+  it.each([
+    ['缺少标签',(d:Doc)=>{d.labels=[];}],
+    ['缺少元数据',(d:Doc)=>{delete d.execution.declarativeWeb;}],
+    ['不能把保留的正式计划原件降级为普通运行',(d:Doc)=>{d.labels=[];delete d.execution.declarativeWeb;}],
+    ['混合其他适配器',(d:Doc)=>{d.execution.declarativeApi={planDigest:digest('a')};}],
+    ['域混用',(d:Doc)=>{d.execution.declarativeWeb.executionDigest=digest('b');}],
+    ['缺少视口',(d:Doc)=>{delete d.configurations[0].viewport;}],
+    ['错误浏览器',(d:Doc)=>{d.configurations[0].browser.name='firefox';}],
+    ['视口不对应 ID',(d:Doc)=>{d.configurations[0].viewport.width=500;}],
+    ['超范围',(d:Doc)=>{d.configurations[0].viewport.width=2000;d.configurations[0].id=d.plan[0].configurations[0]='web-2000x400';}],
+    ['少配项目',(d:Doc)=>{d.plan[0].configurations.pop();}],
+    ['计划摘要漂移',(d:Doc)=>{d.execution.scripts[0].digest=digest('f');}],
+    ['重复计划原件',(d:Doc)=>{d.execution.scripts.push(d.execution.scripts[0]);}],
+    ['空原件',(d:Doc)=>{d.execution.scripts[0].size=0;}],
+  ] as const)('%s 应拒绝',(_name,mutate)=>{
+    expect(codesOf(check(RUN_FILE,d=>{fixture(d);mutate(d);}))).toContain('declarative-web-inconsistent');
+  });
+});
