@@ -1,4 +1,5 @@
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { directoryLink } from '../../../scripts/lib/test-link-fixtures.js';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach,beforeEach,describe,it,expect } from 'vitest';
@@ -16,7 +17,7 @@ describe('Codex 项目 Skill',()=>{
     expect(codexSkill(root,'install',false).state).toBe('present');expect(codexSkill(root,'status',false).runtimeDiscovery).toBe('unverified');
   });
   it('拒绝链接、不接管第三方文件、不覆盖用户内容',()=>{
-    const dir=join(root,'other');mkdirSync(dir);symlinkSync(dir,join(root,'.agents'));expect(()=>codexSkill(root,'install',false)).toThrow();
+    const dir=join(root,'other');mkdirSync(dir);directoryLink(dir,join(root,'.agents'));expect(()=>codexSkill(root,'install',false)).toThrow();
     expect(readdirSync(dir)).toEqual([]);rmSync(join(root,'.agents'));
     const file=join(root,codexSkill(root,'install',false).path);writeFileSync(file,'用户内容');
     expect(()=>codexSkill(root,'install',false)).toThrow();expect(readFileSync(file,'utf8')).toBe('用户内容');

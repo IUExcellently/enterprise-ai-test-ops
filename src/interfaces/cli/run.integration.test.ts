@@ -1,7 +1,8 @@
+import { directoryLink } from '../../../scripts/lib/test-link-fixtures.js';
 // testops run 的真实集成测试：在临时目录中构造一个独立的"用户项目"，真实启动 Playwright 执行。
 // 测试不使用 page 夹具，因此不需要浏览器；Playwright 通过符号链接从本仓库的 node_modules 解析。
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,7 +102,7 @@ beforeAll(() => {
   mkdirSync(join(project, 'tests'), { recursive: true });
   mkdirSync(join(assets, 'test-cases'), { recursive: true });
   mkdirSync(join(assets, 'quality-gates'), { recursive: true });
-  symlinkSync(join(REPO, 'node_modules'), join(project, 'node_modules'), 'dir');
+  directoryLink(join(REPO, 'node_modules'), join(project, 'node_modules'));
   writeFileSync(join(project, 'package.json'), '{ "name": "user-project", "private": true, "type": "module" }\n');
   writeFileSync(join(project, 'playwright.config.mjs'), "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './tests', projects: [{ name: 'node' }] });\n");
   writeFileSync(join(project, 'tests/a.spec.mjs'), SPEC);

@@ -1,5 +1,6 @@
+import { directoryLink, fileLink } from '../../../scripts/lib/test-link-fixtures.js';
 import { afterEach, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { prepareDraft, MAX_OUTLINE_BYTES } from '../../core/drafting/index.js';
@@ -34,10 +35,12 @@ it('预演、实际发布、拒绝覆盖、再扫描',()=>{
   const f=join(dst,'requirements','req-profile.json');const before=readFileSync(f);
   expect(cli(args).code).toBe(1);expect(readFileSync(f)).toEqual(before);
 });
-it('拒绝符号链接输入、输出及父目录，非法输入不产生目标',()=>{
-  const {d,input,dst}=project();const alias=join(d,'link');symlinkSync(input,alias);
+it('拒绝文件符号链接输入及悬空输出',ctx=>{
+  const {d,input,dst}=project();const alias=join(d,'link');fileLink(ctx,input,alias);
   expect(cli([alias,'--out',dst]).code).toBe(1);
-  symlinkSync(join(d,'absent'),dst);expect(cli([input,'--out',dst]).code).toBe(1);
-  const aliasDir=join(d,'via');symlinkSync(d,aliasDir);expect(cli([input,'--out',join(aliasDir,'new')]).code).toBe(1);
+  fileLink(ctx,join(d,'absent'),dst);expect(cli([input,'--out',dst]).code).toBe(1);
+});
+it('拒绝链接父目录，非法输入不产生目标',()=>{
+  const {d,input}=project();const aliasDir=join(d,'via');directoryLink(d,aliasDir);expect(cli([input,'--out',join(aliasDir,'new')]).code).toBe(1);
   writeFileSync(input,'{"sensitive":"not-for-output"}');const r=cli([input,'--out',join(d,'new'),'--json']);expect(r.code).toBe(1);expect(r.output).not.toContain('sensitive');expect(existsSync(join(d,'new'))).toBe(false);
 });

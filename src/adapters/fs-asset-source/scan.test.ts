@@ -1,4 +1,5 @@
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { directoryLink, fileLink } from '../../../scripts/lib/test-link-fixtures.js';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -56,17 +57,24 @@ describe('文件系统扫描', () => {
     expect(snapshot(dir)).toEqual(before);
   });
 
-  it('符号链接指向目录外：不读取目标，报告警告', () => {
+  it('文件链接指向目录外：不读取目标，报告警告', (ctx) => {
     const dir = copyValid();
     const outside = join(tmp, 'outside.yaml');
     writeFileSync(outside, 'kind: Requirement\n');
-    symlinkSync(outside, join(dir, 'link.yaml'));
-    symlinkSync(tmp, join(dir, 'link-dir'));
+    fileLink(ctx, outside, join(dir, 'link.yaml'));
+    const scan = scanAssetPath(dir);
+    expect(scan.entries.some((e) => e.path.startsWith('link'))).toBe(false);
+    expect(scan.issues.map((i) => [i.severity, i.code, i.file])).toEqual([['warning', 'symlink-skipped', 'link.yaml']]);
+    expect(validateAssets(scan).ok).toBe(true);
+  });
+
+  it('目录链接指向目录外：不读取目标，报告警告', () => {
+    const dir = copyValid();
+    directoryLink(tmp, join(dir, 'link-dir'));
     const scan = scanAssetPath(dir);
     expect(scan.entries.some((e) => e.path.startsWith('link'))).toBe(false);
     expect(scan.issues.map((i) => `${i.severity} ${i.code} ${i.file}`)).toEqual([
       'warning symlink-skipped link-dir',
-      'warning symlink-skipped link.yaml',
     ]);
     expect(validateAssets(scan).ok).toBe(true);
   });
@@ -154,13 +162,13 @@ describe('证据文件完整性', () => {
     expect(validateAssets(scanAssetPath(dir)).issues.find((i) => i.code === 'evidence-file-mismatch')?.message).toContain('大小');
   });
 
-  it('证据文件是符号链接：不读取目标，判为不合法', () => {
+  it('证据文件是符号链接：不读取目标，判为不合法', (ctx) => {
     const dir = copyValid();
     const file = join(dir, ART);
     const outside = join(tmp, 'outside.png');
     cpSync(file, outside);
     rmSync(file);
-    symlinkSync(outside, file);
+    fileLink(ctx, outside, file);
     expect(codes(dir)).toEqual(['evidence-file-invalid']);
   });
 
@@ -170,7 +178,7 @@ describe('证据文件完整性', () => {
     const outside = join(tmp, 'outside-dir');
     cpSync(exeDir, outside, { recursive: true });
     rmSync(exeDir, { recursive: true });
-    symlinkSync(outside, exeDir);
+    directoryLink(outside, exeDir);
     expect(codes(dir)).toEqual(['evidence-file-invalid']);
   });
 

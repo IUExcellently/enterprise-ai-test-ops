@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { fileLink } from '../../../scripts/lib/test-link-fixtures.js';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -68,13 +69,20 @@ describe('证据写入', () => {
     expect(ev).not.toHaveProperty('source');
   });
 
-  it('输出目录之外的附件与符号链接不被采集', () => {
+  it('输出目录之外的附件不被采集', () => {
     const out = join(tmp, 'out');
     mkdirSync(out);
     writeFileSync(join(tmp, 'secret.txt'), 'x');
-    symlinkSync(join(tmp, 'secret.txt'), join(out, 'link.png'));
     const store = RunStore.create(join(tmp, 'runs'), RUN);
     expect(messageOf(store.storeEvidence(plan({ kind: 'file', path: join(tmp, 'secret.txt') }), out))).toContain('之外');
+  });
+
+  it('文件符号链接不被采集', (ctx) => {
+    const out = join(tmp, 'out');
+    mkdirSync(out);
+    writeFileSync(join(tmp, 'secret.txt'), 'x');
+    fileLink(ctx, join(tmp, 'secret.txt'), join(out, 'link.png'));
+    const store = RunStore.create(join(tmp, 'runs'), RUN);
     expect(messageOf(store.storeEvidence(plan({ kind: 'file', path: join(out, 'link.png') }, 'artifacts/b.png'), out))).toContain('不是普通文件');
   });
 

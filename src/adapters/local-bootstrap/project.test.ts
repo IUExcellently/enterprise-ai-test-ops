@@ -1,5 +1,6 @@
+import { directoryLink } from '../../../scripts/lib/test-link-fixtures.js';
 import type * as FsModule from 'node:fs';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, renameSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, renameSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,9 +43,9 @@ describe('独立项目初始化与诊断',()=>{
   });
   it('不接管无标记的目录',()=>{mkdirSync(join(root,'.testops'));expect(()=>initialize(root,false)).toThrow();expect(readdirSync(join(root,'.testops'))).toEqual([]);});
   it('拒绝目标链接及子项链接，不向外写入',()=>{
-    const dir=join(root,'other');mkdirSync(dir);const target=join(root,'.testops');symlinkSync(dir,target);
+    const dir=join(root,'other');mkdirSync(dir);const target=join(root,'.testops');directoryLink(dir,target);
     expect(()=>initialize(root,false)).toThrow();expect(()=>initialize(target,false)).toThrow();expect(readdirSync(dir)).toEqual([]);
-    rmSync(target);initialize(root,false);rmSync(join(target,'assets'),{recursive:true});symlinkSync(dir,join(target,'assets'));rmSync(join(target,'README.md'));
+    rmSync(target);initialize(root,false);rmSync(join(target,'assets'),{recursive:true});directoryLink(dir,join(target,'assets'));rmSync(join(target,'README.md'));
     expect(()=>initialize(root,false)).toThrow();expect(readdirSync(target)).not.toContain('README.md');
   });
   it('区分缺失和未核验，诊断无写入',()=>{const r=diagnose(root,'web');expect(r.ok).toBe(false);expect(r.checks.map(c=>c.status)).toEqual(['ready','missing','missing','unknown']);expect(readdirSync(root)).toEqual([]);});
