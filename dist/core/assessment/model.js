@@ -7,6 +7,26 @@ const statuses = ['Passed', 'Failed', 'Error', 'Blocked', 'Skipped', 'Not Run', 
 export const safeText = (s) => printable(redactText(s, []).replace(/(?:https?:\/\/|(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp|var)\/)|artifacts\/)[^\s<>"']+/gi, '[位置已省略]'), 320);
 const key = (id, config) => id + ':' + config;
 const refKey = (r) => r.id + '@' + r.version + ':' + r.digest;
+// 比较原始记录，避免脱敏或截断导致误归并；原始断言文本不进入分组输出。
+export function correlateCandidates(observations) {
+    const buckets = new Map();
+    for (const item of observations) {
+        if (!item.expected.trim() || !item.actual.trim())
+            continue;
+        const key = JSON.stringify([item.caseId, item.step, item.assertion, item.expected, item.actual]);
+        const members = buckets.get(key) ?? [];
+        members.push(item);
+        buckets.set(key, members);
+    }
+    return [...buckets.values()]
+        .filter((members) => new Set(members.map((m) => m.configuration)).size > 1)
+        .map((members) => ({
+        status: 'suspected',
+        caseId: members[0].caseId,
+        candidateIds: members.map((m) => m.id).sort(compareText),
+        rootCause: null,
+    }));
+}
 export function assess(scan) {
     const { documents, report } = indexAssets(scan);
     const invalid = (reasons) => ({
@@ -84,6 +104,7 @@ export function assess(scan) {
     const counts = Object.fromEntries(statuses.map((s) => [s, 0]));
     const rows = [];
     const candidates = [];
+    const observations = [];
     let attempts = 0, retries = 0, missing = 0;
     for (const item of run.plan)
         for (const configuration of item.configurations) {
@@ -119,8 +140,13 @@ export function assess(scan) {
             });
             if (e?.status === 'Failed') {
                 const attempt = e.attempts.findLast((a) => a.status === 'Failed');
-                const failed = attempt?.steps.flatMap((s) => s.assertions ?? []).find((q) => !q.passed);
-                if (attempt && failed)
+                const step = attempt?.steps.find((s) => s.assertions?.some((q) => !q.passed));
+                const failed = step?.assertions?.find((q) => !q.passed);
+                if (attempt && step && failed) {
+                    observations.push({
+                        id: 'candidate:' + e.id, caseId: c.id, configuration, step: step.id,
+                        assertion: failed.id, expected: failed.expected, actual: failed.actual,
+                    });
                     candidates.push({
                         id: 'candidate:' + e.id,
                         runId: run.id,
@@ -139,6 +165,7 @@ export function assess(scan) {
                         severity: null,
                         evidence: ev.filter((x) => x.attempt === undefined || x.attempt === attempt.number).map((x) => x.id),
                     });
+                }
             }
         }
     const checks = [];
@@ -154,6 +181,12 @@ export function assess(scan) {
     const unapproved = snapshotsUsed.filter((d) => d && 'review' in d && d.review.status !== 'approved').length;
     check('run:approval', unapproved === 0, unapproved, 0, '以固定快照的审核状态为准');
     check('run:policy', !!policy, policy?.id ?? 'missing', 'pinned-policy', '必须能确定运行时的门禁策略');
+    if (run.execution?.reviewedApi) {
+        const required = documents.filter((d) => d.kind === 'Evidence' && d.document.kind === 'Evidence' &&
+            d.document.run.id === run.id && d.document.mediaType === 'application/json' &&
+            d.document.description?.startsWith('Playwright 附件 reviewed-api-observations（')).length;
+        check('run:reviewed-api-evidence', required === 1, required, 1, '正式 API 运行必须有经过完整性校验的结构化观测证据');
+    }
     const critical = rows.filter((r) => casesById.get(r.caseId)?.priority === 'critical' && r.status !== 'Passed').length;
     check('run:critical', critical === 0, critical, 0, '关键业务用例必须全部通过');
     if (policy)
@@ -186,6 +219,7 @@ export function assess(scan) {
             startedAt: run.startedAt,
             finishedAt: run.finishedAt ?? null,
             revision: run.build?.revision ? safeText(run.build.revision) : null,
+            ...(run.execution?.reviewedApi ? { reviewedApi: run.execution.reviewedApi } : {}),
         },
         evidenceInventory: evidenceInventory(documents.map((d) => d.document).filter((e) => e.kind === 'Evidence' && e.run.id === run.id)),
         summary: {
@@ -208,5 +242,6 @@ export function assess(scan) {
         businessAcceptance: 'not-assessed',
         rows,
         candidates,
+        candidateGroups: correlateCandidates(observations),
     };
 }

@@ -4,6 +4,14 @@ const limits = new Map<string, number>([
   ['log', 2 * MiB], ['screenshot', 8 * MiB], ['trace', 64 * MiB], ['video', 128 * MiB],
 ]);
 const runThresholdBytes = 512 * MiB;
+// 其他已支持附件仍采集，但使用较小的通用入库上限；不改变历史盘点语义。
+export function evidenceAdmission(type: string, bytes: number, stored: number) {
+  if (![bytes, stored].every(n => Number.isSafeInteger(n) && n >= 0)) return '证据容量无法核实';
+  if (bytes > (limits.get(type) ?? 5 * MiB)) return '证据超过单件入库预算';
+  if (stored > runThresholdBytes - bytes) return '证据超过本次运行累计入库预算';
+  return undefined;
+}
+
 type Outcome = 'below' | 'at-limit' | 'over' | 'unknown';
 
 export function evidenceInventory(records: readonly { type: string; size: number }[]) {

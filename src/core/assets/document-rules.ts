@@ -66,6 +66,12 @@ function checkTimeOrder(start: string | undefined, end: string | undefined, poin
 }
 
 function checkRun(run: TestRun, err: Report): void {
+  const api = run.execution?.reviewedApi;
+  if ((run.labels ?? []).includes('reviewed-synthetic-api') !== (api !== undefined) ||
+      (api && (run.purpose !== 'formal' || run.plan.length !== 1 || run.configurations.length !== 1 ||
+        !run.execution?.scripts?.some(s => s.path === 'approved-api.mjs' && s.digest === api.sourceDigest)))) {
+    err('reviewed-api-inconsistent', '/execution/reviewedApi', '正式 API 摘要、单用例范围与执行原稿不一致');
+  }
   if (run.baseline?.defectLedger) for(const problem of ledgerProblems(run.baseline.defectLedger,run.project,run.startedAt)) err('defect-ledger-invalid','/baseline/defectLedger',problem);
   checkUnique(run.configurations.map((c) => c.id), (i) => pointerOf('configurations', i, 'id'), '配置 ID', err);
   checkUnique(run.plan.map((p) => p.testCase.id), (i) => pointerOf('plan', i, 'testCase', 'id'), '计划中的用例', err);

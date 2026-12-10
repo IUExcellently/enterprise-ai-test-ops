@@ -21,7 +21,7 @@
 | validate-additional-host-workflows | planned | add-agent-skills-and-tool-adapters | 后续按宿主 | 把其他宿主的适配预览升级为真实新会话端到端支持；需相应模型授权 |
 | run-v0-1-rc-pilot | in-progress | add-agent-skills-and-tool-adapters, prepare-v0-1-versioned-distribution, harden-trusted-execution-integrity | v0.1 | 在独立于本仓库的测试应用上做 RC 试点：干净环境安装、初始化、执行、证据、缺陷报告、门禁、修复后回归、用户配置不被破坏 |
 | add-ai-case-generation-and-traceability | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 需求到用例和脚本的生成、草稿审核、追溯查询 |
-| add-defect-triage-and-regression | planned | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |
+| add-defect-triage-and-regression | in-progress | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |
 | add-visual-and-responsive-testing | in-progress | add-playwright-execution-and-evidence | v0.2 | 视觉回归、响应式布局检查、设备与浏览器矩阵 |
 | add-evidence-lifecycle | in-progress | add-playwright-execution-and-evidence | v0.2 / 企业试点前 | 容量、保留、归档、锁定和授权清理；保留历史事实 |
 | validate-isolated-generated-execution | planned | harden-trusted-execution-integrity, add-evidence-lifecycle | v0.2+ / 不可信执行前 | 经过实际验证的隔离；不提前开放任意脚本 |

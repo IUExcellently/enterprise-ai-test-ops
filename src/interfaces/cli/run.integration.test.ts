@@ -1,6 +1,7 @@
 import { directoryLink } from '../../../scripts/lib/test-link-fixtures.js';
 // testops run 的真实集成测试：在临时目录中构造一个独立的"用户项目"，真实启动 Playwright 执行。
 // 测试不使用 page 夹具，因此不需要浏览器；Playwright 通过符号链接从本仓库的 node_modules 解析。
+import * as volume from '../../adapters/fs-run-store/volume-space.js';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -207,6 +208,34 @@ describe('testops run：真实执行', { timeout: 120_000 }, () => {
       const r=await run(args);expect(r.code,r.stdout).toBe(0);
     }finally{vi.unstubAllEnvs();}
   });
+  it('正式断言通过但附件超出预算：保留断言及较小附件、拒绝严格门禁', async () => {
+    const suite=join(project,'budget-tests'); mkdirSync(suite);
+    const config=join(project,'budget.config.mjs');
+    writeFileSync(config,"export default {testDir:'./budget-tests',projects:[{name:'node'}]};");
+    writeFileSync(join(suite,'a.spec.mjs'), `import { test, expect } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+test('容量', {tag:'@tc-pass'}, async ({},info)=>{
+  for(const [name,size] of [['big',5*1024*1024+1],['small',4]]){
+    const p=info.outputPath(name+'.bin');writeFileSync(p, Buffer.alloc(size,42));
+    await info.attach(name,{path:p,contentType:'application/octet-stream'});
+  }
+  expect(1).toBe(1);
+});`);
+    const args=base(join(root,'runs-budget'),['--purpose','formal','--gate','gate-it','--case','tc-pass']);args[2]=config;
+    const r=await run(args), report=parse(r.stdout);
+    expect(r.code).toBe(1);
+    expect(report.counts.Passed).toBe(1);
+    expect(report.run?.state).toBe('aborted');
+    expect(report.issues.some(i=>i.stage==='evidence' && i.message.includes('单件入库预算'))).toBe(true);
+    const dir=report.run!.dir;
+    const ev=readdirSync(join(dir,'evidence')).map(f=>JSON.parse(readFileSync(join(dir,'evidence',f),'utf8')) as {size:number;location:{path:string}});
+    expect(ev.some(e=>e.size===4 && readFileSync(join(dir,e.location.path)).equals(Buffer.alloc(4,42)))).toBe(true);
+    expect(readFileSync(join(dir,report.run!.id+'.json'),'utf8')).toContain('证据采集不完整');
+    expect(readFileSync(join(dir,'evidence-issues.txt'),'utf8')).toContain('单件入库预算');
+    expect(['blocked','invalid']).toContain(assess(scanAssetPath(dir)).gate.outcome);
+    expect(existsSync(join(dir,'.work'))).toBe(false);
+  });
+
   it('正式用例断言通过但全局清理报错：保留观察结果，运行中止且门禁拒绝', async () => {
     const config=join(project, 'teardown.config.mjs');
     writeFileSync(config,"export default { testDir: './tests', projects: [{name:'node'}], globalTeardown:'./teardown.mjs' };");
@@ -289,6 +318,26 @@ describe('testops run：前置检查失败时不创建运行目录', { timeout: 
     }
   };
 
+  it('低空间拒绝，不加载配置、不新建运行且不改写历史附件', async () => {
+    const history = join(root, 'volume-history');
+    mkdirSync(history);
+    writeFileSync(join(history, 'evidence.log'), '旧失败证据');
+    const runs = join(history, 'new-runs');
+    const before = tree(history);
+    const original = volume.checkRunSpace;
+    const spy = vi.spyOn(volume, 'checkRunSpace').mockImplementation((t,r) => original(t,r,p => p === runs ? 0n : 2n ** 31n));
+    try {
+      const result = await run(base(runs));
+      expect(result.code).toBe(1);
+      const report = parse(result.stdout);
+      expect(report.run).toBeUndefined();
+      expect(report.issues).toHaveLength(1);
+      expect(report.issues[0]).toMatchObject({stage:'preflight', severity:'error'});
+      expect(report.issues[0]?.message).toContain('运行目录所在卷可用空间不足');
+      expect(existsSync(runs)).toBe(false);
+      expect(tree(history)).toEqual(before);
+    } finally { spy.mockRestore(); }
+  });
   it('生产环境', () => noRun(['--env', 'production'], '生产环境'));
   it('正式运行包含未批准用例', () =>
     noRun(['--purpose', 'formal', '--gate', 'gate-it'], '以下用例未批准', 1, () => {

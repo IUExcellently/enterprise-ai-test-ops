@@ -1,6 +1,6 @@
 {
   "name": "ai-testops",
-  "version": "0.1.0-alpha.2",
+  "version": "0.2.0-alpha.3",
   "description": "AI 原生企业级自动化测试基础设施：AI 负责分析与生成，确定性引擎负责执行、证据与质量门禁。",
   "license": "Apache-2.0",
   "type": "module",
@@ -15,6 +15,10 @@
     "./playwright/ui-occlusion": {
       "types": "./types/playwright-ui-occlusion.d.ts",
       "default": "./dist/adapters/playwright/ui-occlusion.js"
+    },
+    "./playwright/ui-layout": {
+      "types": "./types/playwright-ui-layout.d.ts",
+      "default": "./dist/adapters/playwright/ui-layout.js"
     },
     "./schemas/acceptance-criterion.schema.json": "./schemas/acceptance-criterion.schema.json",
     "./schemas/common.schema.json": "./schemas/common.schema.json",
@@ -34,6 +38,7 @@
     "!dist/**/__fixtures__/**",
     "schemas/",
     "types/playwright-ui-occlusion.d.ts",
+    "types/playwright-ui-layout.d.ts",
     "skills/testops-web-sit/SKILL.md",
     "LICENSE",
     "README.md",

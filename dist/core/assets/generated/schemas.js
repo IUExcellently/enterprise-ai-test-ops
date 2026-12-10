@@ -1934,6 +1934,27 @@ export const BUNDLED_SCHEMAS = [
                             "additionalProperties": false
                         }
                     },
+                    "reviewedApi": {
+                        "description": "固定合成 API 正式执行的材料摘要。摘要不是身份认证或通用代码执行许可。",
+                        "type": "object",
+                        "properties": {
+                            "bindingDigest": {
+                                "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                            },
+                            "bundleDigest": {
+                                "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                            },
+                            "sourceDigest": {
+                                "$ref": "urn:ai-testops:schema:common:1#/$defs/digest"
+                            }
+                        },
+                        "required": [
+                            "bindingDigest",
+                            "bundleDigest",
+                            "sourceDigest"
+                        ],
+                        "additionalProperties": false
+                    },
                     "retries": {
                         "type": "integer",
                         "minimum": 0,
