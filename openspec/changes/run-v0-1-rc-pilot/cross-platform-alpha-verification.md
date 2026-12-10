@@ -20,3 +20,17 @@
 ## 不可继承的范围
 
 此处不验证新 tarball 的正式远端托管，不证明 Windows、Linux 真机 UI、宿主新会话自动选择或业务 SIT。Windows 旧 R3 矩阵不能沿用；本轮未启动用户的 Windows 虚拟机。版本、生产代码或实际包字节有变化时需以新提交和新摘要复验。
+
+## 0.1.0-alpha.2 独立复验：Debian 13 x86_64（2026-12-10）
+
+本节不沿用 alpha.1 得分。通过公开 Git HTTPS 获取提交 `99c69b6a0f806809069a85d53e01b45bf3fe7b82`，按固定提交的已跟踪产物执行 `npm pack --offline --ignore-scripts`。所得 79 文件安装包 SHA-256 为 `67765894ae5edf7741c7777ab6d5f06a505b94bf7f5660e1009c54088011d3d5`，与 Mac 候选包相同。
+
+| 独立环境 | 严格验证（CI=true npm run verify） | 安装验证（npm run verify:install） | 消费者实装与回退 |
+| --- | --- | --- | --- |
+| Node 22.24.0 / npm 10.9.9，Node 官方摘要校验成功 | 8/8；40 个测试文件，471 通过，2 跳过 | 10/10；打包摘要与上面一致 | 同一临时消费者前缀和项目依次实装 alpha.1 → alpha.2 → alpha.1，三次 setup --apply、core doctor 均成功 |
+| Node 24.22.3 / npm 11.21.3 | 8/8；40 个测试文件，471 通过，2 跳过 | 10/10；打包摘要与上面一致 | 另一组独立空缓存、消费者前缀和项目；相同三次实装、setup 及诊断均成功 |
+
+- 两套环境回退后，项目内 Codex Skill 字节摘要均与原 alpha.1 的 Skill 一致；这是安装文件验证，不是宿主模型发现或调用证明。
+- 实际 npm 消费者闭包：ajv@8.20.0、ajv-formats@3.0.1、yaml@2.9.1、fast-deep-equal@3.1.3、fast-uri@3.1.9、json-schema-traverse@1.0.0、require-from-string@2.0.2。
+- Node 24 另用独立空缓存通过 GitHub codeload HTTPS 安装上述完整提交，首次 GET 200（cache miss），安装后 setup、core doctor 通过。此项验证固定提交的远程**源码渠道**；没有验证远程预构建 tgz 渠道。
+- Linux 浏览器未通过验收：系统启动器缺少 /usr/lib/chromium/chromium；Playwright 1.65.2 从官方 CDN 获取匹配的 Chrome Headless Shell v1255 返回 HTTP 403。没有绕过下载限制，未将跳过或无法启动计作通过。本轮未启动 Windows，也未发布。
