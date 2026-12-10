@@ -26,8 +26,8 @@ import {
   whichIn,
 } from './lib/install-harness.mjs';
 
-/** Playwright 子路径仅显式公开这一份类型声明，其余 TypeScript 源文件不发布。 */
-const PUBLIC_UI_TYPES = 'types/playwright-ui-occlusion.d.ts';
+/** 仅明确允许公共 Playwright 子路径声明；其它 TypeScript 源码不发布。 */
+const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts']);
 /** 安装目录中不应出现的内容。 */
 const FORBIDDEN_IN_INSTALL = [/^openspec\//, /^examples\//, /^scripts\//, /^src\//, /^docs\//, /\.test\.[cm]?[jt]s$/, /__fixtures__/, /\.ts$/, /\.map$/];
 /** 随包分发的 Schema 文件。 */
@@ -41,7 +41,8 @@ const REQUIRED_IN_INSTALL = [
   'dist/interfaces/cli/main.js',
   'dist/core/assets/validate.js',
   'dist/adapters/playwright/ui-occlusion.js',
-  PUBLIC_UI_TYPES,
+  'dist/adapters/playwright/ui-layout.js',
+  ...PUBLIC_UI_TYPES,
   'skills/testops-web-sit/SKILL.md',
   ...SCHEMA_FILES.map((f) => `schemas/${f}`),
   'LICENSE',
@@ -106,7 +107,7 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'review-bundle', 'exception', 'lifecycle']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
   }
@@ -161,7 +162,7 @@ function checkInstalledFiles(prefix, pkgName, details) {
   // node_modules 是 npm 装入的运行时依赖，单独按依赖闭包检查；其余是本产品的发布文件
   const files = [...hashTree(dir).keys()].filter((f) => !f.startsWith('node_modules/'));
   const missing = REQUIRED_IN_INSTALL.filter((f) => !files.includes(f));
-  const forbidden = files.filter((f) => f !== PUBLIC_UI_TYPES && FORBIDDEN_IN_INSTALL.some((re) => re.test(f)));
+  const forbidden = files.filter((f) => !PUBLIC_UI_TYPES.has(f) && FORBIDDEN_IN_INSTALL.some((re) => re.test(f)));
   assert(missing.length === 0, `安装目录缺少：${missing.join('、')}`);
   assert(forbidden.length === 0, `安装目录包含不应分发的文件：${forbidden.join('、')}`);
   const installed = installedPackages(join(dir, 'node_modules'));
@@ -284,7 +285,7 @@ function main() {
       const info = /** @type {{ filename: string, files: { path: string }[], integrity: string }[]} */ (rawPack)[0];
       assert(info !== undefined, 'npm pack 没有输出包信息');
       const paths = info.files.map((f) => f.path);
-      const forbidden = paths.filter((p) => p !== PUBLIC_UI_TYPES && FORBIDDEN_IN_INSTALL.some((re) => re.test(p)));
+      const forbidden = paths.filter((p) => !PUBLIC_UI_TYPES.has(p) && FORBIDDEN_IN_INSTALL.some((re) => re.test(p)));
       const missing = REQUIRED_IN_INSTALL.filter((f) => !paths.includes(f));
       assert(forbidden.length === 0, `tarball 包含不应发布的文件：${forbidden.join('、')}`);
       assert(missing.length === 0, `tarball 缺少：${missing.join('、')}`);
@@ -304,6 +305,11 @@ function main() {
       checkInstalledSchemas(prefix, pkg.name, d);
       smokeCli(prefix, env, biz, pkg.version, d);
       const packageDir = join(globalLayout(prefix).modules, pkg.name);
+      const publicUi = run(process.execPath, ['--input-type=module', '-e',
+        "import {measureHorizontalOverflow} from 'ai-testops/playwright/ui-layout'; if (typeof measureHorizontalOverflow !== 'function') process.exit(1);"],
+      { cwd: packageDir, env });
+      assert(publicUi.status === 0, '安装后无法使用公开横向溢出子路径');
+
       const productFiles = [...hashTree(packageDir).keys()].filter((f) => !f.startsWith('node_modules/'));
       const broken = checkPackageDocs(productFiles, (file) => readFileSync(join(packageDir, file), 'utf8'));
       assert(!broken.length, '实际安装包内文档断链：' + broken.join('、'));
