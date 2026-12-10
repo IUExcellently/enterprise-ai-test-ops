@@ -184,6 +184,8 @@ testops run ./assets --declarative-api-plan rooms.json --approved-sha256 <摘要
 testops gate <实际运行目录> --json
 ```
 
+API Plan v1 和只读 Web 预审已收敛为稳定的各自边界。用 `testops web-plan-review <plan.json> --target <合成地址> --viewport 375x900 --viewport 1280x900` 可核对页面、操作和拟采证据，不产生授权、截图或运行记录。
+
 该入口只运行内置合成 GET 模板，不接受 Playwright 配置、外部脚本或凭证。它保留正式记录、低敏证据和回归线索；`run` 退出码本身不等于门禁通过。
 
 在独立合成项目中，先保留需求原文及生成草案。用 `testops review-bundle review.json --json` 取得绑定需求、用例、目标与文件摘要的只读回执。它不是执行授权；脚本模式只能声明待人工核对的操作，不执行脚本，也不输出文件正文。受限计划批准与本命令的交接摘要不能互换。

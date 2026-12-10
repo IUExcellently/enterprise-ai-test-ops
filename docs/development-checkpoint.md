@@ -1,27 +1,22 @@
 # AI TestOps 开发接续点
 
-本页记录实际交付状态，不替代 OpenSpec 验收，也不授予任何执行、发布或访问权限。恢复时先读 \`AGENTS.md\`、运行 \`git status -sb\`、\`git log -1 --oneline\`、\`openspec-cn list --json\`，再核对当前 Change 的 tasks 与 verification，确认相同范围没有重复执行。不要恢复“运行旧业务操作”的指令，除非当前处于已审核可执行状态且实际授权仍覆盖对应动作。
+先读 AGENTS.md，运行 `git status -sb`、`git log -1 --oneline` 和 `openspec-cn list --json`。本页不授予真实执行、访问或发布权限。
 
-## 基线与候选制品
+## 当前基线
 
-- 本轮 GitHub 主线实测为 \`b5fb695fbaa401cef28c8e6f69a8fafa3e3b0d4e\`；开发分支 \`local/v02-declarative-api-20261210\` 源码的最新提交以 Git 为准。源码版本仍为 \`0.2.0-alpha.3\`，**不是把新代码重打成同版本制品**；下一可分发制品单独升版、核验摘要。
-- 冻结 v0.1 制品为 \`0.1.0-alpha.2\`，SHA-256 \`67765894ae5edf7741c7777ab6d5f06a505b94bf7f5660e1009c54088011d3d5\`。现有 v0.2 本地 \`0.2.0-alpha.3\` tarball 对应源提交 \`821ed699cba8ad78be0af4a0f87180c40f4a32b5\`，SHA-256 \`0efbe651bed51204d138da98576cae5aa03a20f2059b134c435b9d9c55e38bee\`；不继承为本分支制品测试。
-- 预约原稿的已知库存故障正式回归已完成，见对应 [OpenSpec 验证](../openspec/changes/add-ai-case-generation-and-traceability/verification-qoder-novel.md)。人工审核仅覆盖那次三轮，不复用。原正式失败证据未改、该能力不需重建。
+- 2026-12-10，本地与 GitHub main 回读均为 `9f1a5647b87423a0fb898e7cb2cf91a06c1bb797`。Web 正式执行使用独立本地分支 `local/v02-web-formal-20261210`，增量以实际 Git 为准。
+- 现行源码仍是 `0.2.0-alpha.3`。已冻结的 alpha.3 来自 `821ed699cba8ad78be0af4a0f87180c40f4a32b5`，SHA-256 `0efbe651bed51204d138da98576cae5aa03a20f2059b134c435b9d9c55e38bee`；不得用新增源码覆盖该同版本制品。Alpha.4 候选等正式 Web 真实验收后单独准备。
 
-## 当前优先级与恢复条件
+## 已完成，不重跑已消费的授权
 
-| 顺序 | 可继续的本地工作 | 边界 |
-| --- | --- | --- |
-| 1 | 在 \`add-declarative-api-plans\` 下接入正式记录、必要附件完整性、确定性门禁及单用例回归 | 本轮已接正式流程，只限本机静态 GET，不倒灌为历史正式运行；公开计划 v1 契约随包可读，独立合成图书馆的已安装包闭环通过；宿主新会话自主生成仍需单独批准与实证 |
-| 2 | 准备另一项独立合成 API / Web 针对宿主的正式验收；完善审核复用及任务恢复 | 会议室是手写合成工程对照，不能计为模型成绩；不得提前给宿主故障答案 |
-| 3 | 推进证据治理、安全隔离；保留 [Web 静态复审](web-pilot-review.md) 的未决条件 | 注入风险防护、浏览器路由限制或独立进程均不等于经过验证的隔离；旧 UI 草案尚未授权执行 |
+- [API Plan v1](../openspec/changes/archive/2026-12-10-add-declarative-api-plans/verification.md)：仅本机合成 GET，支持正式记录、证据、门禁及回归。独立图书馆的 [Qoder 生成和获批三轮](../openspec/changes/archive/2026-12-10-add-declarative-api-plans/verification-qoder-independent.md) 已完成，成功、阻断、恢复；不表示宿主主动发现 Skill 或支持真实 API。
+- [Web 预审](../openspec/changes/archive/2026-12-10-add-web-plan-review/verification.md)：固定原始计划、目标、视口、操作及拟采证据；零请求、无浏览器运行。不能作授权或放行依据。
+- 本地证据保留锁已验证。它不是组织级受信账本，不包含解锁、归档或删除。原合成证据未改。
 
-## 阻塞与权限
+## 正式 Web 主线
 
-- v0.1 Windows 普通用户原生复验、Linux Chromium 下载 403、正式 HTTPS 同制品冷安装独立阻塞，不阻止 v0.2 开发。不要自行唤醒、重试不变的失败条件或发布。
-- 当前可用 Mac、Node 22、npm、OpenSpec、Playwright 与本机 Chromium；Qoder CLI 在机，不代表已完成新会话的模型验收。本轮未调用宿主模型，未把开发子代理当产品验证。未验证容器级隔离或企业环境。
-- 可继续本地工程研发、独立合成验证及本地提交。正式推送、主线合并、发布、额外模型费用、真实环境或旧 UI 执行都需要当前适用的授权。
+通过 `add-declarative-web-execution` 推进受限合成 Web 的分层审核、正式执行、文件证据和门禁；先做独立无副作用的验证，再提供准确目标、计划与审核摘要、资产版本、允许操作、三轮和截图策略供用户审批。还未批准本轮真实浏览器 Web；旧 UI 草案禁止复用授权。合成验证不替代真实企业 SIT/UAT，路由和浏览器上下文不等于沙箱。
 
-最新本地开发切片：受限 Web UI 计划只读预审已验证。绑定原始计划字节、页面、视口、操作和拟采证据，不会把回执当执行许可；正式 Web 试点仍需独立执行边界与用户授权。
+并行设计非破坏性归档和独立恢复；禁止删除真实证据。当前不启用后台定时器，不另外消费模型额度，不推送或发版。v0.1 外部兼容性阻塞不阻止这条主线。
 
-本地证据锁已通过 macOS 合成验收：显式登记、幂等与冲突拒绝，锁不可核验时不列到期候选；原始运行事实不变。组织级锁、Windows 权限验证、归档与删除仍未实现。
+本地新增 `web-formal-review` 及可信合成页面观察器、固定模板、轮次材料匹配与本机防重放原语，逐视口取证规则已离线验证。正式入口仍关闭：下一步让可信编排者证明审批来源、持有并验证合成夹具监听，然后把同一批准轮次交给既有 RunStore/TestRun/门禁。待接线完成再提交真实 Web 三轮材料，不把摘要或模拟观测当许可或实跑。

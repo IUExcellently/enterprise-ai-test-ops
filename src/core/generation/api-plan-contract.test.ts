@@ -17,7 +17,7 @@ describe('公开 API 计划 v1：纯内存契约对照，不发送请求',()=>{
   it('固定离线版本标识',()=>expect(schema.$id).toBe('urn:ai-testops:contract:api-plan:1'));
 
   it('OpenSpec 所附会议室示例同时符合 Schema 与预览契约',()=>{
-    const bytes = readFileSync(new URL('../../../openspec/changes/add-declarative-api-plans/rooms-example.json',import.meta.url));
+    const bytes = readFileSync(new URL('../../../openspec/changes/archive/2026-12-10-add-declarative-api-plans/rooms-example.json',import.meta.url));
     const value:unknown = JSON.parse(bytes.toString('utf8'));
     expect(validate(value)).toBe(true);
     expect(reviewApiPlan(bytes).plan.version).toBe(1);

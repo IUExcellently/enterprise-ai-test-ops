@@ -10,6 +10,7 @@ import { runDraft } from './draft.js';
 import { runLifecycle } from './lifecycle.js';
 import { runException } from './exception.js';
 import { runPlan } from './plan.js';
+import { runWebFormalReview } from './web-formal-review.js';
 import { runWebPlanReview } from './web-plan-review.js';
 import { runApiPlan } from './api-plan.js';
 import { runReviewBundle } from './review-bundle.js';
@@ -30,6 +31,7 @@ const HELP_TEXT = (ctx) => [
     '  lifecycle <操作> --prefix <dir> [--apply]   专用前缀安装管理',
     '  exception <run-dir> --digest | <审签参数>   核验独立例外记录',
     '  plan <plan.json> --preview | --approved-sha256 <digest>   声明式功能测试',
+    '  web-formal-review <plan.json> …   仅生成含资产与执行器指纹的待审材料',
     '  web-plan-review <plan.json> --target <地址> --viewport <宽x高>   只读 Web 计划审核',
     '  api-plan <plan.json> --preview | --approved-sha256 <digest>   合成 API 只读计划（实验）',
     '  init <project-dir> [--dry-run] [--json]   创建独立测试区',
@@ -64,6 +66,8 @@ export function runCli(argv, ctx, io, signal) {
         return runException(argv.slice(1), io);
     if (argv[0] === 'plan')
         return runPlan(argv.slice(1), ctx, io);
+    if (argv[0] === 'web-formal-review')
+        return runWebFormalReview(argv.slice(1), io);
     if (argv[0] === 'web-plan-review')
         return runWebPlanReview(argv.slice(1), io);
     if (argv[0] === 'api-plan')

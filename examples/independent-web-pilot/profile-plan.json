@@ -1,0 +1,11 @@
+{
+  "planVersion": 1,
+  "fixture": "profile-v1",
+  "names": {"textbox": "Display name", "button": "Save"},
+  "steps": [
+    {"op":"fill","role":"textbox","length":8},
+    {"op":"expect-value","role":"textbox","length":8},
+    {"op":"click","role":"button"},
+    {"op":"expect-text","role":"status","text":"Saved"}
+  ]
+}

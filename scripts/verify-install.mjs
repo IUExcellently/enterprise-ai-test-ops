@@ -335,7 +335,7 @@ function main() {
       assert(blocks.length === 2 && blocks[0] && blocks[1], '独立安装的 Skill 缺少完整的两个合成输入样例');
       const outline = join(consumer,'outline.json'), plan = join(consumer,'plan.json'), dest = join(consumer,'review-draft');
       const apiPlan = join(consumer, 'rooms.plan.json');
-      cpSync(join(repoRoot,'openspec','changes','add-declarative-api-plans','rooms-example.json'),apiPlan);
+      cpSync(join(repoRoot,'openspec','changes','archive','2026-12-10-add-declarative-api-plans','rooms-example.json'),apiPlan);
       const apiPreview = run(cmd, ['api-plan',apiPlan,'--preview'], {cwd:consumer,env});
       /** @type {unknown} */
       const rawApiResult = JSON.parse(apiPreview.stdout);
