@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "synthetic": true,
+  "hostModel": "qoder-generated-prior",
+  "approval": "explicit-three-round",
+  "planSHA256": "41e0567c67e905d3f7fea35fab4db7125ed898db36a483adffd5ed3486c5ede7",
+  "preflightRequests": 0,
+  "requests": 6,
+  "runs": [
+    {
+      "variant": "normal",
+      "status": "Passed",
+      "gate": "passed",
+      "evidence": 1,
+      "candidates": 0,
+      "elapsedMs": 1901,
+      "id": "run-01m9fr6wjjhrbwfgrwd6exd09f"
+    },
+    {
+      "variant": "fault",
+      "status": "Failed",
+      "gate": "blocked",
+      "evidence": 3,
+      "candidates": 1,
+      "elapsedMs": 2043,
+      "id": "run-01m9fr6yfvv5fqd6m3g2f7117x"
+    },
+    {
+      "variant": "recovered",
+      "status": "Passed",
+      "gate": "passed",
+      "evidence": 1,
+      "candidates": 0,
+      "elapsedMs": 1813,
+      "id": "run-01m9fr70cyc59e8xmyjyx0yzsx"
+    }
+  ],
+  "regression": "observed-recovery",
+  "historicalEvidenceUnchanged": true
+}
