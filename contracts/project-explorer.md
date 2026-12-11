@@ -135,3 +135,10 @@ Qoder CLI 1.0.46 的工程预验：空白 HOME、项目级 Skill 安装、隔离
 - `expectation-signing <独立预期成果摘要> <材料.json>`：材料仅含 `history`、`decision`、`reviewerId`、`issuedAtMs`、`expiresAtMs`、`nonce`，返回审阅文本与签名字节，不读取私钥。首次审核的历史为空数组。决策含 `action`、`text`、`sourceRef`；动作可取 `confirm|modify|reject|defer|requirement|characterize`，引用需求必须提供其 SHA-256 摘要（不验证原文，也不等同于确认预期）。独立审核者签署返回的字节，以 base64url 写入 `receipt.signature`，历史为按顺序排列的 `{decision,receipt}` 数组。
 - `expectation-check <独立预期成果摘要> <历史.json> --reviewer <ID> --public-key <PEM> [--head <外部独立保存的摘要>]`：按操作者独立取得的外部公钥验签，不建立生产信任。未给可信链头时，只证明提交的链有效，不证明它是最新历史。当前版本要求整条签署链仍在有效窗内；不支持跨审核身份轮换。业务预期确认与范围、计划准入、执行和采证明确定义为不同权限；待审决策不能进入门禁。
 - `target-review <材料.json>`：含 `version`、`target`（原目标预审配置）、`projectId`、`sessionId`、`roleId`、`validFrom`、`validUntil`、`maxTotalBytes`、`maxDurationMs`。时间使用 UTC ISO 毫秒格式。输出绑定材料，并不代表授权；传输保持关闭。
+
+### 将独立预期绑定到一个原生用例步骤
+1. 用 `prepare ... --basis <状态图摘要> --save` 产生原生草案。该步骤的声明必须引用相同状态图和该观察动作的起始状态。
+2. 用 `expectation-prepare <状态图摘要> <材料.json> --packet <草案摘要> --step <步骤ID> --save` 锁定已有草案。签署前核对显示的原生用例、版本、步骤和操作。旧版不带步骤定位的签署不得转用。
+3. 独立审核人签署，并从独立渠道取得其公钥及当前版本链头。用 `expectation-bind <预期摘要> <历史.json> --packet <草案摘要> --head <独立链头> --reviewer <ID> --public-key <PEM> [--save]` 重新验签并生成 `assertion-draft-view`。
+
+投影只替换这一步的预期，原始草案和观察不变，其他步骤不自动确认。它是带来源的独立草案视图，不会修改或登记正式用例，不能作为执行输入。保存的是当时的核验快照；回读不重新验签，不保证签名现在仍有效。CLI 无法验证操作者如何取得公钥和链头，也不建立生产信任根。

@@ -431,3 +431,63 @@ it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!==
         data:{stop:'complete',formalPassed:0}});
     }finally{rmSync(p,{recursive:true,force:true});}
   },30000);
+
+it('已验签预期只投影到原定草案和步骤，不改变另一断言或授予执行',()=>{
+  const p=fixture();
+  try{
+    const home={routeId:'home',roleId:'reader',viewportId:'pc',regions:['main'],controls:['c-1'],facets:['collapsed']};
+    write(p,'facts.json',{version:1,targetId:'synthetic-demo',maxStates:3,maxSteps:2,
+      observations:[home,{...home,controls:['c-1','c-2'],facets:['expanded']}],actions:['expand-disclosure-c-1']});
+    const source=call(p,['state-import','facts.json','--save']);
+    const graphId=text(source.artifactId);
+    const {checkpoint}=source.data as {checkpoint:{states:{stateId:string}[]}};
+    const stateId=checkpoint.states[0]?.stateId;
+    const inference='展开后展示下一层';
+    const draftInput={version:1,sourceId:'DOC-2',sources:[{id:'visible-origin',kind:'observation',locator:'state:'+stateId,digest:graphId},
+      {id:'wrong-origin',kind:'observation',locator:'state:'+checkpoint.states[1]?.stateId,digest:graphId}],
+      features:[{id:'menu',module:'navigation',title:'目录',sourceIds:['visible-origin','wrong-origin']}],
+      claims:[{id:'show-items',featureId:'menu',subject:'下层目录',statement:inference,sourceId:'visible-origin'},
+        {id:'check-title',featureId:'menu',subject:'标题',statement:'标题可读',sourceId:'wrong-origin'}],
+      cases:[{id:'case-menu',featureId:'menu',title:'展开目录',testType:'ui',category:'functional',priority:'high',
+        roleIds:['reader'],viewportIds:['pc'],steps:[{id:'expand',action:'展开目录',claimId:'show-items'},{id:'title',action:'读取标题',claimId:'check-title'}]}]};
+    write(p,'draft.json',draftInput);
+    const packet=call(p,['prepare','draft.json','--basis',graphId,'--save']);
+    const packetId=text(packet.artifactId);
+    const before=call(p,['show',packetId]);
+    const material={grouping:{version:1,features:[{moduleId:'navigation',featureId:'menu',anchors:[{stateId,controlId:'c-1'}]}]},
+      input:{expectationId:'menu-expect',projectId:'synthetic',caseId:'case-menu',moduleId:'navigation',featureId:'menu',edgeIndex:0,inference}};
+    write(p,'material.json',material);
+    const prep=['expectation-prepare',graphId,'material.json','--save'];
+    expect(()=>call(p,[...prep,'--packet',packetId,'--step','title'])).toThrow();
+    expect(()=>call(p,[...prep,'--packet',packetId,'--step','missing'])).toThrow();
+    expect(()=>call(p,[...prep,'--packet',packetId])).toThrow();
+    const pin=call(p,[...prep,'--packet',packetId,'--step','expand']);
+    expect(pin).toMatchObject({data:{caseStepBinding:{packetId,caseAssetId:'tc-case-menu',caseVersion:1,stepId:'expand',stepAction:'展开目录'}}});
+    const assetId=text(pin.artifactId);
+    const now=Date.now(),reviewerId='reviewer',decision={action:'modify',text:'展开后只展示可访问目录',sourceRef:'review-note'};
+    write(p,'signer.json',{history:[],decision,reviewerId,issuedAtMs:now-1000,expiresAtMs:now+120000,nonce:'c'.repeat(32)});
+    const signed=call(p,['expectation-signing',assetId,'signer.json']).data as {message:Record<string,unknown>;signingBytesBase64:string;reviewText:string};
+    expect(signed.reviewText).toContain('展开目录');
+    const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+    writeFileSync(join(p,'key.pem'),publicKey.export({type:'spki',format:'pem'}));
+    const args=['--reviewer',reviewerId,'--public-key','key.pem'];
+    const signature=sign(null,Buffer.from(signed.signingBytesBase64,'base64'),privateKey).toString('base64url');
+    write(p,'history.json',[{decision,receipt:{...signed.message,signature}}]);
+    const head=text((call(p,['expectation-check',assetId,'history.json',...args]).data as Record<string,unknown>).headDigest);
+    const bind=['expectation-bind',assetId,'history.json','--packet',packetId,...args];
+    expect(()=>call(p,bind)).toThrow();
+    expect(()=>call(p,[...bind,'--head',sha])).toThrow();
+    const projection=call(p,[...bind,'--head',head,'--save']);
+    expect(projection).toMatchObject({kind:'assertion-draft-view',authorization:'not-granted',executed:false,data:{
+      headDigest:head,reviewStatus:'draft-only',caseDraft:{id:'tc-case-menu',version:2,review:{status:'draft'},automation:{status:'none'},
+        steps:[{id:'expand',expected:decision.text},{id:'title',expected:'待人工确认：标题可读'}]},scopeAuthorization:'not-granted',
+      executionAuthorization:'not-granted',planAdmission:'not-granted',evidenceAuthorization:'not-granted',passed:0}});
+    expect(call(p,['show',text(projection.artifactId)])).toMatchObject({artifact:{kind:'assertion-draft-view'},assertionReview:'stored-not-reverified'});
+    expect(call(p,['show',packetId])).toEqual(before);
+    write(p,'draft.json',{...draftInput,cases:draftInput.cases.map(c=>({...c,title:'另一版用例'}))});
+    const otherId=text(call(p,['prepare','draft.json','--basis',graphId,'--save']).artifactId);
+    expect(()=>call(p,['expectation-bind',assetId,'history.json','--packet',otherId,...args,'--head',head])).toThrow();
+    write(p,'history.json',[{decision:{...decision,text:'不同规则'},receipt:{...signed.message,signature}}]);
+    expect(()=>call(p,[...bind,'--head',head])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},30000);

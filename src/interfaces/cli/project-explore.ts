@@ -1,5 +1,5 @@
 import { runSyntheticDynamicLab } from '../../adapters/playwright/synthetic-dynamic.js';
-import { prepareBusinessExpectation, prepareExpectationReview, verifyExpectationHistory } from '../../core/project-explorer/business-expectations.js';
+import { bindBusinessExpectation, prepareBusinessExpectation, prepareExpectationReview, verifyExpectationHistory } from '../../core/project-explorer/business-expectations.js';
 import { isSyntheticFormId, runSyntheticFormLab } from '../../adapters/playwright/synthetic-form-explorer.js';
 import { startExplorerLabBroker } from '../mcp/explorer-lab-broker.js';
 import { readExplorerLabManifest } from '../mcp/explorer-lab-client.js';
@@ -43,8 +43,9 @@ const help=[
   '  business-map <状态图摘要> <归类JSON> [--save]    校验业务地图的观察锚点',
   '  chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>   MCP 离线预审',
   '  scope-check-files <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <清单JSON> --plan-file <文件> --script-file <文件>   重算实际字节摘要',
-  '  expectation-prepare <状态图摘要> <材料JSON> [--save]  绑定观察及原始推断，生成待审预期',
+  '  expectation-prepare <状态图摘要> <材料JSON> [--packet <草案摘要> --step <步骤ID>] [--save]  绑定观察及原始推断，生成待审预期',
   '  expectation-signing <预期摘要> <材料JSON>          生成独立审签字节，不签名',
+  '  expectation-bind <预期摘要> <历史JSON> --packet <草案摘要> --head <摘要> --reviewer <ID> --public-key <PEM> [--save]   核验并投影单步骤草案',
   '  expectation-check <预期摘要> <历史JSON> --reviewer <ID> --public-key <PEM> [--head <摘要>]   独立验签，无执行授权',
   '  dynamic-lab <workshop|dispatch> --synthetic-only   真实 Chrome 验证合成表单事件',
   '  form-lab <delivery-method|training-format> --synthetic-only [--save]  合成原生选择、联动和校验观测',
@@ -150,13 +151,13 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
     'synthetic-only':{type:'boolean'},'lab-session':{type:'string'},
     help:{type:'boolean',short:'h'},json:{type:'boolean'},project:{type:'string'},save:{type:'boolean'},
     'plan-file':{type:'string'},'script-file':{type:'string'},'mcp-proposal':{type:'string'},archive:{type:'string'},
-    inputs:{type:'string'},head:{type:'string'},reviewer:{type:'string'},'public-key':{type:'string'},plan:{type:'string'},basis:{type:'string'},defensive:{type:'string'},openapi:{type:'string'},format:{type:'string'},out:{type:'string'},
+    inputs:{type:'string'},head:{type:'string'},packet:{type:'string'},step:{type:'string'},reviewer:{type:'string'},'public-key':{type:'string'},plan:{type:'string'},basis:{type:'string'},defensive:{type:'string'},openapi:{type:'string'},format:{type:'string'},out:{type:'string'},
   }});}catch{io.stderr(help);return ExitCode.Usage;}
   const [op,one,two,...extra]=parsed.positionals,{project='.',save,basis,defensive,openapi,format,out}=parsed.values;
   if(parsed.values.help){io.stdout(help);return ExitCode.Success;}
   if(extra.length||!op){io.stderr(help);return ExitCode.Usage;}
   const optionSets:Record<string,readonly string[]>={'form-lab':['synthetic-only','project','save'],'browser-lab-start':['synthetic-only'],'browser-lab-status':[],'qoder-lab-config':['lab-session'],route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],'observation-drafts':['project','save'],'interaction-drafts':['project','save'],'target-preview':[],'target-review':[],
-    'dynamic-lab':['synthetic-only'],'expectation-prepare':['project','save'],'expectation-signing':['project'],'expectation-check':['project','reviewer','public-key','head'],
+    'dynamic-lab':['synthetic-only'],'expectation-prepare':['project','save','packet','step'],'expectation-bind':['project','save','packet','head','reviewer','public-key'],'expectation-signing':['project'],'expectation-check':['project','reviewer','public-key','head'],
     'chrome-bridge-preflight':['mcp-proposal','archive'],'scope-check-files':['project','reviewer','public-key','plan','plan-file','script-file'],index:['project','save'],delta:['project'],prepare:['project','save','basis','defensive'],
     'blackbox-plan':['project','save'],'page-import':['project','save'],'api-plan':['project','save','openapi'],scope:['project','save'],'scope-signing':['project'],'scope-check':['project','reviewer','public-key'],
     'scope-handoff':['project','reviewer','public-key','plan'],show:['project'],
@@ -164,7 +165,7 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
   const allowed=optionSets[op];
   if(!allowed||Object.keys(parsed.values).some(x=>x!=='json'&&!allowed.includes(x))){io.stderr(help);return ExitCode.Usage;}
   const emit=(data:object)=>io.stdout(JSON.stringify({authorization:'not-granted',executed:false,...data},null,parsed.values.json?0:2)+'\n');
-  const output=(kind:'index'|'packet'|'scope'|'page-plan'|'api-plan'|'page-graph'|'state-graph'|'business-map'|'observation-drafts'|'interaction-drafts'|'business-expectation',data:unknown,projectDir=project)=>{
+  const output=(kind:'index'|'packet'|'scope'|'page-plan'|'api-plan'|'page-graph'|'state-graph'|'business-map'|'observation-drafts'|'interaction-drafts'|'business-expectation'|'assertion-draft-view',data:unknown,projectDir=project)=>{
     emit({kind,data,...(save?{artifactId:saveExplorerArtifact(projectDir,kind,data)}:{})});
   };
   try{
@@ -177,7 +178,10 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
       const graph=resumeBlackboxGraph(prior.checkpoint,str(prior.digest));
       const m=asRecord(bytesToJson(loadReviewFile(two,64*1024)));
       if(Object.keys(m).sort().join(',')!=='grouping,input')return fail();
-      output('business-expectation',prepareBusinessExpectation(graph.checkpoint,one,m.grouping,m.input));
+      const {packet,step}=parsed.values;
+      if((packet===undefined)!==(step===undefined)||packet===''||step==='')return fail();
+      output('business-expectation',prepareBusinessExpectation(graph.checkpoint,one,m.grouping,m.input,
+        packet&&step?{packet:stored(project,packet,'packet'),stepId:step}:undefined));
     }else if(op==='expectation-signing'&&one&&two&&!save){
       const asset=stored(project,one,'business-expectation').data;
       const m=asRecord(bytesToJson(loadReviewFile(two,256*1024)));
@@ -186,6 +190,12 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
         typeof issuedAtMs!=='number'||typeof expiresAtMs!=='number')return fail();
       emit({kind:op,productionTrustEstablished:false,data:prepareExpectationReview(asset,history,decision,
         str(reviewerId),issuedAtMs,expiresAtMs,str(nonce))});
+    }else if(op==='expectation-bind'&&one&&two&&parsed.values.packet&&parsed.values.head&&parsed.values.reviewer&&parsed.values['public-key']){
+      const asset=stored(project,one,'business-expectation').data;
+      const packet=stored(project,parsed.values.packet,'packet');
+      const trust={reviewerId:parsed.values.reviewer,publicKeyPem:loadReviewFile(parsed.values['public-key'],1024).toString('utf8')};
+      output('assertion-draft-view',bindBusinessExpectation(asset,packet,bytesToJson(loadReviewFile(two,256*1024)),
+        trust,Date.now(),parsed.values.head));
     }else if(op==='expectation-check'&&one&&two&&!save&&parsed.values.reviewer&&parsed.values['public-key']){
       const asset=stored(project,one,'business-expectation').data;
       const trust={reviewerId:parsed.values.reviewer,publicKeyPem:loadReviewFile(parsed.values['public-key'],1024).toString('utf8')};
@@ -317,7 +327,8 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
         actualPlanOrScriptBytesVerified:op==='scope-check-files',data});
     }else if(op==='show'&&one&&!two){
       const a=stored(project,one);
-      emit({artifact:a.kind==='scope-receipt'?{id:a.id,kind:a.kind,scopeReview:'stored-not-reverified'}:a});
+      emit({artifact:a.kind==='scope-receipt'?{id:a.id,kind:a.kind,scopeReview:'stored-not-reverified'}:a,
+        ...(a.kind==='assertion-draft-view'?{assertionReview:'stored-not-reverified'}:{})});
     }
     else if(op==='export'&&one&&!two&&format&&out){
       if(basename(out)!==out||!out.endsWith('.'+(format==='outline'?'json':format)))return fail();

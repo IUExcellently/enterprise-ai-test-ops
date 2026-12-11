@@ -39,3 +39,5 @@ description: 用于“帮我测试这个网址”“探索这个系统”“根�
 
 ### 业务预期与目标意图交接
 `expectation-prepare` 保留观察与推断，`expectation-signing` 只生产材料，`expectation-check` 才可核验独立审签。不能以该回执替代范围、计划准入、执行或采证。不要自签；未经核验仍为待审。动态工程入口只接固定合成数据，不是原生宿主 MCP。目标可用 `target-review` 做更完整的离线送审，不用其他工具绕过未开放的传输。
+
+需要把已审核预期关联原生用例时，先用 `expectation-prepare --packet ... --step ...` 锁定目标，再从独立审核者取得回执、公钥及头摘要，用 `expectation-bind` 核验。结果只是一条步骤的草案视图，不自动合并、执行或采证。
