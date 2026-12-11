@@ -45,9 +45,11 @@ const REQUIRED_IN_INSTALL = [
   'dist/adapters/playwright/ui-layout.js',
   ...PUBLIC_UI_TYPES,
   'skills/testops-web-sit/SKILL.md',
+  'skills/testops-project-explorer/SKILL.md',
   'contracts/api-plan.schema.json',
   'contracts/README.md',
   'contracts/table-consumer.md',
+  'contracts/project-explorer.md',
   ...SCHEMA_FILES.map((f) => `schemas/${f}`),
   'LICENSE',
   'README.md',
@@ -111,7 +113,7 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-consumer', 'table-core-preflight', 'table-batch-preflight', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-consumer', 'table-core-preflight', 'table-batch-preflight', 'project-explore', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
   }
@@ -331,6 +333,21 @@ function main() {
         assert(result.status === 0, '安装包 setup 失败：' + (result.stderr || result.stdout).slice(0,1000));
         assert(existsSync(join(consumer,'.testops')) === apply, 'setup 预演或实际写入状态错误');
       }
+      const explorerName='testops-project-explorer';
+      const explorerPreview=run(cmd,['project-explore','blackbox-plan','inert-fixture.invalid','--json'],{cwd:consumer,env});
+      assert(explorerPreview.status===0&&explorerPreview.stdout.includes('"requests":0')&&
+        explorerPreview.stdout.includes('"authorization":"not-granted"'),'已安装探索命令没有返回零请求待审核入口');
+      d.push('已安装项目探索命令可从纯域名作零请求黑盒预审。');
+
+      /** @type {[string,string[],string][]} */
+      const explorerSteps= [['install',['--dry-run'],'planned'],['install',[],'installed'],['install',[],'present'],['status',[],'present'],['uninstall',['--apply'],'removed']];
+      for(const [mode,flags,state] of explorerSteps){
+        const invocation=run(cmd,['skills',String(mode),'--project',consumer,'--tool','codex','--skill',explorerName,'--json',...flags],{cwd:consumer,env});
+        /** @type {unknown} */
+        const receipt=invocation.status===0 ? JSON.parse(invocation.stdout) : undefined;
+        assert(receipt!==null && typeof receipt==='object' && 'state' in receipt && receipt.state===state,'安装包探索 Skill 生命周期失败：'+mode);
+      }
+      assert(existsSync(join(consumer,'.agents','skills','testops-web-sit','SKILL.md')),'探索 Skill 生命周期影响原有 Skill');
       const casesCsv = join(consumer,"cases.csv"), casesMap = join(consumer,"mapping.json"), casesDraft = join(consumer,"cases-draft");
       cpSync(join(repoRoot,"examples","spreadsheet-market","cases.csv"),casesCsv);
       cpSync(join(repoRoot,"examples","spreadsheet-market","mapping.json"),casesMap);

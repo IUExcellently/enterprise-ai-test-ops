@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 export const folders = { codex: '.agents', claude: '.claude', kiro: '.kiro', qoder: '.qoder' };
 const marker = '.testops-managed-v2';
 const legacy = '.testops-managed-v1';
-const packaged = fileURLToPath(new URL('../../../skills/testops-web-sit/SKILL.md', import.meta.url));
+export const skillNames = ['testops-web-sit', 'testops-project-explorer'];
+export function isSkillName(value) { return skillNames.some(name => name === value); }
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 function regular(path, limit) {
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -20,9 +21,12 @@ function regular(path, limit) {
         closeSync(fd);
     }
 }
-export function projectSkill(tool, project, mode, dryRun, apply = false) {
+export function projectSkill(tool, project, mode, dryRun, apply = false, skillName = 'testops-web-sit') {
+    if (!isSkillName(skillName))
+        throw Error('不支持的 Skill 名称');
+    const packaged = fileURLToPath(new URL('../../../skills/' + skillName + '/SKILL.md', import.meta.url));
     const root = resolve(project);
-    const relative = [folders[tool], 'skills', 'testops-web-sit', 'SKILL.md'].join('/');
+    const relative = [folders[tool], 'skills', skillName, 'SKILL.md'].join('/');
     const target = join(root, relative), dir = dirname(target), parent = dirname(dir);
     const stamp = join(dir, marker);
     if (!lstatSync(root).isDirectory() || realpathSync(root) !== root || root === parse(root).root || root === realpathSync(homedir()))

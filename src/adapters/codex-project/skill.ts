@@ -8,7 +8,9 @@ export const folders={codex:'.agents',claude:'.claude',kiro:'.kiro',qoder:'.qode
 export type SkillTool=keyof typeof folders;
 const marker='.testops-managed-v2';
 const legacy='.testops-managed-v1';
-const packaged=fileURLToPath(new URL('../../../skills/testops-web-sit/SKILL.md',import.meta.url));
+export const skillNames=['testops-web-sit','testops-project-explorer'] as const;
+export type SkillName=typeof skillNames[number];
+export function isSkillName(value:unknown):value is SkillName{return skillNames.some(name=>name===value);}
 const digest=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 
 function regular(path:string,limit:number){
@@ -20,9 +22,11 @@ function regular(path:string,limit:number){
   }finally{closeSync(fd);}
 }
 
-export function projectSkill(tool:SkillTool, project:string,mode:'install'|'status'|'uninstall',dryRun:boolean,apply=false){
+export function projectSkill(tool:SkillTool, project:string,mode:'install'|'status'|'uninstall',dryRun:boolean,apply=false,skillName:SkillName='testops-web-sit'){
+  if(!isSkillName(skillName))throw Error('不支持的 Skill 名称');
+  const packaged=fileURLToPath(new URL('../../../skills/'+skillName+'/SKILL.md',import.meta.url));
   const root=resolve(project);
-  const relative=[folders[tool],'skills','testops-web-sit','SKILL.md'].join('/');
+  const relative=[folders[tool],'skills',skillName,'SKILL.md'].join('/');
   const target=join(root,relative),dir=dirname(target),parent=dirname(dir);
   const stamp=join(dir,marker);
   if(!lstatSync(root).isDirectory() || realpathSync(root)!==root || root===parse(root).root || root===realpathSync(homedir()))throw Error('需要既存项目的规范路径；不接受全局目录或符号链接。');

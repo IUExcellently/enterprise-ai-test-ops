@@ -28,6 +28,17 @@ describe('项目接入',()=>{
     expect(again.data?.steps.find((s:{id:string})=>s.id==='skill-apply')?.result.state).toBe('present');
     expect(readdirSync(root).sort()).toEqual(['.agents','.testops']);
   });
+  it('选择探索 Skill 不隐式安装 web-sit，拒绝路径输入且保留已有文件',()=>{
+    const name='testops-project-explorer';
+    expect(invoke(['--apply','--skill','../else']).code).toBe(2);
+    expect(invoke(['--skill',name,'--skill',name]).code).toBe(2);
+    expect(invoke(['--skill',name]).code).toBe(0);expect(readdirSync(root)).toEqual([]);
+    expect(invoke(['--apply','--skill',name]).code).toBe(0);
+    const target=join(root,'.agents','skills',name,'SKILL.md');
+    expect(existsSync(target)).toBe(true);expect(existsSync(join(root,'.agents','skills','testops-web-sit'))).toBe(false);
+    writeFileSync(target,'保留改动');expect(invoke(['--apply','--skill',name]).code).toBe(1);
+    expect(readFileSync(target,'utf8')).toBe('保留改动');
+  });
   it('任一侧预检冲突时不先写另一侧',()=>{
     const d=join(root,'.agents','skills','testops-web-sit');mkdirSync(d,{recursive:true});writeFileSync(join(d,'SKILL.md'),'保留');
     expect(invoke(['--apply']).code).toBe(1);

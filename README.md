@@ -121,6 +121,10 @@ testops table-core-preflight ./input.json --json
 
 已安装命令 `testops table-core-consumer` 可以准备待审用例，并在独立签名授权下复用正式 Core 执行和门禁。仅首轮受信 macOS 部署、固定本机合成场景；准备、审核、执行和报告步骤见[随包试用手册](contracts/table-consumer.md)。不支持真实企业地址或外部脚本。
 
+## 项目探索与黑盒待审（Alpha.5 开发）
+
+`testops-project-explorer` 可以在宿主里按自然语言发起只读分析。已实现有界源码索引、域名/API 零请求预审、结构化业务地图、待审用例和批量范围草案。没有源码也能开始；当前行为不会自动变成业务预期。用法与输入见[随包项目探索指南](contracts/project-explorer.md)。受信合成黑盒地图不是真实宿主验收，普通 CLI 不开放执行或采证许可。
+
 ## 声明式合成表单测试
 
 ```bash

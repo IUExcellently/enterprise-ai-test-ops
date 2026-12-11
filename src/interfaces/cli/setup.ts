@@ -1,12 +1,12 @@
 import { constants,accessSync,statSync } from 'node:fs';
 import { delimiter,isAbsolute,join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { folders,projectSkill,type SkillTool } from '../../adapters/codex-project/skill.js';
+import { folders,projectSkill,isSkillName,type SkillName,type SkillTool } from '../../adapters/codex-project/skill.js';
 import { diagnose,initialize } from '../../adapters/local-bootstrap/project.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 import type { CliContext,CliIo } from './io.js';
 
-const usage='testops setup --project <既存项目目录> --tool codex|claude|kiro|qoder [--profile core|web] [--dry-run|--apply] [--json]';
+const usage='testops setup --project <既存项目目录> --tool codex|claude|kiro|qoder [--skill testops-web-sit|testops-project-explorer] [--profile core|web] [--dry-run|--apply] [--json]';
 const binaries={codex:'codex',claude:'claude',kiro:'kiro-cli',qoder:'qodercli'} as const;
 
 // 仅检查文件元数据；不执行 PATH 中的程序、项目脚本或包管理器。
@@ -19,17 +19,17 @@ function onPath(name:string){
 }
 
 export function runSetup(argv:readonly string[],ctx:CliContext,io:CliIo):ExitCode{
-  let project:string,tool:SkillTool,profile:'core'|'web',apply:boolean,json:boolean;
+  let project:string,selected:SkillName,tool:SkillTool,profile:'core'|'web',apply:boolean,json:boolean;
   try{
     const {values,tokens}=parseArgs({args:[...argv],tokens:true,options:{
-      project:{type:'string'},tool:{type:'string'},profile:{type:'string'},apply:{type:'boolean'},
+      project:{type:'string'},tool:{type:'string'},skill:{type:'string'},profile:{type:'string'},apply:{type:'boolean'},
       'dry-run':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
     }});
     if(values.help){io.stdout(usage+'\n默认只读。仅接入已安装 CLI，不安装软件或启动浏览器。\n');return ExitCode.Success;}
     const keys=tokens.filter(t=>t.kind==='option').map(t=>t.name);
     if(new Set(keys).size!==keys.length || !values.project?.trim() || !values.tool || !Object.hasOwn(folders,values.tool) ||
       (values.profile!==undefined && values.profile!=='core' && values.profile!=='web') || (values.apply && values['dry-run']))throw Error();
-    project=values.project;tool=values.tool as SkillTool;profile=values.profile??'core';apply=!!values.apply;json=!!values.json;
+    project=values.project;const requested=values.skill??'testops-web-sit';if(!isSkillName(requested))throw Error();selected=requested;tool=values.tool as SkillTool;profile=values.profile??'core';apply=!!values.apply;json=!!values.json;
   }catch{io.stderr('用法：'+usage+'\n');return ExitCode.Usage;}
 
   const steps:{id:string;ok:boolean;result?:unknown;error?:string}[]=[];
@@ -38,7 +38,7 @@ export function runSetup(argv:readonly string[],ctx:CliContext,io:CliIo):ExitCod
     catch(e){steps.push({id,ok:false,error:e instanceof Error?e.message:'操作失败'});return undefined;}
   }
   const init=step('init-preview',()=>initialize(project,true));
-  const skill=step('skill-preview',()=>projectSkill(tool,project,'install',true));
+  const skill=step('skill-preview',()=>projectSkill(tool,project,'install',true,false,selected));
   const doctor=step('doctor-before',()=>diagnose(project,profile));
   const binary=binaries[tool];
   const runtime={node:process.version,npmExecutableOnPath:onPath('npm'),hostExecutable:binary,hostExecutableOnPath:onPath(binary),hostInvocation:'unverified',browserLaunch:'unverified'};
@@ -50,10 +50,10 @@ export function runSetup(argv:readonly string[],ctx:CliContext,io:CliIo):ExitCod
   // 宿主 CLI 不在 PATH 不等同于 IDE 未安装；仅报告，不据此声称宿主已识别。
   if(apply && blockers.length===0){
     if(!step('init-apply',()=>initialize(project,false)))blockers.push('初始化中断；保留现场。');
-    else if(!step('skill-apply',()=>projectSkill(tool,project,'install',false)))blockers.push('Skill 写入中断；保留已初始化的测试区。');
+    else if(!step('skill-apply',()=>projectSkill(tool,project,'install',false,false,selected)))blockers.push('Skill 写入中断；保留已初始化的测试区。');
     else{
       const after=step('doctor-after',()=>diagnose(project,profile));
-      const installed=step('skill-status',()=>projectSkill(tool,project,'status',false));
+      const installed=step('skill-status',()=>projectSkill(tool,project,'status',false,false,selected));
       if(after?.checks.find(c=>c.id==='project')?.status!=='ready' || installed?.state!=='present')blockers.push('写入后回读未通过。');
     }
   }

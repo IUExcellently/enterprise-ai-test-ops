@@ -41,9 +41,11 @@
     "contracts/api-plan.schema.json",
     "contracts/README.md",
     "contracts/table-consumer.md",
+    "contracts/project-explorer.md",
     "types/playwright-ui-occlusion.d.ts",
     "types/playwright-ui-layout.d.ts",
     "skills/testops-web-sit/SKILL.md",
+    "skills/testops-project-explorer/SKILL.md",
     "LICENSE",
     "README.md",
     "CHANGELOG.md"

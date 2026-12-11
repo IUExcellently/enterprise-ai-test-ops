@@ -30,6 +30,18 @@ describe.each(Object.keys(folders) as SkillTool[])('%s 隔离项目安装与卸�
   let root:string;
   beforeEach(()=>{root=realpathSync(mkdtempSync(join(tmpdir(),'adapter-')));});
   afterEach(()=>rmSync(root,{recursive:true,force:true}));
+  it('探索 Skill 与原 Skill 分开管理，不把安装当成宿主发现',()=>{
+    const explorer='testops-project-explorer';
+    const call=(mode:'install'|'status'|'uninstall',dry=false,apply=false)=>projectSkill(tool,root,mode,dry,apply,explorer);
+    expect(call('install',true).state).toBe('planned');expect(readdirSync(root)).toEqual([]);
+    const legacy=projectSkill(tool,root,'install',false);
+    const added=call('install');expect(added.path).toBe(folders[tool]+'/skills/'+explorer+'/SKILL.md');
+    expect(readFileSync(join(root,added.path))).toEqual(readFileSync(new URL('../../../skills/testops-project-explorer/SKILL.md',import.meta.url)));
+    expect(call('status').runtimeDiscovery).toBe('unverified');expect(call('install').state).toBe('present');
+    expect(call('uninstall',false,true).state).toBe('removed');expect(projectSkill(tool,root,'status',false).state).toBe('present');
+    expect(legacy.path).not.toBe(added.path);call('install');writeFileSync(join(root,added.path),'用户维护');
+    expect(()=>call('uninstall',false,true)).toThrow();expect(readFileSync(join(root,added.path),'utf8')).toBe('用户维护');
+  });
   it('只使用对应项目目录，预览不写，明确执行才卸载，不移除共享目录',()=>{
     expect(projectSkill(tool,root,'install',true).state).toBe('planned');
     expect(readdirSync(root)).toEqual([]);

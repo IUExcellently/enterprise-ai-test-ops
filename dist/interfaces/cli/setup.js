@@ -1,10 +1,10 @@
 import { constants, accessSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { folders, projectSkill } from '../../adapters/codex-project/skill.js';
+import { folders, projectSkill, isSkillName } from '../../adapters/codex-project/skill.js';
 import { diagnose, initialize } from '../../adapters/local-bootstrap/project.js';
 import { ExitCode } from '../../shared/exit-codes.js';
-const usage = 'testops setup --project <既存项目目录> --tool codex|claude|kiro|qoder [--profile core|web] [--dry-run|--apply] [--json]';
+const usage = 'testops setup --project <既存项目目录> --tool codex|claude|kiro|qoder [--skill testops-web-sit|testops-project-explorer] [--profile core|web] [--dry-run|--apply] [--json]';
 const binaries = { codex: 'codex', claude: 'claude', kiro: 'kiro-cli', qoder: 'qodercli' };
 // 仅检查文件元数据；不执行 PATH 中的程序、项目脚本或包管理器。
 function onPath(name) {
@@ -23,10 +23,10 @@ function onPath(name) {
     }));
 }
 export function runSetup(argv, ctx, io) {
-    let project, tool, profile, apply, json;
+    let project, selected, tool, profile, apply, json;
     try {
         const { values, tokens } = parseArgs({ args: [...argv], tokens: true, options: {
-                project: { type: 'string' }, tool: { type: 'string' }, profile: { type: 'string' }, apply: { type: 'boolean' },
+                project: { type: 'string' }, tool: { type: 'string' }, skill: { type: 'string' }, profile: { type: 'string' }, apply: { type: 'boolean' },
                 'dry-run': { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }
             } });
         if (values.help) {
@@ -38,6 +38,10 @@ export function runSetup(argv, ctx, io) {
             (values.profile !== undefined && values.profile !== 'core' && values.profile !== 'web') || (values.apply && values['dry-run']))
             throw Error();
         project = values.project;
+        const requested = values.skill ?? 'testops-web-sit';
+        if (!isSkillName(requested))
+            throw Error();
+        selected = requested;
         tool = values.tool;
         profile = values.profile ?? 'core';
         apply = !!values.apply;
@@ -60,7 +64,7 @@ export function runSetup(argv, ctx, io) {
         }
     }
     const init = step('init-preview', () => initialize(project, true));
-    const skill = step('skill-preview', () => projectSkill(tool, project, 'install', true));
+    const skill = step('skill-preview', () => projectSkill(tool, project, 'install', true, false, selected));
     const doctor = step('doctor-before', () => diagnose(project, profile));
     const binary = binaries[tool];
     const runtime = { node: process.version, npmExecutableOnPath: onPath('npm'), hostExecutable: binary, hostExecutableOnPath: onPath(binary), hostInvocation: 'unverified', browserLaunch: 'unverified' };
@@ -76,11 +80,11 @@ export function runSetup(argv, ctx, io) {
     if (apply && blockers.length === 0) {
         if (!step('init-apply', () => initialize(project, false)))
             blockers.push('初始化中断；保留现场。');
-        else if (!step('skill-apply', () => projectSkill(tool, project, 'install', false)))
+        else if (!step('skill-apply', () => projectSkill(tool, project, 'install', false, false, selected)))
             blockers.push('Skill 写入中断；保留已初始化的测试区。');
         else {
             const after = step('doctor-after', () => diagnose(project, profile));
-            const installed = step('skill-status', () => projectSkill(tool, project, 'status', false));
+            const installed = step('skill-status', () => projectSkill(tool, project, 'status', false, false, selected));
             if (after?.checks.find(c => c.id === 'project')?.status !== 'ready' || installed?.state !== 'present')
                 blockers.push('写入后回读未通过。');
         }

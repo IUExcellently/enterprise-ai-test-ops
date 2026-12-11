@@ -1,0 +1,220 @@
+import { parseArgs } from 'node:util';
+import { basename } from 'node:path';
+import { indexExplorerProject, diffExplorerIndexes } from '../../adapters/project-explorer/index.js';
+import { readExplorerArtifact, saveExplorerArtifact, writeExplorerExport } from '../../adapters/project-explorer/storage.js';
+import { prepareExplorerCases } from '../../core/project-explorer/index.js';
+import { preparePageExploration, validatePageGraph } from '../../core/project-page-exploration/index.js';
+import { prepareProjectScope } from '../../core/project-scope-review/index.js';
+import { prepareDefensiveReview } from '../../core/defensive-review/index.js';
+import { parseAssetBytes } from '../../core/assets/index.js';
+import { digestTableBytes } from '../../core/table-intake/review.js';
+import { csvCell } from '../../core/table-results/index.js';
+import { writeResultWorkbook } from '../../core/table-results/xlsx.js';
+import { ExitCode } from '../../shared/exit-codes.js';
+import { loadReviewFile } from './review-bundle.js';
+const help = [
+    '用法：testops project-explore <操作> [参数]',
+    '  index [目录] [--save]                        只读有界源码索引；可显式保存',
+    '  delta <索引摘要> [--project <目录>]            对照现在和保存的源码索引',
+    '  blackbox-plan <URL> [--project <目录>] [--save] 页面入口待审核；不打开浏览器',
+    '  page-import <计划JSON> <页面地图JSON> [--save]  核对有界观察结构；不是执行证据',
+    '  api-plan <URL> [--openapi <JSON>] [--save]     仅分析显式契约；不调用接口',
+    '  prepare <宿主草案JSON> [--basis <摘要>] [--defensive <JSON>] [--save]   校验业务地图和用例草案',
+    '  scope <草案摘要> <选择JSON> [--save]            生成待签范围；不授予授权',
+    '  show <成果摘要> [--project <目录>]               复核并读回保存的成果',
+    '  export <草案摘要> --format json|outline|csv|xlsx|md --out <新文件名>   单独导出待审用例',
+    '除 index 可直接指定目录外，均可用 --project 指定本地成果归属。无授权、无网络、无业务运行。',
+].join('\n') + '\n';
+const fail = (s = 'project-explore-invalid-input') => { throw Error(s); };
+const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const list = (v) => Array.isArray(v) ? v : fail();
+const str = (v) => typeof v === 'string' ? v : fail();
+const bytesToJson = (bytes) => {
+    const r = parseAssetBytes(bytes, 'project-explore.json', 'json');
+    return r.ok ? r.value : fail();
+};
+function stored(project, id, kind) {
+    const a = readExplorerArtifact(project, id);
+    if (kind && a.kind !== kind)
+        return fail();
+    return a;
+}
+function asRecord(v) { return record(v) ? v : fail(); }
+function entryTarget(raw) {
+    // 裸域名只规范化为待审 HTTPS URL；不解析 DNS 或连接。
+    return /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/u.test(raw) && raw.length <= 253 ?
+        'https://' + raw.toLowerCase() + '/' : raw;
+}
+function commandApi(origin, openapi) {
+    // 服务地址只是研究输入；不探测地址、不猜测 OpenAPI 位置、不访问服务器。
+    const u = new URL(entryTarget(origin));
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.hash || u.search ||
+        /[%\\]/u.test(u.pathname) || origin.length > 512)
+        return fail();
+    const target = u.origin + u.pathname;
+    if (!openapi)
+        return { target, operations: [], unknown: ['未提供 OpenAPI；不能确定接口或业务预期'], authorization: 'not-granted' };
+    const bytes = loadReviewFile(openapi, 1024 * 1024), d = asRecord(bytesToJson(bytes));
+    if (typeof d.openapi !== 'string' || !/^3\.[01]\.\d+$/u.test(d.openapi))
+        return fail();
+    const paths = Object.entries(asRecord(d.paths));
+    if (paths.length > 512)
+        return fail();
+    let omittedPaths = 0, omittedOperations = 0;
+    const operations = paths.flatMap(([path, value]) => {
+        if (!/^\/(?:[A-Za-z0-9_-]+|\{[A-Za-z0-9_-]+\})?(?:\/(?:[A-Za-z0-9_-]+|\{[A-Za-z0-9_-]+\}))*$/u.test(path) ||
+            path.length > 192 || !record(value)) {
+            omittedPaths++;
+            return [];
+        }
+        return Object.entries(value).flatMap(([m, v]) => {
+            if (['get', 'head', 'options', 'post', 'patch', 'put', 'delete'].includes(m) && record(v))
+                return [{ method: m.toUpperCase(), path, qualification: 'contract-only', authorized: false }];
+            omittedOperations++;
+            return [];
+        });
+    });
+    return { target, contractDigest: digestTableBytes(bytes), operations, omittedPaths, omittedOperations, unknown: ['未观察服务行为', '依赖、认证和写入效果均未核验'],
+        authorization: 'not-granted' };
+}
+function defaultDefensivePlan(draft, basis) {
+    // 只声明已看到的资料类型，不反推控制是否有效、缺失或可利用。未知项也纳入人工待审清单。
+    const candidates = new Set();
+    if (draft.packet.cases.some(c => c.testType === 'ui' || c.testType === 'e2e') || basis?.kind === 'page-graph')
+        candidates.add('browser-output');
+    if (draft.packet.cases.some(c => c.roleIds.length > 0))
+        candidates.add('roles');
+    if (draft.packet.cases.some(c => c.hasSideEffects === true))
+        candidates.add('mutation');
+    if (basis?.kind === 'index' && basis.data.facts.some(f => f.kind === 'manager' || f.kind === 'package'))
+        candidates.add('dependencies');
+    const most = JSON.stringify({ version: 1, sourceDigest: draft.digest, inventoryDigest: basis?.id ?? draft.digest,
+        surfaces: [...candidates].sort().map(surface => ({ surface, present: true })), facts: [] });
+    return prepareDefensiveReview(most);
+}
+function packetRecord(data) {
+    const typed = asRecord(data);
+    return asRecord(typed.packet);
+}
+function packetCases(data) {
+    const p = packetRecord(data);
+    return list(p.cases).map(asRecord);
+}
+function exportPacket(data, format) {
+    if (format === 'json' || format === 'outline')
+        return Buffer.from(JSON.stringify(format === 'json' ? data : asRecord(asRecord(data).outline), null, 2) + '\n');
+    const rows = [['用例 ID', '草案资产', '业务模块/功能', '标题', '类别', '优先级', '操作与逐项预期', '状态']];
+    for (const c of packetCases(data)) {
+        const rawSteps = list(c.steps).map(asRecord);
+        rows.push([str(c.id), typeof c.assetId === 'string' ? c.assetId : '', typeof c.featureId === 'string' ? c.featureId : '',
+            str(c.title), typeof c.category === 'string' ? c.category : '', typeof c.priority === 'string' ? c.priority : '',
+            rawSteps.map(x => [x.action, x.expected ?? x.claimId].filter(v => typeof v === 'string').join('：')).join('\n'), '待审核']);
+    }
+    if (format === 'xlsx')
+        return writeResultWorkbook(rows);
+    if (format === 'csv')
+        return Buffer.from('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n');
+    if (format === 'md')
+        return Buffer.from('# 项目用例草案\n\n待审核，非执行许可。\n\n' + rows.slice(1).map(row => row.map(col => String(col).replace(/[<>&`|]/gu, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '`': '&#96;', '|': '&#124;' }[ch] ?? ch)).replace(/\s+/gu, ' ')).join(' · ')).join('\n') + '\n');
+    return fail();
+}
+/** 一律离线。由宿主显式提供结构化草案；CLI 不调用模型，不启动被测代码。 */
+export async function runProjectExplore(argv, io) {
+    let parsed;
+    try {
+        parsed = parseArgs({ args: [...argv], allowPositionals: true, options: {
+                help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' }, project: { type: 'string' }, save: { type: 'boolean' },
+                basis: { type: 'string' }, defensive: { type: 'string' }, openapi: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' },
+            } });
+    }
+    catch {
+        io.stderr(help);
+        return ExitCode.Usage;
+    }
+    const [op, one, two, ...extra] = parsed.positionals, { project = '.', save, basis, defensive, openapi, format, out } = parsed.values;
+    if (parsed.values.help) {
+        io.stdout(help);
+        return ExitCode.Success;
+    }
+    if (extra.length || !op) {
+        io.stderr(help);
+        return ExitCode.Usage;
+    }
+    const optionSets = { index: ['project', 'save'], delta: ['project'], prepare: ['project', 'save', 'basis', 'defensive'],
+        'blackbox-plan': ['project', 'save'], 'page-import': ['project', 'save'], 'api-plan': ['project', 'save', 'openapi'], scope: ['project', 'save'], show: ['project'],
+        export: ['project', 'format', 'out'] };
+    const allowed = optionSets[op];
+    if (!allowed || Object.keys(parsed.values).some(x => x !== 'json' && !allowed.includes(x))) {
+        io.stderr(help);
+        return ExitCode.Usage;
+    }
+    const emit = (data) => io.stdout(JSON.stringify({ authorization: 'not-granted', executed: false, ...data }, null, parsed.values.json ? 0 : 2) + '\n');
+    const output = (kind, data, projectDir = project) => {
+        emit({ kind, data, ...(save ? { artifactId: saveExplorerArtifact(projectDir, kind, data) } : {}) });
+    };
+    try {
+        if (op === 'index' && !two) {
+            if (one && parsed.values.project)
+                return fail();
+            const root = one ?? project;
+            output('index', indexExplorerProject(root), root);
+        }
+        else if (op === 'delta' && one && !two) {
+            // JSON 字节已由内容地址和存储边界核验；差异接口仍要求版本与索引字段有效。
+            const prev = stored(project, one, 'index').data;
+            emit({ kind: 'delta', data: diffExplorerIndexes(prev, indexExplorerProject(project)) });
+        }
+        else if (op === 'blackbox-plan' && one && !two)
+            output('page-plan', preparePageExploration(entryTarget(one)));
+        else if (op === 'page-import' && one && two) {
+            const plan = bytesToJson(loadReviewFile(one, 32 * 1024));
+            const graph = await validatePageGraph(plan, bytesToJson(loadReviewFile(two, 256 * 1024)));
+            output('page-graph', { shape: 'validated', observationTrust: 'not-attested', formal: false, graph });
+        }
+        else if (op === 'api-plan' && one && !two)
+            output('api-plan', commandApi(one, openapi));
+        else if (op === 'prepare' && one && !two) {
+            const previous = basis ? stored(project, basis) : undefined;
+            if (previous && !['index', 'page-plan', 'api-plan', 'page-graph'].includes(previous.kind))
+                return fail();
+            const draft = prepareExplorerCases(loadReviewFile(one, 1024 * 1024), new Date().toISOString());
+            const safeguards = defensive ? prepareDefensiveReview(loadReviewFile(defensive, 16 * 1024).toString('utf8')) : defaultDefensivePlan(draft, previous);
+            const files = previous?.kind === 'index' ? new Map(previous.data.files.map(x => [x.path, x.digest])) : new Map();
+            const sourceChecks = draft.packet.sources.map(source => {
+                const pinned = files.get(source.locator.replace(/:\d+(?:-\d+)?$/u, ''));
+                if (pinned && pinned !== source.digest)
+                    return fail('project-explore-source-digest-mismatch');
+                const observed = source.kind === 'observation' && previous?.kind === 'page-graph' && previous.id === source.digest;
+                return { id: source.id, state: pinned ? 'indexed-bytes-match' : observed ? 'page-graph-linked-unattested' : 'declared-only' };
+            });
+            output('packet', { packet: draft.packet, digest: draft.digest, outline: draft.outline, summary: draft.summary, sourceChecks,
+                assets: draft.entries.map(e => ({ path: e.path, value: bytesToJson(e.bytes) })),
+                basis: previous ? { id: previous.id, kind: previous.kind } : null, defensive: safeguards });
+        }
+        else if (op === 'scope' && one && two) {
+            const a = stored(project, one, 'packet');
+            output('scope', prepareProjectScope(a.id, packetCases(a.data).map(c => str(c.id)), bytesToJson(loadReviewFile(two, 64 * 1024))));
+        }
+        else if (op === 'show' && one && !two) {
+            const a = stored(project, one);
+            emit({ artifact: a.kind === 'scope-receipt' ? { id: a.id, kind: a.kind, scopeReview: 'stored-not-reverified' } : a });
+        }
+        else if (op === 'export' && one && !two && format && out) {
+            if (basename(out) !== out || !out.endsWith('.' + (format === 'outline' ? 'json' : format)))
+                return fail();
+            const a = stored(project, one, 'packet');
+            writeExplorerExport(project, out, exportPacket(a.data, format));
+            emit({ path: '.testops/explorer/exports/' + out, artifactId: a.id });
+        }
+        else {
+            io.stderr(help);
+            return ExitCode.Usage;
+        }
+        return ExitCode.Success;
+    }
+    catch (e) {
+        const message = e instanceof Error && /^[a-z0-9-]{3,80}$/u.test(e.message) ? e.message : 'project-explore-rejected';
+        emit({ outcome: 'rejected', reason: message });
+        return ExitCode.Failure;
+    }
+}
