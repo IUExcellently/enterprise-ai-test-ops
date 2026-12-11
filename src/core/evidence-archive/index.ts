@@ -28,6 +28,8 @@ function allowed(x: unknown, runId?: string): x is string {
   return !!artifact && isValidAssetId('ExecutionRecord',artifact[1]!);
 }
 export const SCENARIO_BINDING_PATH = 'web-scenario-binding.txt';
+export const TABLE_BINDING_PATH = 'table-core-binding.txt';
+const sidecar = (path: unknown) => path === SCENARIO_BINDING_PATH || path === TABLE_BINDING_PATH;
 function entries(input: unknown, runId?: string, binding?: string): Entry[] {
   if (!Array.isArray(input) || input.length === 0 || input.length > LIMIT.files) throw new Error('条目数无效');
   const files = new Set<string>(), directories = new Map<string, string>();
@@ -36,7 +38,7 @@ function entries(input: unknown, runId?: string, binding?: string): Entry[] {
   for (const item of input) {
     if (!object(item) || Object.keys(item).sort().join(',') !== 'digest,path,size') throw new Error('条目字段无效');
     const { path, digest, size } = item;
-    const bound = !!runId && !!binding && path === SCENARIO_BINDING_PATH && digest === binding && typeof size === 'number' && size > 0 && size <= 2048;
+    const bound = !!runId && !!binding && sidecar(path) && digest === binding && typeof size === 'number' && size > 0 && size <= 2048;
     if ((!allowed(path, runId) && !bound) || typeof path !== 'string' || !hash(digest) || typeof size !== 'number' || !Number.isSafeInteger(size) ||
       size < 0 || size > LIMIT.file || (total += size) > LIMIT.total) throw new Error('路径、摘要或容量无效');
     const key = path.toLowerCase();
@@ -66,7 +68,7 @@ export function archiveFingerprint(bytes: Uint8Array): string {
   }
   const id=v.runId;
   const items = entries(v.entries, v.version === 2 ? id : undefined, binding);
-  if (binding && !items.some(e => e.path === SCENARIO_BINDING_PATH && e.digest === binding)) throw new Error('缺少受绑定的旁车');
+  if (binding && items.filter(e => sidecar(e.path) && e.digest === binding).length !== 1) throw new Error('缺少受绑定的旁车');
   if (v.version === 2 && !items.some(e=>e.path === id + '.json' && e.digest === v.sourceDigest)) throw new Error('源运行记录未绑定');
   return contentDigest({ version: v.version, runId: v.runId, sourceDigest: v.sourceDigest, entries: items, ...(binding ? {bindingDigest:binding} : {}) });
 }

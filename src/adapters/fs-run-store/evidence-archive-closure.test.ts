@@ -94,3 +94,44 @@ it.each(['missing','legacy','unlabelled','wrongDigest','wrongRun','unknownKey','
     writeFileSync(runFile,JSON.stringify(record));
     expect(()=>rehearseFormalClosure(root)).toThrow();
   });
+
+function tableFixture() {
+  const root=fixture(), file=join(root,'table-core-binding.txt'), runFile=join(root,RUN_ID+'.json');
+  const run=JSON.parse(readFileSync(runFile,'utf8')) as TestRun;
+  const side={version:1,runId:RUN_ID,executionDigest:hashOf('执行'),fixtureDigest:hashOf('夹具'),runnerDigest:hashOf('执行器'),
+    evidencePolicyDigest:hashOf('策略'),sourceDigest:hashOf('工作表'),round:2};
+  const raw=JSON.stringify(side), pin={path:'table-core-binding.txt',size:raw.length,digest:hashOf(raw)};
+  run.labels=['supervised-table-core'];
+  run.execution={engine:{name:'playwright-core',version:'1.65.2'},scripts:[
+    {path:'table-core-plan.json',size:4,digest:hashOf('plan')},{path:'table-core-config.json',size:4,digest:hashOf('conf')},pin]};
+  writeFileSync(file,raw); writeFileSync(runFile,JSON.stringify(run));
+  return {root,file,runFile,run,side,pin,raw};
+}
+it('表格副本独立恢复并从恢复字节复验；归档漂移不准恢复',()=>{
+  const {root,raw}=tableFixture(), archive=root+'-archive',restored=root+'-restored', closed=rehearseFormalClosure(root);
+  copySyntheticArchive('archive',root,archive,closed.manifest,closed.fingerprint);
+  renameSync(root,root+'-moved');
+  copySyntheticArchive('restore',archive,restored,closed.manifest,closed.fingerprint);
+  expect(rehearseFormalClosure(join(restored,'data'),closed.closureDigest)).toEqual(closed);
+  const under=(r:string)=>join(r,'data','table-core-binding.txt');
+  expect(readFileSync(under(restored),'utf8')).toBe(raw);
+  writeFileSync(under(archive),raw.replace('"round":2','"round":3'));
+  expect(()=>copySyntheticArchive('restore',archive,restored+'-bad',closed.manifest,closed.fingerprint)).toThrow();
+});
+it.each(['missing','unlabelled','unbound','duplicate','size','hash','cross','version','round','malformed','extra','mixed'])(
+  '表格旁车缺失、伪造及混合场景拒绝：%s',fault=>{
+    const {root,file,runFile,run,side,pin}=tableFixture();
+    if(fault==='missing')unlinkSync(file);
+    else if(fault==='unlabelled')run.labels=[];
+    else if(fault==='unbound')run.execution!.scripts!.pop();
+    else if(fault==='duplicate')run.execution!.scripts!.push(pin);
+    else if(fault==='size')pin.size++;
+    else if(fault==='hash')pin.digest=hashOf('其他内容');
+    else if(fault==='mixed')writeFileSync(join(root,'web-scenario-binding.txt'),'{}');
+    else {
+      const other=JSON.stringify({...side,...(fault==='cross'?{runId:'run-'+'0'.repeat(26)}:fault==='version'?{version:2}:
+        fault==='round'?{round:4}:fault==='malformed'?{sourceDigest:'sha256:bad'}:{unexpected:true})});
+      pin.size=other.length;pin.digest=hashOf(other);writeFileSync(file,other);
+    }
+    writeFileSync(runFile,JSON.stringify(run));expect(()=>rehearseFormalClosure(root)).toThrow();
+});

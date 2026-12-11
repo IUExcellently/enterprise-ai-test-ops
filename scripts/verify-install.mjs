@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { checkPackageDocs } from './check-package-docs.mjs';
@@ -347,6 +347,36 @@ function main() {
       const caseValidation=run(cmd,["validate",join(casesDraft,"assets"),"--json"],{cwd:consumer,env});
       assert(caseValidation.status===0 && sha256(casesCsv)===beforeCases,"安装包导入资产无效或修改原始表格");
       d.push("独立消费者已从安装包运行 CSV 预演、实际导入及 validate；源摘要不变，不产生运行记录。");
+      // 使用公开合成夹具产生全新工作簿，随后只调用已经安装到独立前缀的 CLI。
+      const configuredPython = process.env.TESTOPS_XLSX_PYTHON;
+      const pythonPaths = configuredPython ? [configuredPython] : process.platform === 'win32'
+        ? [resolve(process.env.SystemRoot ?? 'C:/Windows', 'py.exe')]
+        : ['/opt/homebrew/bin/python3','/usr/local/bin/python3','/usr/bin/python3'];
+      const python = pythonPaths.find(path => isAbsolute(path) && existsSync(path));
+      if (!python) {
+        assert(!configuredPython, '明确指定的 TESTOPS_XLSX_PYTHON 不是可用的绝对路径');
+        d.push('XLSX 独立安装验证：跳过，未找到可选 Python 3；不得计为 XLSX 验收通过。');
+      } else {
+        const xlsx = join(consumer,'synthetic.xlsx'), map = join(consumer,'xlsx-map.json'), draft = join(consumer,'xlsx-draft');
+        const make = run(python,[...(process.platform==='win32' && python.toLowerCase().endsWith('\\py.exe')?['-3']:[]),
+          '-I','-S','-B',join(repoRoot,'examples','spreadsheet-market','create-workbook.py'),xlsx,map],{cwd:consumer,env});
+        assert(make.status===0,'生成独立合成 XLSX 失败：'+make.stderr.slice(0,500));
+        const inputHash=sha256(xlsx), mapHash=sha256(map);
+        for (const apply of [false,true]) {
+          const r=run(cmd,['import-cases',xlsx,'--mapping',map,'--json',...(apply?['--out',draft,'--apply']:[])],
+            {cwd:consumer,env:{...env,TESTOPS_XLSX_PYTHON:python}});
+          assert(r.status===0,'安装包 XLSX 导入失败：'+(r.stdout||r.stderr).slice(0,1000));
+          /** @type {unknown} */
+          const rawXlsx=JSON.parse(r.stdout);
+          const result=/** @type {{dryRun:boolean,summary:{includedRows:number,excludedSteps:number,approved:boolean,executable:boolean}}} */(rawXlsx);
+          assert(result.dryRun===!apply && result.summary.includedRows===1 && result.summary.excludedSteps===1 &&
+            result.summary.approved===false && result.summary.executable===false && existsSync(draft)===apply,
+            'XLSX 预演写入、草案缺失或范围不符');
+        }
+        assert(run(cmd,['validate',join(draft,'assets'),'--json'],{cwd:consumer,env}).status===0 &&
+          sha256(xlsx)===inputHash && sha256(map)===mapHash,'XLSX 草案资产无效或修改原始输入');
+        d.push('XLSX 独立安装验证：预演、实际导入及 validate 通过；工作簿与映射 SHA-256 不变，草案未经批准且不可执行。');
+      }
       const skill = readFileSync(join(consumer,'.agents','skills','testops-web-sit','SKILL.md'),'utf8');
       const blocks = [...skill.matchAll(/^```json\r?\n([\s\S]*?)^```/gm)].map((m) => m[1]);
       assert(blocks.length === 2 && blocks[0] && blocks[1], '独立安装的 Skill 缺少完整的两个合成输入样例');

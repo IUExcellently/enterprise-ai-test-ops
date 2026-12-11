@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer,type Server } from 'node:http';
 import { once } from 'node:events';
-import { mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync } from 'node:fs';
+import { mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename,join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,8 @@ import { chromium } from 'playwright-core';
 import { expect,it,vi } from 'vitest';
 import type * as Module from './table-core-formal-run.js';
 import { prepareTableCases,readCsv } from '../../core/table-intake/index.js';
+import { rehearseFormalClosure } from '../../adapters/fs-run-store/evidence-archive-closure.js';
+import { copySyntheticArchive } from '../../adapters/fs-run-store/evidence-archive.js';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { compareRegression } from '../../core/assessment/regression.js';
 import { renderTableResults } from '../../core/table-results/index.js';
@@ -95,6 +97,17 @@ it.skipIf(process.env.TESTOPS_TABLE_CORE_PROBE!=='1'||process.platform==='win32'
       expect(compareRegression(oldScan,newScan,input.caseId,config,proofs).outcome).toBe("observed-recovery");
     expect(compareRegression(oldScan,newScan,input.caseId,"desktop",[proofs[1],proofs[0]]).outcome).toBe("inconclusive");
     expect(readFileSync(root)).toEqual(preserved);expect(escaped).toBe(0);
+    // 只移动本测试所创建的目录，确保恢复不借用原件。
+    const rehearsal=rehearseFormalClosure(failed.dir),archive=join(dir,"archive"),restored=join(dir,"restored");
+    copySyntheticArchive("archive",failed.dir,archive,rehearsal.manifest,rehearsal.fingerprint);
+    renameSync(failed.dir,join(dir,"removed-original"));
+    copySyntheticArchive("restore",archive,restored,rehearsal.manifest,rehearsal.fingerprint);
+    const restoredData=join(restored,"data");
+    expect(rehearseFormalClosure(restoredData).fingerprint).toBe(rehearsal.fingerprint);
+    expect(readFileSync(join(restoredData,failed.runId+".json"))).toEqual(preserved);
+    const archivedProof=readFileSync(join(restoredData,"table-core-binding.txt"));
+    for(const config of ["desktop","mobile"])
+      expect(compareRegression(scanAssetPath(restoredData),newScan,input.caseId,config,[archivedProof,proofs[1]]).outcome).toBe("observed-recovery");
     await expect(trial(3)).rejects.toThrow();
   }finally{rmSync(dir,{recursive:true,force:true});}
 },65000);

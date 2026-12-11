@@ -3,7 +3,7 @@ import { lstatSync, opendirSync, realpathSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { contentDigest, indexAssets } from '../../core/assets/index.js';
 import { parseAssetBytes } from '../../core/assets/parse.js';
-import { archiveFingerprint, SCENARIO_BINDING_PATH } from '../../core/evidence-archive/index.js';
+import { archiveFingerprint, SCENARIO_BINDING_PATH, TABLE_BINDING_PATH } from '../../core/evidence-archive/index.js';
 import { assess } from '../../core/assessment/model.js';
 import { scanAssetPath } from '../fs-asset-source/index.js';
 const no = (s) => { throw new Error(s); };
@@ -34,7 +34,7 @@ export function rehearseFormalClosure(root, expected) {
         }
         else {
             if (!s.isFile() || s.nlink !== 1n || s.size > 32n * 1024n ** 2n || files.size >= 256 ||
-                (p === SCENARIO_BINDING_PATH ? s.size > 2048n : !/^(?:run-[a-z0-9]+\.json|snapshot\/[A-Za-z0-9_-]+@[0-9]+\.(?:json|ya?ml)|executions\/exe-[a-z0-9]+\.json|evidence\/ev-[a-z0-9]+\.json|artifacts\/(?:[A-Za-z0-9_-]+\/){1,2}[A-Za-z0-9_-][A-Za-z0-9._-]*)$/.test(p)))
+                ((p === SCENARIO_BINDING_PATH || p === TABLE_BINDING_PATH) ? s.size > 2048n : !/^(?:run-[a-z0-9]+\.json|snapshot\/[A-Za-z0-9_-]+@[0-9]+\.(?:json|ya?ml)|executions\/exe-[a-z0-9]+\.json|evidence\/ev-[a-z0-9]+\.json|artifacts\/(?:[A-Za-z0-9_-]+\/){1,2}[A-Za-z0-9_-][A-Za-z0-9._-]*)$/.test(p)))
                 no('未知文件、链接或超限');
             total += Number(s.size);
             if (total > 128 * 1024 ** 2)
@@ -60,6 +60,28 @@ export function rehearseFormalClosure(root, expected) {
     const web = run.execution?.declarativeWeb, anchor = web?.scenarioBinding;
     if (scenario !== !!anchor || scenario !== files.has(SCENARIO_BINDING_PATH))
         no('旁车、原生锚点和正式场景标签不一致');
+    const table = run.labels?.includes('supervised-table-core') === true;
+    const scripts = run.execution?.scripts ?? [];
+    const tablePins = scripts.filter(s => s.path === TABLE_BINDING_PATH);
+    const tablePin = tablePins[0];
+    if (table !== files.has(TABLE_BINDING_PATH) || tablePins.length !== Number(table) ||
+        (table && (scenario || web || run.execution?.engine.name !== 'playwright-core' ||
+            scripts.map(s => s.path).sort().join(',') !== 'table-core-binding.txt,table-core-config.json,table-core-plan.json')))
+        no('表格旁车、执行入口或原生锚点不一致');
+    if (tablePin) {
+        const raw = readFileSync(join(root, TABLE_BINDING_PATH)), digest = sha(raw);
+        const parsed = parseAssetBytes(raw, TABLE_BINDING_PATH, 'json');
+        if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value))
+            throw new Error('表格旁车格式无效');
+        const item = parsed.value;
+        const hashes = ['executionDigest', 'fixtureDigest', 'runnerDigest', 'evidencePolicyDigest', 'sourceDigest'];
+        if (digest !== tablePin.digest || raw.length !== tablePin.size ||
+            Object.keys(item).sort().join(',') !== [...hashes, 'runId', 'round', 'version'].sort().join(',') ||
+            item.version !== 1 || item.runId !== run.id || typeof item.round !== 'number' || ![1, 2, 3].includes(item.round) ||
+            hashes.some(k => typeof item[k] !== 'string' || item[k].length !== 71 || !/^sha256:[a-f0-9]{64}$/.test(item[k])))
+            no('表格旁车与本次运行锚点不符');
+        inventory.set(TABLE_BINDING_PATH, { digest, size: raw.length });
+    }
     if (anchor) {
         const raw = readFileSync(join(root, SCENARIO_BINDING_PATH)), digest = sha(raw);
         const parsed = parseAssetBytes(raw, SCENARIO_BINDING_PATH, 'json');
@@ -119,6 +141,6 @@ export function rehearseFormalClosure(root, expected) {
     const closureDigest = contentDigest({ runId: run.id, entries });
     if (expected !== undefined && expected !== closureDigest)
         no('与独立预演指纹不符');
-    const manifest = Buffer.from(JSON.stringify({ version: 2, ...(anchor ? { bindingDigest: anchor.digest } : {}), runId: run.id, sourceDigest: inventory.get(run.id + '.json').digest, entries }));
+    const manifest = Buffer.from(JSON.stringify({ version: 2, ...((anchor || tablePin) ? { bindingDigest: (anchor ?? tablePin).digest } : {}), runId: run.id, sourceDigest: inventory.get(run.id + '.json').digest, entries }));
     return { runId: run.id, entries, closureDigest, copyReady: true, manifest, fingerprint: archiveFingerprint(manifest) };
 }
