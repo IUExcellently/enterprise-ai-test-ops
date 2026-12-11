@@ -353,3 +353,81 @@ it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('实际 Chrome 合成选
     expect(first?.source.change).toHaveProperty('addedFacets',['missing-first','option-one']);
   }finally{rmSync(p,{recursive:true,force:true});}
 },30000);
+
+it('独立预期命令跨进程核对图锚点与签名；不能借回执授权测试',()=>{
+  const p=fixture();
+  try{
+    const base={routeId:'home',roleId:'reader',viewportId:'pc',regions:['main'],controls:['c-1']};
+    write(p,'facts.json',{version:1,targetId:'synthetic-demo',maxStates:3,maxSteps:2,
+      observations:[{...base,facets:['collapsed']},{...base,facets:['expanded'],controls:['c-1','c-2']}],
+      actions:['expand-disclosure-c-1']});
+    const graph=call(p,['state-import','facts.json','--save']);
+    const digest=text(graph.artifactId);
+    const {checkpoint}=graph.data as {checkpoint:{states:{stateId:string}[]}};
+    const inference='展开后显示下一层目录';
+    const material={grouping:{version:1,features:[{moduleId:'menu',featureId:'expand',
+      anchors:[{stateId:checkpoint.states[0]?.stateId,controlId:'c-1'}]}]},
+      input:{expectationId:'expect-menu',projectId:'synthetic',caseId:'case-menu',moduleId:'menu',featureId:'expand',edgeIndex:0,inference}};
+    write(p,'material.json',material);
+    const asset=call(p,['expectation-prepare',digest,'material.json','--save']);
+    expect(asset).toMatchObject({kind:'business-expectation',data:{initialStatus:'pending',originalInference:inference,
+      originalObservation:{sourceDigest:digest,controlId:'c-1'}}});
+    const id=text(asset.artifactId);
+    const now=Date.now();
+    const decision={action:'modify',text:'只显示可访问的下一层目录',sourceRef:'review-note'};
+    write(p,'signer.json',{history:[],decision,reviewerId:'reviewer',issuedAtMs:now-1000,
+      expiresAtMs:now+120000,nonce:'c'.repeat(32)});
+    const signing=call(p,['expectation-signing',id,'signer.json']).data as {message:Record<string,unknown>;signingBytesBase64:string};
+    const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+    writeFileSync(join(p,'reviewer.pem'),publicKey.export({type:'spki',format:'pem'}));
+    const signature=sign(null,Buffer.from(signing.signingBytesBase64,'base64'),privateKey).toString('base64url');
+    const receipt={...signing.message,signature};
+    write(p,'history.json',[{decision,receipt}]);
+    const args=['expectation-check',id,'history.json','--reviewer','reviewer','--public-key','reviewer.pem'];
+    expect(call(p,args)).toMatchObject({authorization:'not-granted',executed:false,productionTrustEstablished:false,data:{
+      revision:1,status:'modified-confirmed',confirmedBusinessExpectation:true,historyVerification:'verified',
+      expectationText:decision.text,asset:{originalInference:inference},executionAuthorization:'not-granted',
+      scopeAuthorization:'not-granted',evidenceAuthorization:'not-granted',planAdmission:'not-granted',passed:0}});
+    const head=text((call(p,args).data as Record<string,unknown>).headDigest);
+    expect(call(p,[...args,'--head',head])).toMatchObject({data:{headDigest:head,revision:1}});
+    write(p,'history.json',[]);
+    expect(()=>call(p,[...args,'--head',head])).toThrow();
+    write(p,'history.json',[{decision:{...decision,text:'篡改'},receipt}]);
+    expect(()=>call(p,args)).toThrow();
+    write(p,'material.json',{...material,input:{...material.input,edgeIndex:9}});
+    expect(()=>call(p,['expectation-prepare',digest,'material.json'])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+
+it('目标待审材料明确无网络、范围签署和运行授权',()=>{
+  const p=fixture();
+  try{
+    const review={version:1,target:{version:1,entry:'https://fixture.example.test/',assetOrigins:[],apiOrigins:[],
+      maxRequests:3,maxResponseBytes:2048},projectId:'catalog',sessionId:'session-1',roleId:'guest',
+      validFrom:'2026-12-11T10:00:00.000Z',validUntil:'2026-12-11T10:03:00.000Z',maxTotalBytes:8192,maxDurationMs:20000};
+    write(p,'review.json',review);
+    expect(call(p,['target-review','review.json'])).toMatchObject({authorization:'not-granted',executed:false,
+      data:{proposedAction:'observe-only',reviewStatus:'unsigned-proposal',status:'blocked-no-transport',
+        executionAuthorized:false,networkRequests:0}});
+    write(p,'review.json',{...review,allowExecution:true});
+    expect(()=>call(p,['target-review','review.json'])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+
+it('动态事件工程入口拒绝未明示合成、其他目标与写入参数',()=>{
+  const p=fixture();
+  try{
+    expect(()=>call(p,['dynamic-lab','workshop'])).toThrow();
+    expect(()=>call(p,['dynamic-lab','https://example.invalid/','--synthetic-only'])).toThrow();
+    expect(()=>call(p,['dynamic-lab','dispatch','--synthetic-only','--save'])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')(
+  '实际 CLI 运行无 IP 网络的动态合成夹具，结果不计正式测试',()=>{
+    const p=fixture();
+    try{
+      const result=call(p,['dynamic-lab','workshop','--synthetic-only']);
+      expect(result).toMatchObject({kind:'dynamic-lab',authorization:'not-granted',executed:false,
+        data:{stop:'complete',formalPassed:0}});
+    }finally{rmSync(p,{recursive:true,force:true});}
+  },30000);

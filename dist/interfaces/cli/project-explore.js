@@ -1,3 +1,5 @@
+import { runSyntheticDynamicLab } from '../../adapters/playwright/synthetic-dynamic.js';
+import { prepareBusinessExpectation, prepareExpectationReview, verifyExpectationHistory } from '../../core/project-explorer/business-expectations.js';
 import { isSyntheticFormId, runSyntheticFormLab } from '../../adapters/playwright/synthetic-form-explorer.js';
 import { startExplorerLabBroker } from '../mcp/explorer-lab-broker.js';
 import { readExplorerLabManifest } from '../mcp/explorer-lab-client.js';
@@ -10,6 +12,7 @@ import { explorerInputKinds, routeExplorerIntent } from '../../core/project-expl
 import { appendBlackboxObservation, buildBlackboxGraph, resumeBlackboxGraph } from '../../core/project-blackbox-graph/index.js';
 import { inspectChromeMcpBridge } from '../../core/chrome-exploration/bridge-admission.js';
 import { prepareObservedInteractionDrafts } from '../../core/project-explorer/observed-interaction-drafts.js';
+import { prepareTargetReview } from '../../core/project-explorer/target-review.js';
 import { prepareTargetPreview } from '../../core/project-explorer/target-preview.js';
 import { prepareObservationDrafts } from '../../core/project-explorer/observation-drafts.js';
 import { prepareObservedBusinessMap } from '../../core/project-explorer/observed-business-map.js';
@@ -32,11 +35,16 @@ const help = [
     '  state-append <成果摘要> <新观察JSON> [--save]     追加已取得的观察，不回放浏览器',
     '  state-resume <成果摘要>                         读取检查点；不继承授权或回放',
     '  interaction-drafts <状态图摘要> <归类JSON> [--save]   从已记录的具体动作与前后状态生成待审设计',
+    '  target-review <目标审核材料JSON>                  绑定会话、角色、时效和预算；不授予访问',
     '  target-preview <目标配置JSON>                    离线规范化目标，尚不能执行',
     '  observation-drafts <状态图摘要> <归类JSON> [--save]   根据具体观察控件生成待审用例',
     '  business-map <状态图摘要> <归类JSON> [--save]    校验业务地图的观察锚点',
     '  chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>   MCP 离线预审',
     '  scope-check-files <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <清单JSON> --plan-file <文件> --script-file <文件>   重算实际字节摘要',
+    '  expectation-prepare <状态图摘要> <材料JSON> [--save]  绑定观察及原始推断，生成待审预期',
+    '  expectation-signing <预期摘要> <材料JSON>          生成独立审签字节，不签名',
+    '  expectation-check <预期摘要> <历史JSON> --reviewer <ID> --public-key <PEM> [--head <摘要>]   独立验签，无执行授权',
+    '  dynamic-lab <workshop|dispatch> --synthetic-only   真实 Chrome 验证合成表单事件',
     '  form-lab <delivery-method|training-format> --synthetic-only [--save]  合成原生选择、联动和校验观测',
     '  browser-lab-start --synthetic-only            前台启动一次性本地浏览器实验服务',
     '  browser-lab-status <会话清单>                  检查清单有效期，不连接或使用会话',
@@ -148,7 +156,7 @@ function exportPacket(data, format) {
         return Buffer.from('# 项目用例草案\n\n待审核，非执行许可。\n\n' + rows.slice(1).map(row => row.map(col => String(col).replace(/[<>&`|]/gu, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '`': '&#96;', '|': '&#124;' }[ch] ?? ch)).replace(/\s+/gu, ' ')).join(' · ')).join('\n') + '\n');
     return fail();
 }
-/** 一律离线。由宿主显式提供结构化草案；CLI 不调用模型，不启动被测代码。 */
+/** 离线业务资料与显式固定合成实验分离；不调用模型或执行真实目标。 */
 export async function runProjectExplore(argv, io, signal) {
     let parsed;
     try {
@@ -156,7 +164,7 @@ export async function runProjectExplore(argv, io, signal) {
                 'synthetic-only': { type: 'boolean' }, 'lab-session': { type: 'string' },
                 help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' }, project: { type: 'string' }, save: { type: 'boolean' },
                 'plan-file': { type: 'string' }, 'script-file': { type: 'string' }, 'mcp-proposal': { type: 'string' }, archive: { type: 'string' },
-                inputs: { type: 'string' }, reviewer: { type: 'string' }, 'public-key': { type: 'string' }, plan: { type: 'string' }, basis: { type: 'string' }, defensive: { type: 'string' }, openapi: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' },
+                inputs: { type: 'string' }, head: { type: 'string' }, reviewer: { type: 'string' }, 'public-key': { type: 'string' }, plan: { type: 'string' }, basis: { type: 'string' }, defensive: { type: 'string' }, openapi: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' },
             } });
     }
     catch {
@@ -172,7 +180,8 @@ export async function runProjectExplore(argv, io, signal) {
         io.stderr(help);
         return ExitCode.Usage;
     }
-    const optionSets = { 'form-lab': ['synthetic-only', 'project', 'save'], 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [],
+    const optionSets = { 'form-lab': ['synthetic-only', 'project', 'save'], 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [], 'target-review': [],
+        'dynamic-lab': ['synthetic-only'], 'expectation-prepare': ['project', 'save'], 'expectation-signing': ['project'], 'expectation-check': ['project', 'reviewer', 'public-key', 'head'],
         'chrome-bridge-preflight': ['mcp-proposal', 'archive'], 'scope-check-files': ['project', 'reviewer', 'public-key', 'plan', 'plan-file', 'script-file'], index: ['project', 'save'], delta: ['project'], prepare: ['project', 'save', 'basis', 'defensive'],
         'blackbox-plan': ['project', 'save'], 'page-import': ['project', 'save'], 'api-plan': ['project', 'save', 'openapi'], scope: ['project', 'save'], 'scope-signing': ['project'], 'scope-check': ['project', 'reviewer', 'public-key'],
         'scope-handoff': ['project', 'reviewer', 'public-key', 'plan'], show: ['project'],
@@ -187,7 +196,36 @@ export async function runProjectExplore(argv, io, signal) {
         emit({ kind, data, ...(save ? { artifactId: saveExplorerArtifact(projectDir, kind, data) } : {}) });
     };
     try {
-        if (op === 'form-lab' && one && !two && parsed.values['synthetic-only'] === true && isSyntheticFormId(one)) {
+        if (op === 'dynamic-lab' && one && !two && !save && parsed.values['synthetic-only'] === true && (one === 'workshop' || one === 'dispatch')) {
+            const result = await runSyntheticDynamicLab(one, signal);
+            emit({ kind: op, data: result });
+            if (result.stop !== 'complete')
+                return ExitCode.Failure;
+        }
+        else if (op === 'expectation-prepare' && one && two) {
+            const prior = asRecord(stored(project, one, 'state-graph').data);
+            const graph = resumeBlackboxGraph(prior.checkpoint, str(prior.digest));
+            const m = asRecord(bytesToJson(loadReviewFile(two, 64 * 1024)));
+            if (Object.keys(m).sort().join(',') !== 'grouping,input')
+                return fail();
+            output('business-expectation', prepareBusinessExpectation(graph.checkpoint, one, m.grouping, m.input));
+        }
+        else if (op === 'expectation-signing' && one && two && !save) {
+            const asset = stored(project, one, 'business-expectation').data;
+            const m = asRecord(bytesToJson(loadReviewFile(two, 256 * 1024)));
+            const { history, decision, reviewerId, issuedAtMs, expiresAtMs, nonce } = m;
+            if (Object.keys(m).sort().join(',') !== 'decision,expiresAtMs,history,issuedAtMs,nonce,reviewerId' ||
+                typeof issuedAtMs !== 'number' || typeof expiresAtMs !== 'number')
+                return fail();
+            emit({ kind: op, productionTrustEstablished: false, data: prepareExpectationReview(asset, history, decision, str(reviewerId), issuedAtMs, expiresAtMs, str(nonce)) });
+        }
+        else if (op === 'expectation-check' && one && two && !save && parsed.values.reviewer && parsed.values['public-key']) {
+            const asset = stored(project, one, 'business-expectation').data;
+            const trust = { reviewerId: parsed.values.reviewer, publicKeyPem: loadReviewFile(parsed.values['public-key'], 1024).toString('utf8') };
+            emit({ kind: op, trust: 'operator-supplied-key', productionTrustEstablished: false,
+                data: verifyExpectationHistory(asset, bytesToJson(loadReviewFile(two, 256 * 1024)), trust, Date.now(), parsed.values.head) });
+        }
+        else if (op === 'form-lab' && one && !two && parsed.values['synthetic-only'] === true && isSyntheticFormId(one)) {
             const result = await runSyntheticFormLab(one, signal);
             const artifactId = save && result.graph && result.stop === 'complete' ? saveExplorerArtifact(project, 'state-graph', { ...result.graph, observationTrust: 'synthetic-engineering-only', formal: false }) : undefined;
             emit({ kind: op, data: result, ...(artifactId ? { artifactId } : {}) });
@@ -251,6 +289,9 @@ export async function runProjectExplore(argv, io, signal) {
             const prior = asRecord(stored(project, one, 'state-graph').data);
             const state = resumeBlackboxGraph(prior.checkpoint, str(prior.digest));
             emit({ kind: 'state-resume', artifactId: one, data: state, authorizationInherited: false, observationTrust: 'not-attested', formal: false });
+        }
+        else if (op === 'target-review' && one && !two) {
+            emit({ kind: op, data: prepareTargetReview(bytesToJson(loadReviewFile(one, 64 * 1024))) });
         }
         else if (op === 'target-preview' && one && !two) {
             emit({ kind: op, data: prepareTargetPreview(bytesToJson(loadReviewFile(one, 64 * 1024))) });

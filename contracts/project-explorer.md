@@ -128,3 +128,10 @@ Qoder CLI 1.0.46 的工程预验：空白 HOME、项目级 Skill 安装、隔离
 `testops project-explore form-lab <delivery-method|training-format> --synthetic-only --json` 用独立 Chrome 观察两个固定合成场景。只在固定单选控件选定允许的合成选项，回读关联字段的实际显示与浏览器可见必填状态，然后恢复占位项。页面资源只在内存提供，无提交表单、脚本或真实数据；普通项目、用户 URL、通用填写、自定义控件与脚本动作不支持。这里的离线是浏览器上下文隔离和内存路由，不新增生产网络沙箱。
 
 可加 `--save` 保存完成后的匿名状态图，再按具体控件和状态交接 `interaction-drafts`。差异是合成观察，不是正确业务预期，不产生正式通过或执行许可。未发生的字段行为不得作为真实证据。MCP 尚不提供通用表单动作。
+
+### 动态合成实验、独立预期与目标待审
+- `dynamic-lab workshop|dispatch --synthetic-only`：仅运行安装包内固定合成文档，使用实际浏览器标准选择事件观察状态。没有 MCP 自动代选、远程目标、用户输入、提交或正式测试。不保存观察；Chrome 的临时文件在退出时回收。该路径不提供任意页面脚本或完整沙箱。
+- `expectation-prepare <状态图成果摘要> <材料.json> --save`：材料仅含 `grouping` 和 `input`。沿用交互草案的归类规则；`input` 包含 `expectationId`、`projectId`、`caseId`、`moduleId`、`featureId`、`edgeIndex`、`inference`。来源图经核验，但导入观察不等于实测证据。
+- `expectation-signing <独立预期成果摘要> <材料.json>`：材料仅含 `history`、`decision`、`reviewerId`、`issuedAtMs`、`expiresAtMs`、`nonce`，返回审阅文本与签名字节，不读取私钥。首次审核的历史为空数组。决策含 `action`、`text`、`sourceRef`；动作可取 `confirm|modify|reject|defer|requirement|characterize`，引用需求必须提供其 SHA-256 摘要（不验证原文，也不等同于确认预期）。独立审核者签署返回的字节，以 base64url 写入 `receipt.signature`，历史为按顺序排列的 `{decision,receipt}` 数组。
+- `expectation-check <独立预期成果摘要> <历史.json> --reviewer <ID> --public-key <PEM> [--head <外部独立保存的摘要>]`：按操作者独立取得的外部公钥验签，不建立生产信任。未给可信链头时，只证明提交的链有效，不证明它是最新历史。当前版本要求整条签署链仍在有效窗内；不支持跨审核身份轮换。业务预期确认与范围、计划准入、执行和采证明确定义为不同权限；待审决策不能进入门禁。
+- `target-review <材料.json>`：含 `version`、`target`（原目标预审配置）、`projectId`、`sessionId`、`roleId`、`validFrom`、`validUntil`、`maxTotalBytes`、`maxDurationMs`。时间使用 UTC ISO 毫秒格式。输出绑定材料，并不代表授权；传输保持关闭。
