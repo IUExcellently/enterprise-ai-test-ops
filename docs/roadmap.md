@@ -26,7 +26,7 @@
 | add-declarative-web-execution | in-progress | add-web-plan-review, harden-trusted-execution-integrity | v0.2 | 固定合成表单双视口真实复验通过，证据 P0 关闭；正式候选仍未验收 |
 | add-web-scenario-blind-pilot | in-progress | add-declarative-web-execution, add-visual-and-responsive-testing | v0.2 | 陌生合成应用及多页面正式链路已用独立工程替身验证；真实宿主生成及四组盲测仍待验收 |
 | unify-strict-evidence-admission | in-progress | add-evidence-lifecycle, add-spreadsheet-case-intake | v0.2 | 严格执行筛选、源头采证、视口闭包及分阶段迁移 |
-| add-spreadsheet-case-intake | in-progress | define-core-test-asset-model, add-ai-case-generation-and-traceability | v0.2 | Excel/CSV 映射与原文追溯，授权范围与原表分离，择取合成目录验证正式闭环 |
+| add-spreadsheet-case-intake | in-progress | define-core-test-asset-model, add-ai-case-generation-and-traceability | v0.2 | Excel/CSV 映射与原文追溯，授权范围与原表分离；Alpha.4 同包安装回滚已验证，安装后正式浏览器及另机待验 |
 | add-isolated-chrome-exploration | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 专用浏览器、可核验视口、探索素材与正式执行权限分离 |
 | add-trusted-spa-workflow | planned | add-spreadsheet-case-intake, add-isolated-chrome-exploration, harden-trusted-execution-integrity | v0.2+ | 可信现代 SPA，选中即停；正常、故障、恢复正式对照 |
 | add-ui-reference-baseline | planned | add-visual-and-responsive-testing, add-isolated-chrome-exploration | v0.2+ | 固定静态参考版本与同状态渲染条件，分清需求与设计冲突 |
@@ -80,7 +80,7 @@ v0.2 主目标为宿主驱动的“原始需求 → 审核 → 真实执行 → 
 - npm 10 在 `npm install -g git+<地址>` 时不会为 `prepare` 安装开发依赖（本机复现，见 ADR-0003）。当前通过渠道 A（`dist/` 入库）解决，普通预构建包在 `prepare-v0-1-versioned-distribution` 实现。
 - 渠道 A 当前只验证了"无需编译""无需开发依赖"两种场景；"企业内网""完全离线"两种场景在引入运行时依赖和浏览器后需要重新设计，尚未声明支持。
 - 历史无 SSH 的 HTTPS 验证基于环回服务和预热缓存；当前远程基线和最终版本包的冷安装必须分别记录。
-- 自 `define-core-test-asset-model` 起有 7 个运行时依赖包，Git 安装需要访问 npm registry 或镜像。Git 安装时 `package-lock.json` 对安装方不生效，直接依赖已精确锁定，但 `ajv` 的 4 个传递依赖按版本范围解析；在 `add-enterprise-and-offline-distribution` 中用 `npm-shrinkwrap.json` 或预打包处理（ADR-0007）。
+- Alpha.4 加入锁定的 Playwright Core 后有 8 个运行时依赖包，Git 安装需要访问 npm registry 或镜像。Git 安装时 `package-lock.json` 对安装方不生效，直接依赖已精确锁定，但 `ajv` 的 4 个传递依赖按版本范围解析；在 `add-enterprise-and-offline-distribution` 中用 `npm-shrinkwrap.json` 或预打包处理（ADR-0007）。
 - 资产中的批准记录是文件里的声明，不等同于身份认证；常规资产审批不是身份认证（ADR-0008）；独立人工例外已支持受信公钥核验，不替代资产审核。
 - 示例应用测试资产由 AI 编写，审核状态为 `in-review`，需要人类维护者批准后才能作为正式运行的依据；在此之前只能用于探索性运行。
 - 执行隔离：`testops run` 在独立进程组中执行、有整体超时，但不是代码沙箱，不拦截浏览器请求、不限制脚本访问网络和文件系统。容器或虚拟机隔离需要容器运行时，本机没有，尚未实现（ADR-0009）。

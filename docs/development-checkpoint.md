@@ -5,7 +5,7 @@
 ## 当前基线
 
 - 2026-12-10，已回读 GitHub main 为 `78a8a1ff3e9d489276b604ac32f02f776c400f64`；独立本地分支 `local/v02-web-formal-20261210` 的 Web P0 复验记录在 `5eaa6bd`，后续增量以实际 Git 为准。
-- 现行源码仍是 `0.2.0-alpha.3`。已冻结的 alpha.3 来自 `821ed699cba8ad78be0af4a0f87180c40f4a32b5`，SHA-256 `0efbe651bed51204d138da98576cae5aa03a20f2059b134c435b9d9c55e38bee`；不得用新增源码覆盖该同版本制品。Alpha.4 候选等待陌生 Web 自主测试及证据治理取得实际验收，尚未封存。
+- Alpha.4 已本地冻结，候选来源 `292d6d69222d25dbc34e5708ec96abcb1686cee3`；精确制品安装／升级／回滚通过，安装后正式浏览器和另一台电脑待验。已冻结的 Alpha.3 来自 `821ed699cba8ad78be0af4a0f87180c40f4a32b5`，SHA-256 `0efbe651bed51204d138da98576cae5aa03a20f2059b134c435b9d9c55e38bee`。不覆盖任何既有制品。
 
 ## 已完成，不重跑已消费的授权
 
