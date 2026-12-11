@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { loadReviewFile } from './review-bundle.js';
 import { parseArgs } from 'node:util';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { compareRegression } from '../../core/assessment/regression.js';
@@ -22,7 +24,13 @@ export function runRegression(argv, io) {
         return ExitCode.Usage;
     }
     try {
-        const r = compareRegression(scanAssetPath(a), scanAssetPath(b), caseId, config);
+        const proof = (root) => { try {
+            return loadReviewFile(join(root, 'table-core-binding.txt'), 2048);
+        }
+        catch {
+            return undefined;
+        } };
+        const r = compareRegression(scanAssetPath(a), scanAssetPath(b), caseId, config, [proof(a), proof(b)]);
         io.stdout(JSON.stringify(r, null, args.values.json ? undefined : 2) + '\n');
         return r.outcome === 'observed-recovery' ? ExitCode.Success : ExitCode.Failure;
     }

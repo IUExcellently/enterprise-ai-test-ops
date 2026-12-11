@@ -1,3 +1,4 @@
+import { writeResultWorkbook } from './xlsx.js';
 // 仅将受审原表、正式运行和固定快照关联；人工报告不能补充缺失事实。
 import { indexAssets } from '../assets/index.js';
 import { assess, safeText } from '../assessment/model.js';
@@ -9,7 +10,7 @@ export function csvCell(value) {
     return '"' + text.replaceAll('"', '""') + '"';
 }
 const reject = () => { throw new Error('invalid-table-result-binding'); };
-export function renderTableResults(scan, manifestBytes) {
+function prepareTableResultRows(scan, manifestBytes) {
     const m = parseIntakeManifest(manifestBytes);
     const model = assess(scan);
     if (!model.valid)
@@ -19,7 +20,7 @@ export function renderTableResults(scan, manifestBytes) {
     const run = runs[0];
     if (runs.length !== 1 || !run || run.purpose !== 'formal' || (run.state !== 'completed' && run.state !== 'aborted'))
         return reject();
-    const output = [['原表SHA256', '工作表', '原行', '原用例编号', '模块', '用例标题', '原始步骤', '原始预期', '授权范围', '停止条件', '排除动作', '范围内步骤', '范围外步骤', '正式用例', '固定版本', '清单摘要', '脚本摘要', '审核配置摘要', 'Run ID', '配置', '浏览器', '视口', '执行记录', '开始时间', '结束时间', '记录状态', '末次范围断言结论', '必需断言', '通过', '失败', '缺失', '重复', '越界', '实际观测与原因', '候选缺陷', '证据ID', '门禁', '门禁阻断原因']];
+    const output = [['原表SHA256', '工作表', '原行', '原用例编号', '模块', '用例标题', '原始步骤', '原始预期', '授权范围', '停止条件', '排除动作', '范围内步骤', '范围外步骤', '正式用例', '固定版本', '清单摘要', '脚本摘要', '审核配置摘要', 'Run ID', '配置', '浏览器', '视口', '执行记录', '开始时间', '结束时间', '记录状态', '末次范围断言结论', '必需断言', '通过', '失败', '缺失', '重复', '越界', '实际观测与原因', '候选缺陷', '证据ID', '门禁', '门禁阻断原因', '正式运行状态', '运行中止原因', '全运行表格证据门禁', '回归关联']];
     for (const row of model.rows) {
         const pin = run.plan.find(p => p.testCase.id === row.caseId)?.testCase;
         const snapshot = docs.find(d => d.document.kind === 'TestCase' && d.document.id === row.caseId && d.digest === pin?.digest);
@@ -58,7 +59,14 @@ export function renderTableResults(scan, manifestBytes) {
             row.executionId ?? '', e?.startedAt ?? '', e?.finishedAt ?? '', row.status, conclusion, keys.join('\n'), coverage.passed, coverage.failed, coverage.missing,
             coverage.duplicate, coverage.foreign, [...(e?.reason ? [safeText(e.reason.message)] : []), ...observations].join('\n'),
             model.candidates.filter(x => x.executionId === row.executionId).map(x => x.id).join('\n'), row.evidence.map(x => x.id).join('\n'),
-            model.gate.outcome, model.gate.reasons.join('\n')]);
+            model.gate.outcome, model.gate.reasons.join('\n'), run.state, run.abortReason ? safeText(run.abortReason.message) : '',
+            model.gate.checks.find(x => x.id === 'run:table-evidence')?.outcome ?? '未评定', '未核验跨轮关联']);
     }
-    return '\uFEFF' + output.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    return output;
+}
+export function renderTableResultsXlsx(scan, manifestBytes) {
+    return writeResultWorkbook(prepareTableResultRows(scan, manifestBytes));
+}
+export function renderTableResults(scan, manifestBytes) {
+    return '\uFEFF' + prepareTableResultRows(scan, manifestBytes).map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

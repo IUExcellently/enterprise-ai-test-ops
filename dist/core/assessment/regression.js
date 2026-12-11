@@ -1,4 +1,5 @@
-import { canonicalJson, indexAssets } from '../assets/index.js';
+import { createHash } from 'node:crypto';
+import { canonicalJson, indexAssets, parseAssetBytes } from '../assets/index.js';
 import { assess } from './model.js';
 const reject = (reason) => ({ reportVersion: 1, outcome: 'inconclusive', reason });
 const equal = (a, b) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -31,7 +32,25 @@ export function compareFailedAssertions(first, later) {
         return { step: f.step, assertion: f.assertion, afterPassed: match.length === 1 ? match[0].passed : null };
     });
 }
-function executionBaseline(execution) {
+function tableProof(run, bytes) {
+    const pins = run.execution?.scripts?.filter(s => s.path === "table-core-binding.txt") ?? [];
+    if (pins.length !== 1 || !bytes || bytes.length > 2048 || bytes.length !== pins[0]?.size ||
+        "sha256:" + createHash("sha256").update(bytes).digest("hex") !== pins[0].digest)
+        return null;
+    const data = parseAssetBytes(bytes, "table-core-binding.txt", "json");
+    if (!data.ok || !data.value || typeof data.value !== "object" || Array.isArray(data.value))
+        return null;
+    const d = data.value;
+    const digests = ["executionDigest", "fixtureDigest", "runnerDigest", "evidencePolicyDigest", "sourceDigest"];
+    if (Object.keys(d).length !== 8 || d.version !== 1 || d.runId !== run.id || typeof d.round !== "number" ||
+        ![1, 2, 3].includes(d.round) || digests.some(k => typeof d[k] !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(d[k])))
+        return null;
+    return { round: d.round, executionDigest: d.executionDigest, fixtureDigest: d.fixtureDigest,
+        runnerDigest: d.runnerDigest, evidencePolicyDigest: d.evidencePolicyDigest, sourceDigest: d.sourceDigest };
+}
+function executionBaseline(execution, skipTableProof = false) {
+    if (skipTableProof && execution?.scripts)
+        return { ...execution, scripts: execution.scripts.filter(s => s.path !== "table-core-binding.txt") };
     if (execution?.declarativeWeb?.scenarioBinding) {
         // 每组的夹具／轮次旁车不同；公共执行摘要已绑定四组矩阵，不能丢掉公共计划或审核基线。
         const { planDigest, reviewDigest, executionDigest } = execution.declarativeWeb;
@@ -43,7 +62,7 @@ function executionBaseline(execution) {
     return { ...execution, declarativeApi: { planDigest: execution.declarativeApi.planDigest } };
 }
 // 只读比较已有的正式记录；不是根因定位、修复审批或新的执行授权。
-export function compareRegression(before, after, caseId, configuration) {
+export function compareRegression(before, after, caseId, configuration, tableBytes) {
     const a = inspect(before, caseId, configuration), b = inspect(after, caseId, configuration);
     if (!a || !b)
         return reject('invalid-run-or-missing-slot');
@@ -56,7 +75,16 @@ export function compareRegression(before, after, caseId, configuration) {
     if (!x.environment.baseUrl || !equal(x.environment, y.environment) || !equal(x.project, y.project) ||
         !equal(x.stage, y.stage))
         return reject('target-mismatch');
-    if (!x.execution?.scripts?.length || !equal(executionBaseline(x.execution), executionBaseline(y.execution)))
+    const table = x.labels?.includes("supervised-table-core") || y.labels?.includes("supervised-table-core") || false;
+    if (table) {
+        const p = tableProof(x, tableBytes?.[0]), q = tableProof(y, tableBytes?.[1]);
+        if (!x.labels?.includes("supervised-table-core") || !y.labels?.includes("supervised-table-core") ||
+            !p || !q || p.round !== 2 || q.round !== 3 || p.fixtureDigest === q.fixtureDigest ||
+            ["executionDigest", "runnerDigest", "evidencePolicyDigest", "sourceDigest"].some(k => p[k] !== q[k]) ||
+            [a, b].some(v => ["run:table-core-policy-binding", "run:table-evidence"].some(rule => v.report.gate.checks.find(c => c.id === rule)?.outcome !== "pass")))
+            return reject("table-core-binding-or-evidence-mismatch");
+    }
+    if (!x.execution?.scripts?.length || !equal(executionBaseline(x.execution, table), executionBaseline(y.execution, table)))
         return reject('execution-mismatch');
     if (!equal(x.configurations, y.configurations) || !equal(x.plan, y.plan) || !equal(x.baseline, y.baseline))
         return reject('baseline-or-plan-mismatch');

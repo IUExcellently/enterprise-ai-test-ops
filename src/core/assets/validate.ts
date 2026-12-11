@@ -27,7 +27,7 @@ export interface AssetScan {
    * 检查证据文件（集合模式）。runDir 为运行清单所在目录、location 为证据元数据中的位置，都相对于扫描目标、用 / 分隔。
    * 未提供时（例如内存中的资产集合）证据文件不检查，结果中以 info 声明。
    */
-  readonly inspectArtifact?: (runDir: string, location: string) => ArtifactInspection;
+  readonly inspectArtifact?: (runDir: string, location: string, maxBytes?:number) => ArtifactInspection;
 }
 
 /** 证据文件检查结果。只读，不解析文件内容。 */

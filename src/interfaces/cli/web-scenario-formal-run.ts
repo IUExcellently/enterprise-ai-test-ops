@@ -16,6 +16,8 @@ import { makeWebScenarioReview, WEB_SCENARIO_MAX_BYTES } from '../../core/genera
 import { convertRun, type ReportedResult } from '../../core/run/index.js';
 import { projectWebScenarioObservation } from '../../core/run/web-scenario-observation.js';
 import { isWebFailurePng, WEB_EVIDENCE_POLICY_DIGEST, WEB_FAILURE_DESCRIPTION, WEB_OBSERVATION_DESCRIPTION } from '../../core/run/web-evidence-policy.js';
+import { createStrictEvidence,strictEvidenceDigest } from '../../core/strict-evidence/index.js';
+import { strictStageHasUnexpected } from '../../adapters/fs-run-store/strict-stage.js';
 import { loadReviewFile } from './review-bundle.js';
 
 const sha=(b:Uint8Array|string)=>'sha256:'+createHash('sha256').update(b).digest('hex');
@@ -28,6 +30,7 @@ const files=[
   'core/run/web-evidence-policy.js','adapters/fs-run-store/store.js','adapters/fs-run-store/web-round-consumption.js',
   'core/generation/web-scenario-formal.js','core/generation/web-scenario-route-fence.js','core/generation/web-scenario-review.js',
   'core/run/convert.js','core/assessment/model.js','core/assessment/web-viewport-evidence.js','core/assessment/rules.js',
+  'core/strict-evidence/index.js','adapters/fs-run-store/strict-stage.js',
   'core/assets/generated/schemas.js','core/evidence-budget/index.js',
 ];
 function runnerDigest(){
@@ -93,7 +96,7 @@ export function assembleScenarioRun(input:ScenarioRunInput){
   const snap=approvedAssets(assets,input.caseRef,input.gateRef);
   const destinationDigest=sha('ai-testops:web-scenario-output:v1\0'+runsDir);
   const binding=bindScenarioExecution(review,{fixtureDigests:input.fixtureDigests,runnerDigest:runnerDigest(),destinationDigest,
-    evidencePolicyDigest:WEB_EVIDENCE_POLICY_DIGEST,assets:snap.all.map(a=>a.pin),limits:input.limits,posts:input.posts});
+    evidencePolicyDigest:sha(WEB_EVIDENCE_POLICY_DIGEST+strictEvidenceDigest('scenario-core')),assets:snap.all.map(a=>a.pin),limits:input.limits,posts:input.posts});
   return {assets,runsDir,planBytes,scopeBytes,review,snap,binding};
 }
 
@@ -136,6 +139,8 @@ export async function runSupervisedScenario(input:ScenarioRunInput,authority:Hos
   const time=AbortSignal.timeout(limits.timeoutMs),signal=cancellation?AbortSignal.any([time,cancellation]):time;
   const observations=new Map<string,readonly ReportedResult[]>();
   const digests=new Map<string,(b:Buffer)=>boolean>();
+  const strict=createStrictEvidence('scenario-core',strictEvidenceDigest('scenario-core'),cfg.map(c=>({id:c.id,...c.viewport})));
+  const outcomes=new Map<string,'passed'|'failed'>();
   const captures=new Map<string,number>(),identities=new Set<string>();
   const failurePaths=new Map<string,number>();
   let browser:RuntimeBrowser|undefined,problem:string|undefined;
@@ -183,8 +188,10 @@ export async function runSupervisedScenario(input:ScenarioRunInput,authority:Hos
           onFailurePng(ev){
             if(captures.has(c.id)||ev.planDigest!==review.planDigest||ev.reviewDigest!==review.reviewDigest||
               ev.viewport.width!==c.viewport.width||ev.viewport.height!==c.viewport.height||!isWebFailurePng(ev.png,{id:c.id,...c.viewport}))throw Error('web-evidence-mismatch');
+            const vp={id:c.id,...c.viewport};
+            const accept=strict.admit(vp,'failed-viewport-png',ev.png,'failed',b=>isWebFailurePng(b,vp));
             writeFileSync(pngPath,ev.png,{mode:0o600,flag:'wx'});captures.set(c.id,ev.step);
-            const stamp=sha(ev.png);digests.set(pngPath,b=>sha(b)===stamp&&isWebFailurePng(b,{id:c.id,...c.viewport}));
+            digests.set(pngPath,accept);
           },
         });
         const usage=channel.stats();sent+=usage.requests;posted+=usage.postRequests;
@@ -192,8 +199,11 @@ export async function runSupervisedScenario(input:ScenarioRunInput,authority:Hos
         const norm=projectWebScenarioObservation(Buffer.from(JSON.stringify(receipt)),review,c.viewport,
           {startTime:new Date(begin).toISOString(),duration:Math.min(90000,Math.max(0,Date.now()-begin))});
         observations.set(c.id,[norm.report]);
+        if(norm.outcome!=='passed'&&norm.outcome!=='failed'){problem??='当前视口不可判定；未继续后续视口';break;}
+        outcomes.set(c.id,norm.outcome);
         const json=Buffer.from(norm.body);
-        writeFileSync(receiptPath,json,{mode:0o600,flag:'wx'});digests.set(receiptPath,b=>b.equals(json));
+        const accept=strict.admit({id:c.id,...c.viewport},'observation',json,norm.outcome,b=>b.equals(json));
+        writeFileSync(receiptPath,json,{mode:0o600,flag:'wx'});digests.set(receiptPath,accept);
         const fileAttachments=[{name:'declarative-web-observations',contentType:'application/json',path:receiptPath}];
         const failedStep=receipt.steps.find(s=>s.status==='failed')?.step;
         if(failedStep&&captures.get(c.id)===failedStep&&norm.outcome==='failed'){
@@ -202,11 +212,11 @@ export async function runSupervisedScenario(input:ScenarioRunInput,authority:Hos
         }
         else if(norm.outcome==='failed'||captures.has(c.id))problem='证据不满足白名单或缺少必要失败截图';
         observations.set(c.id,[{...norm.report,attachments:fileAttachments}]);
-        if(norm.outcome==='indeterminate'){problem??='当前视口不可判定；未继续后续视口';break;}
       }finally{await handle.close();}
     }
   }catch{problem??=signal.aborted?'受监督场景中止':'受监督场景执行异常';}
   finally{try{await browser?.close();}catch{problem??='浏览器清理未确认';}}
+  if(!strict.complete(outcomes)||strictStageHasUnexpected(stage,new Set(digests.keys())))problem??='严格证据不完整或存在未知临时文件';
   const recorded=convertRun({runId,items:[{testCase:snap.test.pin,tests:new Map(cfg.map(c=>[c.id,c.id]))}],
     results:observations,completed:!problem,executedBy:{type:'program',id:'ai-testops'},secrets:[],now:()=>new Date().toISOString(),newId:createAssetId});
   try{

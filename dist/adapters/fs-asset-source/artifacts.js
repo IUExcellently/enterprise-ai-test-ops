@@ -31,7 +31,7 @@ export function hashFile(absolute) {
  * - 解析真实路径后必须仍在运行目录内，防止借助中间目录的符号链接读取运行目录外的文件。
  */
 export function createArtifactInspector(root) {
-    return (runDir, location) => {
+    return (runDir, location, maxBytes) => {
         const runAbs = join(root, ...runDir.split('/').filter(Boolean));
         const abs = join(runAbs, ...location.split('/'));
         let stats;
@@ -43,6 +43,8 @@ export function createArtifactInspector(root) {
         }
         if (stats.isSymbolicLink())
             return { status: 'invalid', reason: '是符号链接' };
+        if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || stats.size > maxBytes || stats.nlink !== 1))
+            return { status: 'invalid', reason: '超过白名单上限或不是独立文件' };
         if (!stats.isFile())
             return { status: 'invalid', reason: '不是普通文件' };
         try {

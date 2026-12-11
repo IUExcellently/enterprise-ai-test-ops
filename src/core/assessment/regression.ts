@@ -1,4 +1,5 @@
-import { canonicalJson, indexAssets, type AssetScan, type ExecutionRecord, type TestRun } from '../assets/index.js';
+import { createHash } from 'node:crypto';
+import { canonicalJson, indexAssets, parseAssetBytes, type AssetScan, type ExecutionRecord, type TestRun } from '../assets/index.js';
 import { assess } from './model.js';
 
 const reject = (reason: string) => ({ reportVersion: 1 as const, outcome: 'inconclusive' as const, reason });
@@ -34,7 +35,23 @@ export function compareFailedAssertions(first: readonly Step[], later: readonly 
   });
 }
 
-function executionBaseline(execution: TestRun['execution']) {
+type TableProof={executionDigest:string;fixtureDigest:string;runnerDigest:string;evidencePolicyDigest:string;sourceDigest:string;round:number};
+function tableProof(run:TestRun,bytes:Uint8Array|undefined):TableProof|null{
+  const pins=run.execution?.scripts?.filter(s=>s.path==="table-core-binding.txt")??[];
+  if(pins.length!==1||!bytes||bytes.length>2048||bytes.length!==pins[0]?.size||
+    "sha256:"+createHash("sha256").update(bytes).digest("hex")!==pins[0].digest)return null;
+  const data=parseAssetBytes(bytes,"table-core-binding.txt","json");
+  if(!data.ok||!data.value||typeof data.value!=="object"||Array.isArray(data.value))return null;
+  const d=data.value as Record<string,unknown>;
+  const digests=["executionDigest","fixtureDigest","runnerDigest","evidencePolicyDigest","sourceDigest"] as const;
+  if(Object.keys(d).length!==8||d.version!==1||d.runId!==run.id||typeof d.round!=="number"||
+    ![1,2,3].includes(d.round)||digests.some(k=>typeof d[k]!=="string"||!/^sha256:[a-f0-9]{64}$/u.test(d[k])))return null;
+  return {round:d.round,executionDigest:d.executionDigest as string,fixtureDigest:d.fixtureDigest as string,
+    runnerDigest:d.runnerDigest as string,evidencePolicyDigest:d.evidencePolicyDigest as string,sourceDigest:d.sourceDigest as string};
+}
+function executionBaseline(execution: TestRun['execution'],skipTableProof=false) {
+  if(skipTableProof&&execution?.scripts)
+    return {...execution,scripts:execution.scripts.filter(s=>s.path!=="table-core-binding.txt")};
   if (execution?.declarativeWeb?.scenarioBinding) {
     // 每组的夹具／轮次旁车不同；公共执行摘要已绑定四组矩阵，不能丢掉公共计划或审核基线。
     const {planDigest,reviewDigest,executionDigest}=execution.declarativeWeb;
@@ -46,7 +63,7 @@ function executionBaseline(execution: TestRun['execution']) {
 }
 
 // 只读比较已有的正式记录；不是根因定位、修复审批或新的执行授权。
-export function compareRegression(before: AssetScan, after: AssetScan, caseId: string, configuration: string) {
+export function compareRegression(before: AssetScan, after: AssetScan, caseId: string, configuration: string,tableBytes?:readonly [Uint8Array|undefined,Uint8Array|undefined]) {
   const a = inspect(before,caseId,configuration), b = inspect(after,caseId,configuration);
   if (!a || !b) return reject('invalid-run-or-missing-slot');
   const x = a.run, y = b.run;
@@ -55,7 +72,16 @@ export function compareRegression(before: AssetScan, after: AssetScan, caseId: s
   if ([x,y].some(r => r.purpose !== 'formal' || r.state !== 'completed')) return reject('formal-completed-required');
   if (!x.environment.baseUrl || !equal(x.environment,y.environment) || !equal(x.project,y.project) ||
       !equal(x.stage,y.stage)) return reject('target-mismatch');
-  if (!x.execution?.scripts?.length || !equal(executionBaseline(x.execution),executionBaseline(y.execution))) return reject('execution-mismatch');
+  const table=x.labels?.includes("supervised-table-core")||y.labels?.includes("supervised-table-core")||false;
+  if(table){
+    const p=tableProof(x,tableBytes?.[0]),q=tableProof(y,tableBytes?.[1]);
+    if(!x.labels?.includes("supervised-table-core")||!y.labels?.includes("supervised-table-core")||
+      !p||!q||p.round!==2||q.round!==3||p.fixtureDigest===q.fixtureDigest||
+      ["executionDigest","runnerDigest","evidencePolicyDigest","sourceDigest"].some(k=>p[k as keyof TableProof]!==q[k as keyof TableProof])||
+      [a,b].some(v=>["run:table-core-policy-binding","run:table-evidence"].some(rule=>
+        v.report.gate.checks.find(c=>c.id===rule)?.outcome!=="pass")))return reject("table-core-binding-or-evidence-mismatch");
+  }
+  if (!x.execution?.scripts?.length || !equal(executionBaseline(x.execution,table),executionBaseline(y.execution,table))) return reject('execution-mismatch');
   if (!equal(x.configurations,y.configurations) || !equal(x.plan,y.plan) || !equal(x.baseline,y.baseline)) return reject('baseline-or-plan-mismatch');
   if ([a,b].some(v=>v.report.gate.checks.find(c=>c.id==='run:approval')?.outcome!=='pass')) return reject('unapproved-snapshot');
   if ([a,b].some(v=>v.run.execution?.declarativeApi &&

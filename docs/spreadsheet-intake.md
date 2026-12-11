@@ -22,3 +22,6 @@ testops table-review 接收清单以及 --source、--case-file 和 --config，�
 testops report 可用 --format csv --table-manifest <同一份清单> 只读输出 UTF-8 BOM CSV；可在 Excel 打开，不会生成 XLSX。按原表行和实际浏览器配置分开报告，缺失断言不当作通过，公式样式的文字按文本导出。请将 stdout 写至新文件，不覆盖原始工作簿。
 
 当前安全停机：旧的 Playwright Test 表格正式入口会产生未批准的失败上下文，执行已在加载配置前暂停。可继续预审和只读回填历史正式记录；受信 Playwright Core 模式须另行开发及验收。
+
+### XLSX 结果
+在运行目录之外预留新路径，使用 testops report 跟随运行目录、--format xlsx、--table-manifest 同源清单和 --out <新.xlsx>。禁止链接或覆盖已有文件。使用纯文本单元格，不执行或输出公式、宏或外部链接；不适用的 XML 字符、无法无损表示的文本以及超限内容拒绝导出。当前一次导出固定一次运行，不伪造三轮汇总。

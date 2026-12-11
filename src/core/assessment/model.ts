@@ -271,6 +271,13 @@ export function assess(scan: AssetScan) {
   check('run:approval', unapproved === 0, unapproved, 0, '以固定快照的审核状态为准');
   check('run:policy', !!policy, policy?.id ?? 'missing', 'pinned-policy', '必须能确定运行时的门禁策略');
   const tableCases=cases.filter(c=>c.origin.importedFrom?.system==="local-table"||c.links?.some(l=>l.system.startsWith("table-")));
+  if(run.labels?.includes("supervised-table-core")){
+    const anchors=run.execution?.scripts?.filter(s=>s.path==="table-core-binding.txt")??[];
+    const pin=anchors[0];
+    const actual=pin?.size&&pin.size<=2048?scan.inspectArtifact?.("","table-core-binding.txt",2048):undefined;
+    const bound=anchors.length===1&&!!pin&&actual?.status==="file"&&actual.size===pin.size&&actual.digest===pin.digest;
+    check("run:table-core-policy-binding",bound,bound?"verified":"missing-or-mismatched","verified","运行须绑定实际留存的严格证据策略回执");
+  }
   if(tableCases.length&&run.purpose==="formal"){
     let unavailable=0,missingTableEvidence=0;
     for(const c of tableCases){
