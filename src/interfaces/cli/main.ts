@@ -56,7 +56,7 @@ const HELP_TEXT = (ctx: CliContext): string =>
     '  table-core-consumer <input.json> …   审核或独立授权执行固定合成表格场景',
     '  table-core-preflight <input.json>   只读生成合成表格 Core 审核绑定',
     '  table-review <manifest> …   只读生成表格来源和脚本审核材料',
-    '  import-cases <file> --mapping <json> [--out <new-dir> --apply] [--json]   导入待审表格用例',
+    '  import-cases <file> --mapping|--batch-mapping <json> [--out <new-dir> --apply] [--json]   导入待审表格用例',
     '  draft <outline.json> --out <new-dir> [--dry-run] [--json]   创建待审资产草案',
     '  trace <assets-dir> [--json]    只读查看需求、验收及用例的追溯关系',
     '  validate <path> [--json]   校验测试资产文件（运行 testops validate --help 查看说明）',

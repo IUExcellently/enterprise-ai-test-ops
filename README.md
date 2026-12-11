@@ -96,6 +96,13 @@ testops validate ./case-draft/assets --json
 
 默认只预览。用映射显式选定表头、Sheet 和行，应用仅创建新的草案目录；原始预期和范围记录分开保留。没有自动批准、生成脚本或正式运行。CSV 不需要 Python；受限 XLSX 需要本机可信 Python 3.8+。不支持公式计算、宏和外部链接，具有歧义的合并格拒绝推断。源码工作树的合成示例位于 examples/spreadsheet-market。
 
+### 多工作表待审导入（Alpha.5 开发）
+```bash
+testops import-cases ./cases.xlsx --batch-mapping ./batch.json --json
+testops import-cases ./cases.xlsx --batch-mapping ./batch.json --out ./batch-draft --apply
+```
+批次映射是 `{"version":1,"mappings":[...]}`，每项为现有完整单表映射，同一来源标识、每张 Sheet 一项。CSV 也可用此入口选择多行。输出有 `batch-manifest.json`、各表独立来源清单和待审资产。未映射的整张表单独登记，不混入已选表的排除行；任一映射无效不会发布一部分。此入口不批准、不运行、不汇总正式结果。
+
 ### 已安装 CLI：表格 Core 审核交接
 
 ```bash

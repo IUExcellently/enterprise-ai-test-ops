@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,4 +70,57 @@ it('不能把选中后步骤的预期错误地映射到超范围步骤',()=>{
 it.skipIf(process.platform==='win32')('不通过符号链接读入',()=>{
   const alias=join(dir,'alias.csv');symlinkSync(file,alias);
   expect(run('import-cases',alias,'--mapping',map,'--json').code).not.toBe(0);
+});
+
+it('批次 CSV 复用多行映射，保留每个源位置，未批准且没有运行',()=>{
+  const original:unknown=JSON.parse(readFileSync(map,'utf8'));
+  const body=original as {scope:{rows:unknown[]}};
+  body.scope.rows.push({row:7,throughStep:1,expectedByStep:[{step:1,line:1}]});
+  const batch=join(dir,'batch.json');
+  writeFileSync(batch,JSON.stringify({version:1,mappings:[body]}));
+  const invoke=(...args:string[])=>run('import-cases',file,'--batch-mapping',batch,'--json',...args);
+  const dry=invoke();
+  expect(dry.code,dry.stdout).toBe(0);
+  expect(dry.stdout).toContain('"includedRows":2');
+  expect(existsSync(out)).toBe(false);
+  expect(invoke('--out',out,'--apply').code).toBe(0);
+  expect(run('validate',join(out,'assets'),'--json').code).toBe(0);
+  expect(readFileSync(join(out,'batch-manifest.json'),'utf8')).toContain('"approved": false');
+  expect(readFileSync(join(out,'sheets/sheet-1/import-manifest.json'),'utf8')).toContain('"row": 7');
+  expect(existsSync(join(out,'runs'))).toBe(false);
+  expect(invoke('--mapping',map).code).toBe(2);
+});
+
+const pythonCandidates=[process.env.TESTOPS_XLSX_PYTHON,'/opt/homebrew/bin/python3','/usr/local/bin/python3','/usr/bin/python3'];
+const python=process.platform==='win32'?undefined:pythonCandidates.find((p):p is string=>typeof p==='string'&&existsSync(p));
+it.skipIf(!python)('实际双 Sheet XLSX 从仓库 CLI 发布为单个可校验批次',()=>{
+  if(!python)throw Error('缺少 Python');
+  const base=join(dir,'base.xlsx'), workbook=join(dir,'batch.xlsx'), generated=join(dir,'xlsx-map.json');
+  const proc=spawnSync(python,['-I','-S','-B',join(fixture,'create-workbook.py'),base,generated],{encoding:'utf8',timeout:10000});
+  expect(proc.status,proc.stderr).toBe(0);
+  const modify=spawnSync(python,['-I','-S','-B','-c',
+    'import sys,zipfile; a=zipfile.ZipFile(sys.argv[1]); b=zipfile.ZipFile(sys.argv[2],"x"); [b.writestr(n,a.read("xl/worksheets/sheet1.xml" if n=="xl/worksheets/sheet2.xml" else n)) for n in a.namelist()]; b.close(); a.close()',
+    base,workbook],{encoding:'utf8',timeout:10000});
+  expect(modify.status,modify.stderr).toBe(0);
+  const current=readFileSync(workbook);
+  const market:unknown=JSON.parse(readFileSync(generated,'utf8'));
+  const batch=join(dir,'batch.json');
+  writeFileSync(batch,JSON.stringify({version:1,mappings:[market,{...(market as object),sheet:'说明'}]}));
+  const result=run('import-cases',workbook,'--batch-mapping',batch,'--out',out,'--apply','--json');
+  expect(result.code,result.stdout).toBe(0);
+  expect(result.stdout).toContain('"selectedSheets":2');
+  expect(run('validate',join(out,'assets'),'--json').code).toBe(0);
+  expect(readdirSync(join(out,'assets','test-cases'))).toHaveLength(2);
+  for(const [i,sheet] of ['市场','说明'].entries()){
+    const man=readFileSync(join(out,'sheets','sheet-'+(i+1),'import-manifest.json'),'utf8');
+    expect(man).toContain('"sheet": "'+sheet+'"');
+    expect(man).toContain('"caseId": "MARKET-01"');
+    expect(man).toContain('"row": 2');
+  }
+  expect(readFileSync(workbook)).toEqual(current);
+  expect(existsSync(join(out,'runs'))).toBe(false);
+  writeFileSync(batch,JSON.stringify({version:1,mappings:[market,{...(market as object),sheet:'不存在'}]}));
+  const bad=join(dir,'rejected');
+  expect(run('import-cases',workbook,'--batch-mapping',batch,'--out',bad,'--apply','--json').code).toBe(1);
+  expect(existsSync(bad)).toBe(false);
 });

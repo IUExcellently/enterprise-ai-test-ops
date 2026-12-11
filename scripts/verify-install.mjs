@@ -348,6 +348,16 @@ function main() {
       const caseValidation=run(cmd,["validate",join(casesDraft,"assets"),"--json"],{cwd:consumer,env});
       assert(caseValidation.status===0 && sha256(casesCsv)===beforeCases,"安装包导入资产无效或修改原始表格");
       d.push("独立消费者已从安装包运行 CSV 预演、实际导入及 validate；源摘要不变，不产生运行记录。");
+      const batchMap=join(consumer,'batch-map.json'), batchDraft=join(consumer,'batch-draft');
+      /** @type {unknown} */
+      const singleMap=JSON.parse(readFileSync(casesMap,'utf8'));
+      writeFileSync(batchMap,JSON.stringify({version:1,mappings:[singleMap]}));
+      const batch=run(cmd,['import-cases',casesCsv,'--batch-mapping',batchMap,'--out',batchDraft,'--apply','--json'],{cwd:consumer,env});
+      assert(batch.status===0 && batch.stdout.includes('"mode":"batch-draft"') &&
+        existsSync(join(batchDraft,'batch-manifest.json')) && !existsSync(join(batchDraft,'runs')) && sha256(casesCsv)===beforeCases,
+      '已安装 CLI 的 CSV 批次接入失败或产生运行记录');
+      d.push('安装隔离环境的多表映射入口已用合成 CSV 验证，未产生运行记录。');
+
       /** @param {string} tablePath @param {string} drafts @param {string} label */
       const verifyTablePreflight = (tablePath, drafts, label) => {
         const assets=join(drafts,'assets'), runs=join(drafts,'runs'), receipt=join(consumer,label+'-preflight.json');
