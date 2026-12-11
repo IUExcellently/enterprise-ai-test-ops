@@ -103,6 +103,10 @@ testops import-cases ./cases.xlsx --batch-mapping ./batch.json --out ./batch-dra
 ```
 批次映射是 `{"version":1,"mappings":[...]}`，每项为现有完整单表映射，同一来源标识、每张 Sheet 一项。CSV 也可用此入口选择多行。输出有 `batch-manifest.json`、各表独立来源清单和待审资产。未映射的整张表单独登记，不混入已选表的排除行；任一映射无效不会发布一部分。此入口不批准、不运行、不汇总正式结果。
 
+Alpha.5 还提供只读预审 `testops table-batch-preflight ./batch-review.json --json`。它按原工作簿和映射重算各 Sheet 清单，核对顺序、依赖、逐项排除及执行预算；不授权、不启动浏览器、不创建 Run。批次描述使用 `version: 1`、`batchId`、`mapping`（原始批次映射的相对路径）、`deadlineMs`（绝对毫秒时间戳）、`maxCases`、`maxUnits`、`cases`。每项填同目录单用例 `input` 描述的文件名、只引用更早用例 ID 的 `dependsOn`、`timeoutMs` 及 1 起始的 `excludedExpectedLines`（仅可排除未映射原预期行；无则填空数组）。
+
+开发中的受信宿主已接通固定本机合成选中场景的串行 Core、账本、RunStore 和批次 CSV／分表 XLSX。不把源码工程联验当作已安装包公开执行：普通安装只公开预审，通用 Web／API、多真实角色、回归及外部验收尚未接入批次。
+
 ### 已安装 CLI：表格 Core 审核交接
 
 ```bash

@@ -47,6 +47,7 @@ const HELP_TEXT = (ctx) => [
     '  task-snapshot prepare|resume [--json]   建立或只读恢复待审核任务',
     '  review-bundle review.json [--json]   只读生成审核绑定摘要（不批准、不执行）',
     '  table-core-consumer <input.json> …   审核或独立授权执行固定合成表格场景',
+    '  table-batch-preflight <batch.json>   只读生成固定合成表格批次审核绑定',
     '  table-core-preflight <input.json>   只读生成合成表格 Core 审核绑定',
     '  table-review <manifest> …   只读生成表格来源和脚本审核材料',
     '  import-cases <file> --mapping|--batch-mapping <json> [--out <new-dir> --apply] [--json]   导入待审表格用例',
@@ -99,6 +100,8 @@ export function runCli(argv, ctx, io, signal) {
         return runReviewBundle(argv.slice(1), io);
     if (argv[0] === 'table-core-consumer')
         return import('./table-core-consumer.js').then(m => m.runTableCoreConsumer(argv.slice(1), ctx, io, signal));
+    if (argv[0] === 'table-batch-preflight')
+        return import('./table-batch-preflight.js').then(m => m.runTableBatchPreflight(argv.slice(1), io));
     if (argv[0] === 'table-core-preflight')
         return runTableCorePreflight(argv.slice(1), io);
     if (argv[0] === 'table-review')

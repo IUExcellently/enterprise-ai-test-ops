@@ -16,32 +16,45 @@ function escapeText(s) {
 }
 function col(n) { return n > 26 ? col(Math.floor((n - 1) / 26)) + col((n - 1) % 26 + 1) : String.fromCharCode(64 + n); }
 export function writeResultWorkbook(rows) {
-    if (!rows.length || rows.length > 20000)
-        throw new Error('结果行数越界');
-    const lines = [];
-    let bytes = 0;
-    for (const [i, row] of rows.entries()) {
-        if (!row.length || row.length > 200)
-            throw new Error('结果列数越界');
-        let line = '<row r="' + (i + 1) + '">';
-        for (const [j, value] of row.entries()) {
-            line += '<c r="' + col(j + 1) + (i + 1) + '" t="inlineStr"><is><t xml:space="preserve">' + escapeText(String(value)) + '</t></is></c>';
-            if (line.length > 16 * 1024 * 1024)
+    return writeResultWorkbookSheets([{ name: '测试结果', rows }]);
+}
+/** 仅支持有限个纯文本工作表，整簿累计限额；单工作表兼容原有报告。 */
+export function writeResultWorkbookSheets(sheets) {
+    if (!sheets.length || sheets.length > 12 || new Set(sheets.map(s => s.name.toLowerCase())).size !== sheets.length ||
+        sheets.some(s => !s.name || s.name.length > 31 || !/^[\p{L}\p{N} _-]+$/u.test(s.name)))
+        throw Error('工作表名称或数量越界');
+    let bytes = 0, totalRows = 0;
+    const definitions = sheets.map(({ name, rows }, index) => {
+        if (!rows.length || (totalRows += rows.length) > 30000)
+            throw new Error('结果行数越界');
+        if (sheets.length === 1 && rows.length > 20000)
+            throw new Error('结果行数越界');
+        const lines = [];
+        for (const [i, row] of rows.entries()) {
+            if (!row.length || row.length > 200)
+                throw new Error('结果列数越界');
+            let line = '<row r="' + (i + 1) + '">';
+            for (const [j, value] of row.entries()) {
+                line += '<c r="' + col(j + 1) + (i + 1) + '" t="inlineStr"><is><t xml:space="preserve">' + escapeText(String(value)) + '</t></is></c>';
+                if (line.length > 16 * 1024 * 1024)
+                    throw new Error('工作簿超出容量');
+            }
+            line += '</row>';
+            bytes += Buffer.byteLength(line);
+            if (bytes > 16 * 1024 * 1024)
                 throw new Error('工作簿超出容量');
+            lines.push(line);
         }
-        line += '</row>';
-        bytes += Buffer.byteLength(line);
-        if (bytes > 16 * 1024 * 1024)
-            throw new Error('工作簿超出容量');
-        lines.push(line);
-    }
-    const rel = (type, target) => '<Relationships xmlns="' + pkg + '"><Relationship Id="rId1" Type="' + office + '/' + type + '" Target="' + target + '"/></Relationships>';
+        return { name, n: index + 1, body: '<worksheet xmlns="' + main + '"><sheetData>' + lines.join('') + '</sheetData></worksheet>' };
+    });
+    const rel = (n, type, target) => '<Relationship Id="rId' + n + '" Type="' + office + '/' + type + '" Target="' + target + '"/>';
+    const rels = (body) => '<Relationships xmlns="' + pkg + '">' + body + '</Relationships>';
     const entries = [
-        ['[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
-        ['_rels/.rels', rel('officeDocument', 'xl/workbook.xml')],
-        ['xl/workbook.xml', '<workbook xmlns="' + main + '" xmlns:r="' + office + '"><sheets><sheet name="测试结果" sheetId="1" r:id="rId1"/></sheets></workbook>'],
-        ['xl/_rels/workbook.xml.rels', rel('worksheet', 'worksheets/sheet1.xml')],
-        ['xl/worksheets/sheet1.xml', '<worksheet xmlns="' + main + '"><sheetData>' + lines.join('') + '</sheetData></worksheet>'],
+        ['[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' + definitions.map(({ n }) => '<Override PartName="/xl/worksheets/sheet' + n + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>'],
+        ['_rels/.rels', rels(rel(1, 'officeDocument', 'xl/workbook.xml'))],
+        ['xl/workbook.xml', '<workbook xmlns="' + main + '" xmlns:r="' + office + '"><sheets>' + definitions.map(({ n, name }) => '<sheet name="' + name + '" sheetId="' + n + '" r:id="rId' + n + '"/>').join('') + '</sheets></workbook>'],
+        ['xl/_rels/workbook.xml.rels', rels(definitions.map(({ n }) => rel(n, 'worksheet', 'worksheets/sheet' + n + '.xml')).join(''))],
+        ...definitions.map(({ n, body }) => ['xl/worksheets/sheet' + n + '.xml', body]),
     ];
     const local = [], directory = [];
     let offset = 0;

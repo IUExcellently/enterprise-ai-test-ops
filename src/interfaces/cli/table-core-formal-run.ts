@@ -9,7 +9,7 @@ import { strictStageHasUnexpected } from '../../adapters/fs-run-store/strict-sta
 import { checkRunSpace } from '../../adapters/fs-run-store/volume-space.js';
 import { reserveWebRoundConsumption } from '../../adapters/fs-run-store/web-round-consumption.js';
 import { observeTableCore } from '../../adapters/playwright/table-core-observer.js';
-import { createAssetId,indexAssets,canonicalJson,type TestRun } from '../../core/assets/index.js';
+import { createAssetId,indexAssets,canonicalJson,isValidAssetId,type TestRun } from '../../core/assets/index.js';
 import { assess } from '../../core/assessment/model.js';
 import { isWebFailurePng } from '../../core/run/web-evidence-policy.js';
 import { isTableObservation,TABLE_FAILURE,TABLE_OBSERVATION } from '../../core/run/table-evidence.js';
@@ -112,7 +112,7 @@ type TrustedAuthority={
 };
 
 /** 仅可信编排调用；不会调度浏览器用户脚本，且不开放为普通 CLI。 */
-export async function runSupervisedTableCore(input:TableCoreInput,authority:TrustedAuthority,cancellation?:AbortSignal){
+export async function runSupervisedTableCore(input:TableCoreInput,authority:TrustedAuthority,cancellation?:AbortSignal,reservedRunId?:string){
   const a=assembleTableCoreRun(input);
   const doc=a.testcase.doc;
   if(doc.kind!=='TestCase'||doc.automation?.status!=='automated'||doc.automation.entry!==planEntry||
@@ -133,8 +133,10 @@ export async function runSupervisedTableCore(input:TableCoreInput,authority:Trus
   if(!fixtureDigest||[a.assets,a.runs].some(r=>led===r||led.startsWith(r+sep)))return deny();
   const unchanged=()=>assembleTableCoreRun(input).executionDigest===a.executionDigest;
   if(!unchanged())return deny();
+  const id=reservedRunId??createAssetId('TestRun');
+  if(!isValidAssetId('TestRun',id))return deny();
   reserveWebRoundConsumption(led,g.nonce+'-r'+g.round,a.executionDigest);
-  const id=createAssetId('TestRun'),store=RunStore.create(a.runs,id),start=new Date().toISOString();
+  const store=RunStore.create(a.runs,id),start=new Date().toISOString();
   const stage=join(store.dir,'.work'),stageFile=id+'.json',actor={type:'program' as const,id:'ai-testops'};
   const configurations=slotMatrix.map(v=>({id:v.id,os:{name:platform(),version:release()+' '+arch()},viewport:{width:v.width,height:v.height},
     ...(v.touch?{device:{name:'mobile',category:'mobile' as const,emulated:true}}:{})}));

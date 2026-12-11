@@ -111,7 +111,7 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-consumer', 'table-core-preflight', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-consumer', 'table-core-preflight', 'table-batch-preflight', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
   }
@@ -357,6 +357,25 @@ function main() {
         existsSync(join(batchDraft,'batch-manifest.json')) && !existsSync(join(batchDraft,'runs')) && sha256(casesCsv)===beforeCases,
       '已安装 CLI 的 CSV 批次接入失败或产生运行记录');
       d.push('安装隔离环境的多表映射入口已用合成 CSV 验证，未产生运行记录。');
+      const batchAssets=join(batchDraft,'assets'),batchRuns=join(batchDraft,'runs');
+      mkdirSync(batchRuns);
+      cpSync(join(VALID_ASSETS,'quality-gates','gate-release.yaml'),join(batchAssets,'gate-release.yaml'));
+      const [batchCase]=readdirSync(join(batchAssets,'test-cases'));
+      assert(typeof batchCase==='string'&&batchCase.endsWith('.json'),'未生成批次用例');
+      const batchCaseFile=join(consumer,'batch-case.json'), batchReceipt=join(consumer,'batch-review.json');
+      writeFileSync(batchCaseFile,JSON.stringify({version:1,assets:'batch-draft/assets',runsDir:'batch-draft/runs',
+        source:basename(casesCsv),manifest:'batch-draft/sheets/sheet-1/import-manifest.json',caseId:batchCase.slice(0,-5),
+        gateId:'gate-release',target:'http://127.0.0.1:43162/',fixtureDigests:['a','b','c'].map(x=>'sha256:'+x.repeat(64)),
+        allowedAssets:[{path:'/',sha256:'a'.repeat(64)},{path:'/assets/index-smoke.js',sha256:'b'.repeat(64)}]}));
+      writeFileSync(batchReceipt,JSON.stringify({version:1,batchId:'install-smoke',mapping:basename(batchMap),
+        deadlineMs:Date.now()+60000,maxCases:1,maxUnits:4,
+        cases:[{input:basename(batchCaseFile),dependsOn:[],timeoutMs:5000,excludedExpectedLines:[]}]}));
+      const beforeBatchReview=hashTree(consumer);
+      const reviewed=run(cmd,['table-batch-preflight',batchReceipt,'--json'],{cwd:consumer,env});
+      assert(reviewed.status===0&&reviewed.stdout.includes('"outcome":"review-required"')&&reviewed.stdout.includes('"browserStarted":false')&&
+        !diffSnapshots(beforeBatchReview,hashTree(consumer)).length,'安装包固定批次预审失败或更改目录');
+      d.push('已安装 CLI 从原 CSV 与映射只读重算批次审核绑定，不启动浏览器。');
+
 
       /** @param {string} tablePath @param {string} drafts @param {string} label */
       const verifyTablePreflight = (tablePath, drafts, label) => {
