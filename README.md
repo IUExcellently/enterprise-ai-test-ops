@@ -123,7 +123,7 @@ testops table-core-preflight ./input.json --json
 
 ## 项目探索与黑盒待审（Alpha.5 开发）
 
-`testops-project-explorer` 可以在宿主里按自然语言发起只读分析。已实现有界源码索引、域名/API 零请求预审、结构化业务地图、待审用例和批量范围草案。没有源码也能开始；当前行为不会自动变成业务预期。用法与输入见[随包项目探索指南](contracts/project-explorer.md)。受信合成黑盒地图不是真实宿主验收，普通 CLI 不开放执行或采证许可。
+`testops-project-explorer` 可以在宿主里按自然语言发起只读分析。已实现有界源码索引、域名/API 零请求预审、结构化业务地图、待审用例和批量范围草案。没有源码也能开始；当前行为不会自动变成业务预期。用法与输入见[随包项目探索指南](contracts/project-explorer.md)。新增离线意图路由、同 URL 状态图和检查点，以及由独立人工持钥的离线范围验签。动态 Chrome 仅用于内置合成站工程验证；普通 CLI 不打开真实域名，不开放正式执行或采证许可。
 
 ## 声明式合成表单测试
 

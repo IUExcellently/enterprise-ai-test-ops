@@ -6,7 +6,7 @@ import { verifyProjectScopeReview, type prepareProjectScope, type ProjectScopeTr
 import { digestTableBytes } from '../../core/table-intake/review.js';
 
 const digest=/^sha256:[a-f0-9]{64}$/u;
-const types=['index','packet','scope','scope-receipt','page-plan','api-plan','page-graph'] as const;
+const types=['index','packet','scope','scope-receipt','page-plan','api-plan','page-graph','state-graph'] as const;
 type Kind=typeof types[number];
 const limit=8*1024*1024;
 const fail=(code='project-explorer-storage-rejected'):never=>{throw Error(code);};

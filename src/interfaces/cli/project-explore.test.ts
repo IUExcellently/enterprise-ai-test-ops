@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
@@ -71,7 +72,30 @@ it('已保存草案可在独立进程生成待签范围和 Excel；拒绝发送�
     const selection={includedCases:['case-market'],excludedCases:[],roles:['guest'],targets:['sandbox-web'],operations:['observe'],
       forbiddenOperations:['send'],stopConditions:['before-submit'],evidence:[],maxOperations:4,maxDurationMs:1500};
     write(p,'scope.json',selection);
-    expect(call(p,['scope',id,'scope.json','--save'])).toMatchObject({kind:'scope',authorization:'not-granted',data:{stage:'D'}});
+    const scope=call(p,['scope',id,'scope.json','--save']);
+    expect(scope).toMatchObject({kind:'scope',authorization:'not-granted',data:{stage:'D'}});
+    const scopeId=text(scope.artifactId);
+    const now=Date.now();
+    write(p,'signer.json',{reviewerId:'reviewer',issuedAtMs:now-5000,expiresAtMs:now+120000,nonce:'c'.repeat(32)});
+    const signing=call(p,['scope-signing',scopeId,'signer.json']).data as {message:Record<string,unknown>;signingBytesBase64:string};
+    const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+    writeFileSync(join(p,'reviewer.pem'),publicKey.export({type:'spki',format:'pem'}));
+    const signature=sign(null,Buffer.from(signing.signingBytesBase64,'base64'),privateKey).toString('base64url');
+    write(p,'receipt.json',{...signing.message,signature});
+    const verify=['--reviewer','reviewer','--public-key','reviewer.pem'];
+    expect(call(p,['scope-check',scopeId,'receipt.json',...verify])).toMatchObject({executed:false,
+      authorization:'not-granted',productionTrustEstablished:false,data:{scopeReview:'verified',expectationConfirmation:'not-granted'}});
+    const plan={packetDigest:id,scopeDigest:signing.message.scopeDigest,planDigest:sha,scriptDigest:sha,
+      caseIds:['case-market'],roles:['guest'],targets:['sandbox-web'],operations:['observe'],
+      evidence:[],stopConditions:['before-submit'],maxOperations:2,maxDurationMs:500};
+    write(p,'handoff.json',plan);
+    const args=['scope-handoff',scopeId,'receipt.json',...verify,'--plan','handoff.json'];
+    expect(call(p,args)).toMatchObject({executed:false,productionTrustEstablished:false,actualPlanOrScriptBytesVerified:false,
+      data:{admission:'review-required',executionAuthorization:'not-granted',evidenceAuthorization:'not-granted'}});
+    write(p,'handoff.json',{...plan,maxOperations:5});
+    expect(()=>call(p,args)).toThrow();
+    write(p,'receipt.json',{...signing.message,scopeDigest:sha,signature});
+    expect(()=>call(p,['scope-check',scopeId,'receipt.json',...verify])).toThrow();
     write(p,'scope.json',{...selection,operations:['send']});
     expect(()=>call(p,['scope',id,'scope.json'])).toThrow();
     expect(()=>call(p,['export',id,'--out','../result.xlsx','--format','xlsx'])).toThrow();
@@ -142,4 +166,61 @@ it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('独立黑盒从 URL 到
     if(server.listening)await new Promise<void>(ok=>server.close(()=>ok()));
     rmSync(p,{recursive:true,force:true});
   }
+},30000);
+
+it('离线任务分流、同路由状态图和跨进程恢复均不产生授权',()=>{
+  const p=fixture();
+  try{
+    expect(call(p,['route','帮我分析这个域名并生成测试用例','--inputs','url'])).toMatchObject({
+      executed:false,authorization:'not-granted',data:{matched:true,mode:'blackbox',networkRequests:0},
+    });
+    expect(call(p,['route','帮我总结这个网站的内容','--inputs','url'])).toMatchObject({data:{matched:false,mode:null}});
+    expect(()=>call(p,['route','测试站点','--inputs','invalid'])).toThrow();
+    const base={routeId:'market',roleId:'guest',viewportId:'pc',regions:['main'],controls:['details']};
+    write(p,'observations.json',{version:1,targetId:'synthetic-catalog',maxStates:4,maxSteps:3,
+      observations:[{...base,facets:['overview']},{...base,facets:['dialog-open']}],actions:['open-detail']});
+    const preview=call(p,['state-import','observations.json']);
+    expect(preview).toMatchObject({kind:'state-graph',data:{observationTrust:'not-attested',formal:false}});
+    expect(preview).not.toHaveProperty('artifactId');
+    const saved=call(p,['state-import','observations.json','--save']);
+    const id=text(saved.artifactId);
+    expect(call(p,['state-resume',id])).toMatchObject({kind:'state-resume',executed:false,
+      authorization:'not-granted',authorizationInherited:false,observationTrust:'not-attested',formal:false});
+    expect(call(p,['show',id])).toMatchObject({artifact:{id,kind:'state-graph'}});
+    const graph=saved.data as {checkpoint:{currentStateId:string}};
+    const draft={version:1,sourceId:'DOC-3',sources:[{id:'seen-dialog',kind:'observation',locator:'state:'+graph.checkpoint.currentStateId,digest:id}],
+      features:[{id:'market',module:'目录',title:'目录详情',sourceIds:['seen-dialog']}],
+      claims:[{id:'dialog-seen',featureId:'market',subject:'详情状态',statement:'当前可见详情弹窗，规则待确认',sourceId:'seen-dialog'}],
+      cases:[{id:'view-details',featureId:'market',title:'目录详情特征',testType:'ui',category:'characterization',priority:'medium',
+        steps:[{id:'read-details',action:'打开详情',claimId:'dialog-seen'}]}]};
+    write(p,'draft.json',draft);
+    expect(call(p,['prepare','draft.json','--basis',id])).toMatchObject({data:{
+      summary:{needsConfirmation:1,approved:0,executed:0,verified:0},sourceChecks:[{id:'seen-dialog',state:'state-graph-linked-unattested'}]}});
+    write(p,'draft.json',{...draft,sources:[{...draft.sources[0],locator:'state:'+sha}]});
+    expect(()=>call(p,['prepare','draft.json','--basis',id])).toThrow();
+    write(p,'next.json',{action:'return-overview',observation:{...base,facets:['overview']}});
+    const next=call(p,['state-append',id,'next.json','--save']);
+    expect(text(next.artifactId)).not.toBe(id);
+    expect(call(p,['show',text(next.artifactId)])).toMatchObject({artifact:{data:{previousArtifactId:id}}});
+
+    writeFileSync(join(p,'.testops','explorer',id.slice(7)+'.json'),'{}');
+    expect(()=>call(p,['state-resume',id])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+
+it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('真实合成动态浏览器状态可跨进程导入，不转换成正式测试结果',async()=>{
+  const p=fixture();
+  try{
+    const {observeDynamicFixture}=await import('../../adapters/playwright/project-dynamic-observer.js');
+    const preview=call(p,['blackbox-plan','synthetic-market.invalid']);
+    expect(preview).toMatchObject({data:{requests:0}});
+    const actual=await observeDynamicFixture({fixture:'market-memory-v1',allowed:['menu'],maxActions:1,
+      maxRequests:2,timeoutMs:12000,width:390,height:844},()=> 'menu',()=>true);
+    expect(actual.observations[0]?.viewport).toMatchObject({width:390,height:844});
+    expect(actual.graph?.checkpoint.states).toHaveLength(2);
+    write(p,'normalized.json',actual.graph);
+    const saved=call(p,['state-import','normalized.json','--save']);
+    expect(saved).toMatchObject({executed:false,data:{formal:false,observationTrust:'not-attested',digest:actual.graph?.digest}});
+    expect(call(p,['state-resume',text(saved.artifactId)])).toMatchObject({authorizationInherited:false,formal:false,executed:false});
+  }finally{rmSync(p,{recursive:true,force:true});}
 },30000);

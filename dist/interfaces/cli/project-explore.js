@@ -2,9 +2,12 @@ import { parseArgs } from 'node:util';
 import { basename } from 'node:path';
 import { indexExplorerProject, diffExplorerIndexes } from '../../adapters/project-explorer/index.js';
 import { readExplorerArtifact, saveExplorerArtifact, writeExplorerExport } from '../../adapters/project-explorer/storage.js';
+import { explorerInputKinds, routeExplorerIntent } from '../../core/project-explorer/intent.js';
+import { appendBlackboxObservation, buildBlackboxGraph, resumeBlackboxGraph } from '../../core/project-blackbox-graph/index.js';
 import { prepareExplorerCases } from '../../core/project-explorer/index.js';
 import { preparePageExploration, validatePageGraph } from '../../core/project-page-exploration/index.js';
-import { prepareProjectScope } from '../../core/project-scope-review/index.js';
+import { bindProjectScopeHandoff, prepareProjectScope } from '../../core/project-scope-review/index.js';
+import { explicitScopePublicTrust, prepareDetachedScopeReview, verifyDetachedScopeReview } from '../../core/project-scope-review/detached.js';
 import { prepareDefensiveReview } from '../../core/defensive-review/index.js';
 import { parseAssetBytes } from '../../core/assets/index.js';
 import { digestTableBytes } from '../../core/table-intake/review.js';
@@ -14,6 +17,10 @@ import { ExitCode } from '../../shared/exit-codes.js';
 import { loadReviewFile } from './review-bundle.js';
 const help = [
     '用法：testops project-explore <操作> [参数]',
+    '  route <任务描述> [--inputs <逗号分隔材料类型>]    离线判断探索模式',
+    '  state-import <观察JSON> [--save]                 生成有限状态图；来源未验真',
+    '  state-append <成果摘要> <新观察JSON> [--save]     追加已取得的观察，不回放浏览器',
+    '  state-resume <成果摘要>                         读取检查点；不继承授权或回放',
     '  index [目录] [--save]                        只读有界源码索引；可显式保存',
     '  delta <索引摘要> [--project <目录>]            对照现在和保存的源码索引',
     '  blackbox-plan <URL> [--project <目录>] [--save] 页面入口待审核；不打开浏览器',
@@ -21,6 +28,9 @@ const help = [
     '  api-plan <URL> [--openapi <JSON>] [--save]     仅分析显式契约；不调用接口',
     '  prepare <宿主草案JSON> [--basis <摘要>] [--defensive <JSON>] [--save]   校验业务地图和用例草案',
     '  scope <草案摘要> <选择JSON> [--save]            生成待签范围；不授予授权',
+    '  scope-signing <范围摘要> <审签元数据JSON>        给独立审签者准备文本和边界字节',
+    '  scope-check <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM>   按显式公钥验签',
+    '  scope-handoff <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <待审清单JSON>   仅校验交接边界',
     '  show <成果摘要> [--project <目录>]               复核并读回保存的成果',
     '  export <草案摘要> --format json|outline|csv|xlsx|md --out <新文件名>   单独导出待审用例',
     '除 index 可直接指定目录外，均可用 --project 指定本地成果归属。无授权、无网络、无业务运行。',
@@ -80,7 +90,7 @@ function commandApi(origin, openapi) {
 function defaultDefensivePlan(draft, basis) {
     // 只声明已看到的资料类型，不反推控制是否有效、缺失或可利用。未知项也纳入人工待审清单。
     const candidates = new Set();
-    if (draft.packet.cases.some(c => c.testType === 'ui' || c.testType === 'e2e') || basis?.kind === 'page-graph')
+    if (draft.packet.cases.some(c => c.testType === 'ui' || c.testType === 'e2e') || basis?.kind === 'page-graph' || basis?.kind === 'state-graph')
         candidates.add('browser-output');
     if (draft.packet.cases.some(c => c.roleIds.length > 0))
         candidates.add('roles');
@@ -124,7 +134,7 @@ export async function runProjectExplore(argv, io) {
     try {
         parsed = parseArgs({ args: [...argv], allowPositionals: true, options: {
                 help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' }, project: { type: 'string' }, save: { type: 'boolean' },
-                basis: { type: 'string' }, defensive: { type: 'string' }, openapi: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' },
+                inputs: { type: 'string' }, reviewer: { type: 'string' }, 'public-key': { type: 'string' }, plan: { type: 'string' }, basis: { type: 'string' }, defensive: { type: 'string' }, openapi: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' },
             } });
     }
     catch {
@@ -140,8 +150,9 @@ export async function runProjectExplore(argv, io) {
         io.stderr(help);
         return ExitCode.Usage;
     }
-    const optionSets = { index: ['project', 'save'], delta: ['project'], prepare: ['project', 'save', 'basis', 'defensive'],
-        'blackbox-plan': ['project', 'save'], 'page-import': ['project', 'save'], 'api-plan': ['project', 'save', 'openapi'], scope: ['project', 'save'], show: ['project'],
+    const optionSets = { route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], index: ['project', 'save'], delta: ['project'], prepare: ['project', 'save', 'basis', 'defensive'],
+        'blackbox-plan': ['project', 'save'], 'page-import': ['project', 'save'], 'api-plan': ['project', 'save', 'openapi'], scope: ['project', 'save'], 'scope-signing': ['project'], 'scope-check': ['project', 'reviewer', 'public-key'],
+        'scope-handoff': ['project', 'reviewer', 'public-key', 'plan'], show: ['project'],
         export: ['project', 'format', 'out'] };
     const allowed = optionSets[op];
     if (!allowed || Object.keys(parsed.values).some(x => x !== 'json' && !allowed.includes(x))) {
@@ -153,7 +164,32 @@ export async function runProjectExplore(argv, io) {
         emit({ kind, data, ...(save ? { artifactId: saveExplorerArtifact(projectDir, kind, data) } : {}) });
     };
     try {
-        if (op === 'index' && !two) {
+        if (op === 'route' && one && !two) {
+            const raw = parsed.values.inputs?.split(',') ?? [];
+            if (raw.some(x => !explorerInputKinds.some(k => k === x)))
+                return fail();
+            emit({ kind: 'route', data: routeExplorerIntent(one, raw) });
+        }
+        else if (op === 'state-import' && one && !two) {
+            const input = asRecord(bytesToJson(loadReviewFile(one, 256 * 1024)));
+            const graph = Object.keys(input).sort().join(',') === 'checkpoint,digest' ?
+                resumeBlackboxGraph(input.checkpoint, str(input.digest)) : buildBlackboxGraph(input);
+            output('state-graph', { ...graph, observationTrust: 'not-attested', formal: false });
+        }
+        else if (op === 'state-append' && one && two) {
+            const prior = asRecord(stored(project, one, 'state-graph').data);
+            const append = asRecord(bytesToJson(loadReviewFile(two, 16 * 1024)));
+            if (Object.keys(append).sort().join(',') !== 'action,observation')
+                return fail();
+            const graph = appendBlackboxObservation(prior.checkpoint, str(prior.digest), append.action, append.observation);
+            output('state-graph', { ...graph, previousArtifactId: one, observationTrust: 'not-attested', formal: false });
+        }
+        else if (op === 'state-resume' && one && !two) {
+            const prior = asRecord(stored(project, one, 'state-graph').data);
+            const state = resumeBlackboxGraph(prior.checkpoint, str(prior.digest));
+            emit({ kind: 'state-resume', artifactId: one, data: state, authorizationInherited: false, observationTrust: 'not-attested', formal: false });
+        }
+        else if (op === 'index' && !two) {
             if (one && parsed.values.project)
                 return fail();
             const root = one ?? project;
@@ -175,17 +211,25 @@ export async function runProjectExplore(argv, io) {
             output('api-plan', commandApi(one, openapi));
         else if (op === 'prepare' && one && !two) {
             const previous = basis ? stored(project, basis) : undefined;
-            if (previous && !['index', 'page-plan', 'api-plan', 'page-graph'].includes(previous.kind))
+            if (previous && !['index', 'page-plan', 'api-plan', 'page-graph', 'state-graph'].includes(previous.kind))
                 return fail();
             const draft = prepareExplorerCases(loadReviewFile(one, 1024 * 1024), new Date().toISOString());
             const safeguards = defensive ? prepareDefensiveReview(loadReviewFile(defensive, 16 * 1024).toString('utf8')) : defaultDefensivePlan(draft, previous);
             const files = previous?.kind === 'index' ? new Map(previous.data.files.map(x => [x.path, x.digest])) : new Map();
+            const dynamicBasis = previous?.kind === 'state-graph' ? asRecord(previous.data) : undefined;
+            const stateIds = new Set(dynamicBasis ?
+                resumeBlackboxGraph(dynamicBasis.checkpoint, str(dynamicBasis.digest)).checkpoint.states.map(state => state.stateId) : []);
             const sourceChecks = draft.packet.sources.map(source => {
                 const pinned = files.get(source.locator.replace(/:\d+(?:-\d+)?$/u, ''));
                 if (pinned && pinned !== source.digest)
                     return fail('project-explore-source-digest-mismatch');
-                const observed = source.kind === 'observation' && previous?.kind === 'page-graph' && previous.id === source.digest;
-                return { id: source.id, state: pinned ? 'indexed-bytes-match' : observed ? 'page-graph-linked-unattested' : 'declared-only' };
+                const sameArtifact = source.kind === 'observation' && previous?.id === source.digest;
+                if (sameArtifact && dynamicBasis) {
+                    if (!source.locator.startsWith('state:') || !stateIds.has(source.locator.slice(6)))
+                        return fail('project-explore-state-anchor-mismatch');
+                    return { id: source.id, state: 'state-graph-linked-unattested' };
+                }
+                return { id: source.id, state: pinned ? 'indexed-bytes-match' : sameArtifact && previous?.kind === 'page-graph' ? 'page-graph-linked-unattested' : 'declared-only' };
             });
             output('packet', { packet: draft.packet, digest: draft.digest, outline: draft.outline, summary: draft.summary, sourceChecks,
                 assets: draft.entries.map(e => ({ path: e.path, value: bytesToJson(e.bytes) })),
@@ -194,6 +238,25 @@ export async function runProjectExplore(argv, io) {
         else if (op === 'scope' && one && two) {
             const a = stored(project, one, 'packet');
             output('scope', prepareProjectScope(a.id, packetCases(a.data).map(c => str(c.id)), bytesToJson(loadReviewFile(two, 64 * 1024))));
+        }
+        else if (op === 'scope-signing' && one && two) {
+            const scope = stored(project, one, 'scope').data;
+            const m = asRecord(bytesToJson(loadReviewFile(two, 4096)));
+            const { reviewerId, issuedAtMs, expiresAtMs, nonce } = m;
+            if (Object.keys(m).sort().join(',') !== 'expiresAtMs,issuedAtMs,nonce,reviewerId' ||
+                typeof issuedAtMs !== 'number' || typeof expiresAtMs !== 'number')
+                return fail();
+            emit({ kind: op, data: prepareDetachedScopeReview(scope, str(reviewerId), issuedAtMs, expiresAtMs, str(nonce)) });
+        }
+        else if ((op === 'scope-check' || op === 'scope-handoff') && one && two && parsed.values.reviewer && parsed.values['public-key']) {
+            const scope = stored(project, one, 'scope').data;
+            const receipt = loadReviewFile(two, 4096);
+            // 人工独立获取公钥才有信任意义。此通道不建立信任根，也不签名或写入正式回执。
+            const trust = { reviewerId: parsed.values.reviewer, publicKeyPem: loadReviewFile(parsed.values['public-key'], 1024).toString('utf8') };
+            const now = Date.now();
+            const data = op === 'scope-check' ? verifyDetachedScopeReview(scope, receipt, trust, now) :
+                bindProjectScopeHandoff(scope, receipt, explicitScopePublicTrust(trust), bytesToJson(loadReviewFile(str(parsed.values.plan), 64 * 1024)), now);
+            emit({ kind: op, trust: 'operator-supplied-key', productionTrustEstablished: false, actualPlanOrScriptBytesVerified: false, data });
         }
         else if (op === 'show' && one && !two) {
             const a = stored(project, one);

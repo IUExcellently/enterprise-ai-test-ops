@@ -337,7 +337,24 @@ function main() {
       const explorerPreview=run(cmd,['project-explore','blackbox-plan','inert-fixture.invalid','--json'],{cwd:consumer,env});
       assert(explorerPreview.status===0&&explorerPreview.stdout.includes('"requests":0')&&
         explorerPreview.stdout.includes('"authorization":"not-granted"'),'已安装探索命令没有返回零请求待审核入口');
-      d.push('已安装项目探索命令可从纯域名作零请求黑盒预审。');
+      const explorerRoute=run(cmd,['project-explore','route','帮我按域名生成测试用例','--inputs','url','--json'],{cwd:consumer,env});
+      assert(explorerRoute.status===0&&explorerRoute.stdout.includes('"mode":"blackbox"')&&
+        explorerRoute.stdout.includes('"networkRequests":0'),'已安装探索意图分流未选黑盒或没有明确零请求');
+      const graphInput=join(consumer,'synthetic-states.json');
+      const state={routeId:'market',roleId:'guest',viewportId:'pc',regions:['main'],controls:['detail']};
+      writeFileSync(graphInput,JSON.stringify({version:1,targetId:'synthetic-market',maxStates:2,maxSteps:1,
+        observations:[{...state,facets:['closed']},{...state,facets:['open']}],actions:['detail']}));
+      const savedGraph=run(cmd,['project-explore','state-import',graphInput,'--save','--json'],{cwd:consumer,env});
+      assert(savedGraph.status===0,'安装包无法保存合成状态图');
+      /** @type {unknown} */
+      const graphReceipt=JSON.parse(savedGraph.stdout);
+      assert(graphReceipt!==null && typeof graphReceipt==='object' && 'artifactId' in graphReceipt &&
+        typeof graphReceipt.artifactId==='string' && /^sha256:[0-9a-f]{64}$/.test(graphReceipt.artifactId),'安装包状态图摘要无效');
+      const artifactId=graphReceipt.artifactId;
+      const resumed=run(cmd,['project-explore','state-resume',artifactId,'--json'],{cwd:consumer,env});
+      assert(resumed.status===0&&resumed.stdout.includes('"authorizationInherited":false')&&
+        resumed.stdout.includes('"executed":false'),'安装包恢复状态图未保持待审边界');
+      d.push('实际安装包支持域名分流、零请求预审和私有状态图恢复，不继承授权。');
 
       /** @type {[string,string[],string][]} */
       const explorerSteps= [['install',['--dry-run'],'planned'],['install',[],'installed'],['install',[],'present'],['status',[],'present'],['uninstall',['--apply'],'removed']];
