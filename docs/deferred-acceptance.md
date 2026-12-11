@@ -8,9 +8,9 @@
 | --- | --- | --- | --- |
 | 安装后正式浏览器 / add-spreadsheet-case-intake | 已实现、工程通过；冻结提交 292d6d6，同包安装周期和 CSV/XLSX 待审绑定有实证 | 独立 Mac、标准 Chrome、专用 OS 账户、覆盖精确摘要的独立签名；由人工明确批准最小合成批次。无实际聊天、调度和企业数据 | 核对候选 SHA 与运行身份，双视口正常／错选／恢复；证据、门禁、报告、清理全部对应 Run ID |
 | 另机与跨平台安装 / prepare-v0-1-versioned-distribution、run-v0-1-rc-pilot | Alpha.4 本机工程通过（292d6d6）；历史 Windows/Linux 证据不代签 | 同一候选的另一台 Mac、Windows、Linux；授权安装、可信浏览器、适用 Python；不修改用户现有配置 | 冷缓存安装、doctor、输入及报告、安装生命周期独立通过；不支持格标明 |
-| 多 Sheet/批次 / add-table-batch-workflow | 开发中，验证随各切片提交；区别待审资产、调度器和正式回填 | 独立已审业务夹具、目标账户、批次预算、逐步签署；不复用旧授权 | 同一版本覆盖通过／失败／阻塞／排除／未执行；原行号和预期与实际断言闭合，未知操作不重放 |
-| Chrome MCP 与宿主生成 / add-isolated-chrome-exploration、add-ai-case-generation-and-traceability | 已有配置原则及 Playwright Chrome 工程证据（cf3e836 基线）；不是 MCP 运行证据 | 具体宿主及版本、可信 MCP 锁定包、隔离 Chrome 和限定模型额度；明确提供合成目标 | 实际安装发现与加载分开；视口、DPR、范围与清理可核验，实际探索可交接正式计划，不接个人浏览器 |
-| 陌生 Web 与 UI 基准 / add-web-scenario-blind-pilot、add-ui-reference-baseline | 独立工程夹具、UI 对照与多页面正式记录（78a8a1f 基线）；新基准契约开发 | 实际设计参考、合成盲测页、授权浏览器与有限模型；隐去缺陷答案，不自动更新基准 | 业务与 UI 缺陷分别定位；同视口、字体及状态，可比证明和不可比原因齐全 |
+| 多 Sheet/批次 / add-table-batch-workflow | 工程通过：151bf3d，双 Sheet 导入与串行替身；正式批量执行、门禁和回填还未接线 | 独立已审业务夹具、目标账户、批次预算、逐步签署；不复用旧授权 | 同一版本覆盖通过／失败／阻塞／排除／未执行；原行号和预期与实际断言闭合，未知操作不重放 |
+| Chrome MCP 与宿主生成 / add-isolated-chrome-exploration、add-ai-case-generation-and-traceability | 已有配置原则及 Playwright Chrome 工程证据（cf3e836 基线）；151bf3d 配置提案测试通过，不是 MCP 运行证据 | 具体宿主及版本、可信 MCP 锁定包、隔离 Chrome 和限定模型额度；明确提供合成目标 | 实际安装发现与加载分开；视口、DPR、范围与清理可核验，实际探索可交接正式计划，不接个人浏览器 |
+| 陌生 Web 与 UI 基准 / add-web-scenario-blind-pilot、add-ui-reference-baseline | 独立工程夹具、UI 对照与多页面正式记录（78a8a1f 基线）；151bf3d 结构化 UI 基准合成验证通过 | 实际设计参考、合成盲测页、授权浏览器与有限模型；隐去缺陷答案，不自动更新基准 | 业务与 UI 缺陷分别定位；同视口、字体及状态，可比证明和不可比原因齐全 |
 | 企业 SIT／UAT、身份与安全 / add-enterprise-test-pilot、add-uat-workflow-and-manual-signoff、add-defensive-check-planning | 规划；本机正规 QA 不代替企业验收。安全只提供授权的静态防护检查及正常边界 | 专用租户与非生产目标、SSO 测试身份和各角色、批准的夹具与敏感证据策略；用户处理登录、批准用例及人工签署 | 用例—证据—缺陷—门禁完整、人工验收真实；不利用漏洞、不绕过认证、不访问生产 |
 | API、证据及不可信执行 / add-declarative-api-plans、add-evidence-lifecycle、validate-isolated-generated-execution | 受限合成 GET、受控归档恢复（292d6d6 基线）；写操作及真隔离未验 | 隔离容器/系统能力、独立测试数据、运行与证据分类授权；外部 API 写入单批批准 | 写操作可核对且受控清理；隔离须证实读写、外联、资源限额和崩溃回收，普通进程不得冒充沙箱 |
 | Figma 设计 / add-figma-design-fidelity | 规划；设计文件及 OAuth 未验 | 受权 Figma 测试文件、官方 MCP／OAuth、同状态合成应用；用户确认设计基准 | 设计版本固定，目标元素、视口、容差与复现俱全；不擅自同步真实设计 |
