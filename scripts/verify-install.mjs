@@ -47,6 +47,7 @@ const REQUIRED_IN_INSTALL = [
   'skills/testops-web-sit/SKILL.md',
   'contracts/api-plan.schema.json',
   'contracts/README.md',
+  'contracts/table-consumer.md',
   ...SCHEMA_FILES.map((f) => `schemas/${f}`),
   'LICENSE',
   'README.md',
@@ -110,7 +111,7 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-preflight', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-consumer', 'table-core-preflight', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
   }
@@ -378,6 +379,23 @@ function main() {
         assert(rejected.status===1 && rejected.stdout.includes('table-core-preflight-rejected') && !readdirSync(runs).length,
           '安装后的审核命令未拒绝越界的审批字段');
         d.push(label+'：已安装 CLI 生成可重复的待审绑定，不启动浏览器、不写入运行；拒绝额外审批字段。');
+        const fixtureResponse=run(cmd,['table-core-consumer','--fixture'],{cwd:consumer,env});
+        assert(fixtureResponse.status===0,'安装后的消费者夹具命令失败');
+        /** @type {unknown} */
+        const rawFixture=JSON.parse(fixtureResponse.stdout);
+        const fixture=/** @type {{allowedAssets:unknown[],fixtureDigests:string[]}} */(rawFixture);
+        writeFileSync(receipt,JSON.stringify({...input,...fixture,fixture:undefined,reportVersion:undefined,authorization:undefined}));
+        const mapName=label==='CSV'?'mapping.json':'xlsx-map.json';
+        // 正式 XLSX 使用系统 Python，不借助普通导入的自定义解释器。
+        if(label==='CSV'||process.platform==='darwin'&&existsSync('/usr/bin/python3')){
+          const prepared=run(cmd,['table-core-consumer',receipt,'--mapping',mapName,'--prepare-case'],{cwd:consumer,env});
+          assert(prepared.status===0 && prepared.stdout.includes('"caseAsset"') && prepared.stdout.includes('"status":"draft"') &&
+            !readdirSync(runs).length,'安装后的消费者用例绑定失败：'+(prepared.stdout||prepared.stderr).slice(0,300));
+          const wrongMapping=run(cmd,['table-core-consumer',receipt,'--mapping',basename(receipt),'--prepare-case'],{cwd:consumer,env});
+          assert(wrongMapping.status===1 && !readdirSync(runs).length,'消费者未拒绝漂移映射');
+          d.push(label+'：实际安装后使用内置夹具准备待审用例，错误映射拒绝，未执行正式运行。');
+        }
+
       };
       verifyTablePreflight(casesCsv,casesDraft,'CSV');
       // 使用公开合成夹具产生全新工作簿，随后只调用已经安装到独立前缀的 CLI。

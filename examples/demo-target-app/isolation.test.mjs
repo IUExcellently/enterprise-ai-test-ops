@@ -87,6 +87,8 @@ describe('示例应用不是产品依赖', () => {
   it('发布文件白名单与运行时依赖不包含示例应用及其工具', () => {
     const pkg = /** @type {{ files: string[], dependencies: Record<string, string> }} */ (parseUnknown(readFileSync(join(REPO, 'package.json'), 'utf8')));
     expect(pkg.files.some((f) => f.startsWith('examples'))).toBe(false);
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(['ajv', 'ajv-formats', 'yaml']);
+    // 安装后的受信执行只分发运行时 Core，不把示例应用或 @playwright/test 变成产品依赖。
+    expect(Object.keys(pkg.dependencies).sort()).toEqual(['ajv', 'ajv-formats', 'playwright-core', 'yaml']);
+    expect(pkg.dependencies['playwright-core']).toBe('1.65.2');
   });
 });

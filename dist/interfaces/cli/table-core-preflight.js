@@ -11,7 +11,7 @@ function exact(value, fields) {
     return typeof value === 'object' && value !== null && !Array.isArray(value) &&
         Object.keys(value).length === fields.length && fields.every(k => Object.hasOwn(value, k));
 }
-function checkedPath(root, value) {
+export function checkedTableConsumerPath(root, value) {
     if (typeof value !== 'string' || !value || value.length > 320)
         return deny();
     const parts = value.split('/');
@@ -49,31 +49,7 @@ export function runTableCorePreflight(argv, io) {
         reportVersion: 1, outcome, executed: false, browserStarted: false, authorization: 'not-granted', ...details,
     }, null, args.values.json ? undefined : 2) + '\n');
     try {
-        const requested = resolve(file);
-        const root = realpathSync(dirname(requested));
-        // 兼容操作系统固定的目录别名；输入文件本身仍由安全读取器拒绝链接。
-        const bytes = loadReviewFile(requested, 8192);
-        const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-        if (!exact(raw, keys) || raw.version !== 1 || typeof raw.caseId !== 'string' ||
-            typeof raw.gateId !== 'string' || typeof raw.target !== 'string' ||
-            !Array.isArray(raw.fixtureDigests) || raw.fixtureDigests.length !== 3 ||
-            !Array.isArray(raw.allowedAssets) || raw.allowedAssets.length > 12)
-            return deny();
-        const [first, second, third] = raw.fixtureDigests;
-        if (typeof first !== 'string' || typeof second !== 'string' || typeof third !== 'string')
-            return deny();
-        const allowedAssets = raw.allowedAssets.map(pin => {
-            if (!exact(pin, ['path', 'sha256']) || typeof pin.path !== 'string' || typeof pin.sha256 !== 'string' ||
-                !/^\/(?:assets\/index-[A-Za-z0-9_-]+\.(?:js|css))?$/u.test(pin.path))
-                return deny();
-            return { path: pin.path, sha256: pin.sha256 };
-        });
-        const result = assembleTableCoreRun({
-            assets: checkedPath(root, raw.assets), runsDir: checkedPath(root, raw.runsDir),
-            source: checkedPath(root, raw.source), manifest: checkedPath(root, raw.manifest),
-            caseId: raw.caseId, gateId: raw.gateId, target: raw.target,
-            fixtureDigests: [first, second, third], allowedAssets,
-        });
+        const { result } = loadTableCoreConsumerInput(file);
         emit('review-required', {
             executionDigest: result.executionDigest, scope: result.scope, reviewLinks: result.links, fixtureVerification: 'declared-only',
         });
@@ -83,4 +59,33 @@ export function runTableCorePreflight(argv, io) {
         emit('table-core-preflight-rejected');
         return ExitCode.Failure;
     }
+}
+export function loadTableCoreConsumerInput(file) {
+    const requested = resolve(file);
+    const root = realpathSync(dirname(requested));
+    // 兼容操作系统固定的目录别名；输入文件本身仍由安全读取器拒绝链接。
+    const bytes = loadReviewFile(requested, 8192);
+    const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!exact(raw, keys) || raw.version !== 1 || typeof raw.caseId !== 'string' ||
+        typeof raw.gateId !== 'string' || typeof raw.target !== 'string' ||
+        !Array.isArray(raw.fixtureDigests) || raw.fixtureDigests.length !== 3 ||
+        !Array.isArray(raw.allowedAssets) || raw.allowedAssets.length > 12)
+        return deny();
+    const [first, second, third] = raw.fixtureDigests;
+    if (typeof first !== 'string' || typeof second !== 'string' || typeof third !== 'string')
+        return deny();
+    const allowedAssets = raw.allowedAssets.map(pin => {
+        if (!exact(pin, ['path', 'sha256']) || typeof pin.path !== 'string' || typeof pin.sha256 !== 'string' ||
+            !/^\/(?:assets\/index-[A-Za-z0-9_-]+\.(?:js|css))?$/u.test(pin.path))
+            return deny();
+        return { path: pin.path, sha256: pin.sha256 };
+    });
+    const input = {
+        assets: checkedTableConsumerPath(root, raw.assets), runsDir: checkedTableConsumerPath(root, raw.runsDir),
+        source: checkedTableConsumerPath(root, raw.source), manifest: checkedTableConsumerPath(root, raw.manifest),
+        caseId: raw.caseId, gateId: raw.gateId, target: raw.target,
+        fixtureDigests: [first, second, third], allowedAssets,
+    };
+    const result = assembleTableCoreRun(input);
+    return { root, input, result };
 }

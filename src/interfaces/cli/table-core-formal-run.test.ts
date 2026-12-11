@@ -90,6 +90,32 @@ it('已安装命令将同一材料绑定为待审，不生成运行或授权；�
     expect(runTableCorePreflight([file,'--run'],io)).toBe(2);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+it('受信一次性授权只晋升运行内快照，启动异常仍永久消费轮次且不改原资产',async()=>{
+  const {input,dir,ledger}=make(43163);
+  try{
+    const a=mod.assembleTableCoreRun(input);
+    for(const item of [a.testcase,a.gate])writeFileSync(item.file,JSON.stringify({...item.doc,review:{status:'draft'}}));
+    const before=mod.assembleTableCoreRun(input);
+    const launchBrowser=vi.fn(()=>Promise.reject(Error('工程替身不启动浏览器')));
+    const openViewport=vi.fn();
+    const authority={acquire:(_scope:typeof before.scope,digest:string)=>Promise.resolve({
+      executionDigest:digest,nonce:'independentapprovaltest001',round:1 as const,expiresAt:Date.now()+10000,
+      ledgerDir:ledger,assetReview:{reviewerId:'offline-independent-reviewer',approvedAt:time},
+    }),launchBrowser,openViewport};
+    const r=await mod.runSupervisedTableCore(input,authority);
+    expect(r.assessment.valid&&r.assessment.gate.outcome).not.toBe('passed');
+    for(const snap of [before.testcase,before.gate]){
+      const approved:unknown=JSON.parse(readFileSync(join(r.dir,'snapshot',snap.pin.id+'@'+snap.pin.version+'.json'),'utf8'));
+      expect(approved).toMatchObject({review:{status:'approved',approval:{by:{type:'human',id:'offline-independent-reviewer'}}}});
+      expect(readFileSync(snap.file)).toEqual(snap.bytes);
+    }
+    await expect(mod.runSupervisedTableCore(input,authority)).rejects.toThrow();
+    expect(launchBrowser).toHaveBeenCalledTimes(1);
+    expect(openViewport).not.toHaveBeenCalled();
+    expect(readdirSync(ledger)).toHaveLength(1);
+    expect(readdirSync(input.runsDir)).toHaveLength(1);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
 const close=(server:Server)=>new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});
 it.skipIf(process.env.TESTOPS_TABLE_CORE_PROBE!=='1'||process.platform==='win32')('独立 Chrome 与正式记录格式联验：正常、错误实体、恢复，截图及门禁不相互污染',async()=>{
   const reserve=createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'listening');

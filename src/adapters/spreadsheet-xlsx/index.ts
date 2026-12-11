@@ -15,11 +15,11 @@ export interface SourceSheet {
   merges: string[];
 }
 
-export function readXlsx(bytes: Uint8Array): readonly SourceSheet[] {
+export function readXlsx(bytes: Uint8Array, trustedSystemPython = false): readonly SourceSheet[] {
   if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error('xlsx-size-rejected');
   const configured = process.env.TESTOPS_XLSX_PYTHON;
   const windows = process.platform === 'win32';
-  const candidates = configured ? [configured] : windows
+  const candidates = trustedSystemPython ? (process.platform === 'darwin' ? ['/usr/bin/python3'] : []) : configured ? [configured] : windows
     ? [resolve(process.env.SystemRoot ?? 'C:\\Windows', 'py.exe')]
     : ['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'];
   const binary = candidates.find(path => isAbsolute(path) && existsSync(path));

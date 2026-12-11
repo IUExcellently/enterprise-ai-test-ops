@@ -108,9 +108,8 @@ export function assembleTableCoreRun(input) {
 export async function runSupervisedTableCore(input, authority, cancellation) {
     const a = assembleTableCoreRun(input);
     const doc = a.testcase.doc;
-    if (doc.kind !== 'TestCase' || doc.review.status !== 'approved' || doc.review.approval?.by.type !== 'human' ||
-        doc.automation?.status !== 'automated' || doc.automation.entry !== planEntry ||
-        a.gate.doc.kind !== 'QualityGatePolicy' || a.gate.doc.review.status !== 'approved' || a.gate.doc.review.approval?.by.type !== 'human')
+    if (doc.kind !== 'TestCase' || doc.automation?.status !== 'automated' || doc.automation.entry !== planEntry ||
+        a.gate.doc.kind !== 'QualityGatePolicy')
         return deny();
     const binding = getTableReviewLink(doc);
     if (!binding || binding.manifestDigest !== a.scope.manifestDigest || binding.configDigest !== a.scope.configDigest ||
@@ -120,6 +119,12 @@ export async function runSupervisedTableCore(input, authority, cancellation) {
     const g = await authority.acquire(a.scope, a.executionDigest);
     if (!g || g.executionDigest !== a.executionDigest || !/^[a-z0-9]{20,48}$/u.test(g.nonce) || ![1, 2, 3].includes(g.round) ||
         !Number.isSafeInteger(g.expiresAt) || g.expiresAt <= Date.now() || cancellation?.aborted || checkRunSpace(tmpdir(), a.runs))
+        return deny();
+    const approval = g.assetReview;
+    const validHuman = (v) => v.review.status === 'approved' && v.review.approval?.by.type === 'human';
+    if (approval ? (!/^[a-z0-9][a-z0-9_.-]{0,63}$/u.test(approval.reviewerId) ||
+        !Number.isFinite(Date.parse(approval.approvedAt)) || Date.parse(approval.approvedAt) > Date.now()) :
+        !validHuman(doc) || !validHuman(a.gate.doc))
         return deny();
     const led = realpathSync(g.ledgerDir), fixtureDigest = a.scope.fixtureDigests[g.round - 1];
     if (!fixtureDigest || [a.assets, a.runs].some(r => led === r || led.startsWith(r + sep)))
@@ -153,8 +158,17 @@ export async function runSupervisedTableCore(input, authority, cancellation) {
     try {
         mkdirSync(stage, { mode: 0o700 });
         mkdirSync(join(store.dir, 'snapshot'), { mode: 0o700 });
-        for (const snap of [a.testcase, a.gate])
-            writeFileSync(join(store.dir, 'snapshot', snap.name), snap.bytes, { flag: 'wx', mode: 0o600 });
+        for (const snap of [a.testcase, a.gate]) {
+            if (approval) {
+                const approved = { ...snap.doc, review: { status: 'approved', approval: {
+                            by: { type: 'human', id: approval.reviewerId }, at: approval.approvedAt, scope: 'single',
+                        } } };
+                // 内容摘要排除审核元数据；用户源资产不改，只有经过签名绑定的运行快照晋升。
+                writeFileSync(join(store.dir, 'snapshot', snap.pin.id + '@' + snap.pin.version + '.json'), encode(approved), { flag: 'wx', mode: 0o600 });
+            }
+            else
+                writeFileSync(join(store.dir, 'snapshot', snap.name), snap.bytes, { flag: 'wx', mode: 0o600 });
+        }
         store.writeNew('table-core-binding.txt', envelope.toString('utf8'));
         const launched = await authority.launchBrowser({ workDirectory: stage, signal });
         browser = launched.browser;

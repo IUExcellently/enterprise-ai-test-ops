@@ -53,6 +53,7 @@ const HELP_TEXT = (ctx: CliContext): string =>
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
     '  task-snapshot prepare|resume [--json]   建立或只读恢复待审核任务',
     '  review-bundle review.json [--json]   只读生成审核绑定摘要（不批准、不执行）',
+    '  table-core-consumer <input.json> …   审核或独立授权执行固定合成表格场景',
     '  table-core-preflight <input.json>   只读生成合成表格 Core 审核绑定',
     '  table-review <manifest> …   只读生成表格来源和脚本审核材料',
     '  import-cases <file> --mapping <json> [--out <new-dir> --apply] [--json]   导入待审表格用例',
@@ -89,6 +90,7 @@ export function runCli(argv: readonly string[], ctx: CliContext, io: CliIo, sign
   if (argv[0] === 'evidence-retention') return runEvidenceRetention(argv.slice(1), io);
   if (argv[0] === 'task-snapshot') return runTaskSnapshot(argv.slice(1), io);
   if (argv[0] === 'review-bundle') return runReviewBundle(argv.slice(1), io);
+  if (argv[0] === 'table-core-consumer') return import('./table-core-consumer.js').then(m=>m.runTableCoreConsumer(argv.slice(1),ctx,io,signal));
   if (argv[0] === 'table-core-preflight') return runTableCorePreflight(argv.slice(1), io);
   if (argv[0] === 'table-review') return runTableReview(argv.slice(1),io);
   if (argv[0] === 'import-cases') return runImportCases(argv.slice(1), io);
