@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sourceId": "market-demo",
+  "sheet": "CSV",
+  "headerRow": 1,
+  "columns": { "caseId": "用例号", "module": "模块", "title": "标题", "steps": "步骤", "expected": "预期", "priority": "优先级", "device": "端" },
+  "scope": {
+    "description": "仅在独立合成目录中观察选中状态",
+    "stopCondition": "输入框显示北风助手",
+    "excludedActions": ["发送消息", "任务调度"],
+    "rows": [{ "row": 2, "throughStep": 2, "expectedByStep": [{ "step": 1, "line": 1 }, { "step": 2, "line": 2 }] }]
+  }
+}

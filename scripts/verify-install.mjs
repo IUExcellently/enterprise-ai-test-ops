@@ -330,6 +330,23 @@ function main() {
         assert(result.status === 0, '安装包 setup 失败：' + (result.stderr || result.stdout).slice(0,1000));
         assert(existsSync(join(consumer,'.testops')) === apply, 'setup 预演或实际写入状态错误');
       }
+      const casesCsv = join(consumer,"cases.csv"), casesMap = join(consumer,"mapping.json"), casesDraft = join(consumer,"cases-draft");
+      cpSync(join(repoRoot,"examples","spreadsheet-market","cases.csv"),casesCsv);
+      cpSync(join(repoRoot,"examples","spreadsheet-market","mapping.json"),casesMap);
+      const beforeCases = sha256(casesCsv);
+      for(const apply of [false,true]){
+        const invocation = run(cmd,["import-cases",casesCsv,"--mapping",casesMap,"--json",...(apply?["--out",casesDraft,"--apply"]:[])],{cwd:consumer,env});
+        assert(invocation.status===0,"安装包表格导入失败："+(invocation.stdout||invocation.stderr).slice(0,1000));
+        /** @type {unknown} */
+        const rawIntake=JSON.parse(invocation.stdout);
+        const intake=/** @type {{dryRun:boolean,summary:{includedRows:number,excludedSteps:number,executable:boolean,approved:boolean}}} */(rawIntake);
+        assert(intake.dryRun===!apply && intake.summary.includedRows===1 && intake.summary.excludedSteps===1 &&
+          intake.summary.executable===false && intake.summary.approved===false,"安装包表格范围错误");
+        assert(existsSync(casesDraft)===apply,"安装包表格预演写入或实际导入缺失");
+      }
+      const caseValidation=run(cmd,["validate",join(casesDraft,"assets"),"--json"],{cwd:consumer,env});
+      assert(caseValidation.status===0 && sha256(casesCsv)===beforeCases,"安装包导入资产无效或修改原始表格");
+      d.push("独立消费者已从安装包运行 CSV 预演、实际导入及 validate；源摘要不变，不产生运行记录。");
       const skill = readFileSync(join(consumer,'.agents','skills','testops-web-sit','SKILL.md'),'utf8');
       const blocks = [...skill.matchAll(/^```json\r?\n([\s\S]*?)^```/gm)].map((m) => m[1]);
       assert(blocks.length === 2 && blocks[0] && blocks[1], '独立安装的 Skill 缺少完整的两个合成输入样例');

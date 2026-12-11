@@ -6,6 +6,7 @@ import { runSetup } from './setup.js';
 import { runSkills } from './skills.js';
 import { runRun } from './run.js';
 import { runTrace } from './trace.js';
+import { runImportCases } from "./import-cases.js";
 import { runDraft } from './draft.js';
 import { runLifecycle } from './lifecycle.js';
 import { runException } from './exception.js';
@@ -43,6 +44,7 @@ const HELP_TEXT = (ctx) => [
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
     '  task-snapshot prepare|resume [--json]   建立或只读恢复待审核任务',
     '  review-bundle review.json [--json]   只读生成审核绑定摘要（不批准、不执行）',
+    '  import-cases <file> --mapping <json> [--out <new-dir> --apply] [--json]   导入待审表格用例',
     '  draft <outline.json> --out <new-dir> [--dry-run] [--json]   创建待审资产草案',
     '  trace <assets-dir> [--json]    只读查看需求、验收及用例的追溯关系',
     '  validate <path> [--json]   校验测试资产文件（运行 testops validate --help 查看说明）',
@@ -90,6 +92,8 @@ export function runCli(argv, ctx, io, signal) {
         return runTaskSnapshot(argv.slice(1), io);
     if (argv[0] === 'review-bundle')
         return runReviewBundle(argv.slice(1), io);
+    if (argv[0] === 'import-cases')
+        return runImportCases(argv.slice(1), io);
     if (argv[0] === 'draft')
         return runDraft(argv.slice(1), ctx, io);
     if (argv[0] === 'trace')

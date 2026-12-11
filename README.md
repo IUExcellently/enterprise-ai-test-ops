@@ -86,6 +86,16 @@ testops draft ./outline.json --out /absolute/path/to/project/.testops/review-dra
 
 `draft` 接受由 AI 或人整理的受限 JSON 提纲（[示例](skills/testops-web-sit/SKILL.md)）。移除 `--dry-run` 才写入：父目录须已存在，目标目录须不存在。Windows 下草案提交使用系统 PowerShell 的无覆盖目录移动。输出始终为待审草案，不生成可执行脚本或审批，并保留缺少用例的验收项。原始需求的语义提炼由 AI 或人完成，CLI 不直接调用模型。
 
+## 从已有表格导入待审用例（v0.2 源码切片）
+
+\`\`\`bash
+testops import-cases ./cases.csv --mapping ./mapping.json --json
+testops import-cases ./cases.xlsx --mapping ./mapping.json --out ./case-draft --apply
+testops validate ./case-draft/assets --json
+\`\`\`
+
+默认只预览。用映射显式选定表头、Sheet 和行，应用仅创建新的草案目录；原始预期和范围记录分开保留。没有自动批准、生成脚本或正式运行。CSV 不需要 Python；受限 XLSX 需要本机可信 Python 3.8+。不支持公式计算、宏和外部链接，具有歧义的合并格拒绝推断。源码工作树的合成示例位于 examples/spreadsheet-market。
+
 ## 声明式合成表单测试
 
 ```bash

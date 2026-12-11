@@ -16,7 +16,7 @@ function guarded(p) {
     }
     return resolve(p);
 }
-function outline(p) {
+export function readDraftInput(p, maxBytes) {
     const path = guarded(p);
     const before = lstatSync(path, { bigint: true });
     if (!before.isFile())
@@ -25,9 +25,9 @@ function outline(p) {
     try {
         const stat = fstatSync(fd, { bigint: true });
         const after = lstatSync(path, { bigint: true });
-        if (!stat.isFile() || !after.isFile() || before.ino !== stat.ino || before.dev !== stat.dev || after.ino !== stat.ino || after.dev !== stat.dev || stat.size > MAX_OUTLINE_BYTES)
+        if (!stat.isFile() || !after.isFile() || before.ino !== stat.ino || before.dev !== stat.dev || after.ino !== stat.ino || after.dev !== stat.dev || stat.size > maxBytes)
             throw new Error('invalid-outline');
-        const buf = Buffer.alloc(MAX_OUTLINE_BYTES + 1);
+        const buf = Buffer.alloc(maxBytes + 1);
         let n = 0;
         while (n < buf.length) {
             const count = readSync(fd, buf, n, buf.length - n, null);
@@ -42,21 +42,22 @@ function outline(p) {
     }
 }
 /** 只接受受信任父目录；独占预留防止两个本 CLI 实例同时发布。 */
-export function draftLocal(input, target, dryRun) {
+export function publishDraftEntries(target, entries, dryRun) {
     const dst = guarded(target);
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(basename(dst)) || lstatSync(dst, { throwIfNoEntry: false }) !== undefined)
         throw new Error('invalid-target');
-    const { entries, summary } = prepareDraft(outline(input), new Date().toISOString());
     if (dryRun)
-        return summary;
+        return;
     const tmp = mkdtempSync(join(dirname(dst), '.testops-draft-'));
     let reserved = false;
     try {
         for (const e of entries) {
+            if (!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.json$/u.test(e.path))
+                throw new Error("invalid-draft-entry");
             const file = join(tmp, e.path);
             if (!existsSync(dirname(file)))
-                mkdirSync(dirname(file), { mode: 0o700 });
-            writeFileSync(file, e.bytes, { flag: 'wx', mode: 0o600 });
+                mkdirSync(dirname(file), { mode: 0o700, recursive: true });
+            writeFileSync(file, e.bytes, { flag: "wx", mode: 0o600 });
         }
         if (process.platform === 'win32') {
             // Directory.Move 同卷移动目录且无覆盖参数；已存在的目标（即使为空）也会失败。
@@ -81,5 +82,9 @@ export function draftLocal(input, target, dryRun) {
             rmdirSync(dst);
         rmSync(tmp, { recursive: true, force: true });
     }
+}
+export function draftLocal(input, target, dryRun) {
+    const { entries, summary } = prepareDraft(readDraftInput(input, MAX_OUTLINE_BYTES), new Date().toISOString());
+    publishDraftEntries(target, entries, dryRun);
     return summary;
 }

@@ -25,6 +25,11 @@
 | add-web-plan-review | archived | add-ai-case-generation-and-traceability | v0.2 | Web 离线预审，固定页面、视口及拟采证；不授权或执行 |
 | add-declarative-web-execution | in-progress | add-web-plan-review, harden-trusted-execution-integrity | v0.2 | 固定合成表单双视口真实复验通过，证据 P0 关闭；正式候选仍未验收 |
 | add-web-scenario-blind-pilot | in-progress | add-declarative-web-execution, add-visual-and-responsive-testing | v0.2 | 陌生合成应用及多页面正式链路已用独立工程替身验证；真实宿主生成及四组盲测仍待验收 |
+| add-spreadsheet-case-intake | in-progress | define-core-test-asset-model, add-ai-case-generation-and-traceability | v0.2 | Excel/CSV 映射与原文追溯，授权范围与原表分离，择取合成目录验证正式闭环 |
+| add-isolated-chrome-exploration | in-progress | add-agent-skills-and-tool-adapters | v0.2 | 专用浏览器、可核验视口、探索素材与正式执行权限分离 |
+| add-trusted-spa-workflow | planned | add-spreadsheet-case-intake, add-isolated-chrome-exploration, harden-trusted-execution-integrity | v0.2+ | 可信现代 SPA，选中即停；正常、故障、恢复正式对照 |
+| add-ui-reference-baseline | planned | add-visual-and-responsive-testing, add-isolated-chrome-exploration | v0.2+ | 固定静态参考版本与同状态渲染条件，分清需求与设计冲突 |
+| add-defensive-check-planning | planned | add-spreadsheet-case-intake, add-quality-gate-and-reports | v0.2+ | 授权代码防护评审、常规边界及补充检查，按独立事实分类 |
 | add-defect-triage-and-regression | in-progress | add-ai-case-generation-and-traceability | v0.2 | AI 缺陷分析、失败分类、有限次复现、智能去重、基于变更的回归范围（v0.1 的最小缺陷报告不在此处） |
 | add-visual-and-responsive-testing | in-progress | add-playwright-execution-and-evidence | v0.2 | 视觉回归、响应式布局检查、设备与浏览器矩阵 |
 | add-evidence-lifecycle | in-progress | add-playwright-execution-and-evidence | v0.2 / 企业试点前 | 容量、保留、归档、锁定和授权清理；已验证本地保护侧车，尚非受信企业锁账本 |
