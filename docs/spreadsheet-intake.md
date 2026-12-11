@@ -14,3 +14,11 @@ node bin/testops.js validate market-draft/assets --json
 - 不能用导入结果替代正式断言与运行证据。下一阶段使用可信脚本和独立合成 SPA 验证「选中后停止、不发送」。
 
 XLSX 需要本机可信 Python 3.8+（标准库，不安装第三方包）；需要显式选择解释器时，在受信本机环境设置 TESTOPS_XLSX_PYTHON 为绝对路径。CSV 无该依赖。XLSX 最多 4 MiB、32 张表，公式、宏、外部关系及超量包拒绝；数值按原始 OOXML 值保留，不模拟 Excel 显示格式。Windows 与 Linux 实机待验。
+
+## 同源候选脚本与结果回填
+
+testops table-review 接收清单以及 --source、--case-file 和 --config，为带候选脚本入口的待审批用例核对原表和实际脚本字节，生成逐预期链接。摘要不批准、不执行。正式首切片只接受单用例、本机合成环回目标、明确项目、零重试、无凭证及 90 秒以内；仍仅执行可信配置和脚本，不是脚本沙箱。
+
+testops report 可用 --format csv --table-manifest <同一份清单> 只读输出 UTF-8 BOM CSV；可在 Excel 打开，不会生成 XLSX。按原表行和实际浏览器配置分开报告，缺失断言不当作通过，公式样式的文字按文本导出。请将 stdout 写至新文件，不覆盖原始工作簿。
+
+当前安全停机：旧的 Playwright Test 表格正式入口会产生未批准的失败上下文，执行已在加载配置前暂停。可继续预审和只读回填历史正式记录；受信 Playwright Core 模式须另行开发及验收。

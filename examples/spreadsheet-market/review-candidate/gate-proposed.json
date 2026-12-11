@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "kind": "QualityGatePolicy",
+  "id": "gate-sheet-market",
+  "version": 1,
+  "title": "合成表格关键路径必须通过",
+  "rules": [
+    { "id": "no-failed", "type": "status-limit", "level": "blocking", "params": { "status": "Failed", "max": 0 } },
+    { "id": "no-flaky", "type": "status-limit", "level": "blocking", "params": { "status": "Flaky", "max": 0 } },
+    { "id": "no-skipped", "type": "status-limit", "level": "blocking", "params": { "status": "Skipped", "max": 0 } }
+  ],
+  "origin": { "method": "manual", "createdBy": { "type": "program", "id": "testops-worksheet-design" }, "createdAt": "2026-12-11T00:00:00Z" },
+  "review": { "status": "draft" }
+}

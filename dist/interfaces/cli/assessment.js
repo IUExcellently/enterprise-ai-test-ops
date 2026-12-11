@@ -1,10 +1,13 @@
 import { parseArgs } from 'node:util';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { assess } from '../../core/assessment/model.js';
+import { renderTableResults } from '../../core/table-results/index.js';
+import { readDraftInput } from '../../adapters/fs-draft-store/index.js';
+import { MAX_INTAKE_MANIFEST_BYTES } from '../../core/table-intake/review.js';
 import { renderReport } from '../../core/assessment/render.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 export function runAssessment(command, argv, io) {
-    const help = command === 'gate' ? 'testops gate <run-dir> [--json]' : 'testops report <run-dir> [--format json|markdown|html|junit]';
+    const help = command === 'gate' ? 'testops gate <run-dir> [--json]' : 'testops report <run-dir> [--format json|markdown|html|junit|csv] [--table-manifest <file>]';
     const usage = () => {
         io.stderr('用法：' + help + '\n');
         return ExitCode.Usage;
@@ -18,7 +21,7 @@ export function runAssessment(command, argv, io) {
             options: {
                 help: { type: 'boolean', short: 'h' },
                 json: { type: 'boolean' },
-                ...(command === 'report' ? { format: { type: 'string' } } : {}),
+                ...(command === 'report' ? { format: { type: 'string' }, 'table-manifest': { type: 'string' } } : {}),
             },
         });
     }
@@ -34,9 +37,22 @@ export function runAssessment(command, argv, io) {
     if (!target ||
         extra.length ||
         typeof format !== 'string' ||
-        !['markdown', 'json', 'html', 'junit'].includes(format) ||
+        !['markdown', 'json', 'html', 'junit', 'csv'].includes(format) ||
         (parsed.values.json && format !== 'json'))
         return usage();
+    const table = parsed.values["table-manifest"];
+    if ((format === "csv") !== Boolean(table))
+        return usage();
+    if (format === "csv" && typeof table === "string") {
+        try {
+            io.stdout(renderTableResults(scanAssetPath(target), readDraftInput(table, MAX_INTAKE_MANIFEST_BYTES)));
+            return ExitCode.Success;
+        }
+        catch {
+            io.stderr("拒绝回填：原表清单与正式运行的固定快照、脚本或配置不能核验。\n");
+            return ExitCode.Failure;
+        }
+    }
     let result;
     try {
         result = assess(scanAssetPath(target));

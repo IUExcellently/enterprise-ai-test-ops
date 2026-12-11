@@ -12,6 +12,7 @@ import { executePlaywright, PlaywrightMissingError, resolvePlaywright, writeWrap
 import { createAssetId, indexAssets, prepareLedger, printable, } from '../../core/assets/index.js';
 import { buildRunPlan, checkTargetEnvironment, configurationsOf, convertRun, grepForCases, parseReporterEvents, redactText, } from '../../core/run/index.js';
 import { isWebFailurePng, isWebObservation, restrictWebResult, WEB_FAILURE_DESCRIPTION, WEB_OBSERVATION_DESCRIPTION, webAttachmentRole } from '../../core/run/web-evidence-policy.js';
+import { isTableObservation, TABLE_OBSERVATION, TABLE_FAILURE, tableAttachmentRole } from '../../core/run/table-evidence.js';
 import { engineAbortReason } from '../../core/run/events.js';
 import { ExitCode } from '../../shared/exit-codes.js';
 import { makeDeclarativeWebTemplates } from '../../adapters/playwright/declarative-web-templates.js';
@@ -22,6 +23,7 @@ import { assembleWebFormalReview } from './web-formal-review.js';
 import { makeDeclarativeApiTemplates } from '../../adapters/playwright/declarative-api.js';
 import { reviewApiPlan } from '../../core/generation/api-plan.js';
 import { loadReviewFile } from './review-bundle.js';
+import { digestTableBytes, getTableReviewLink, parseIntakeManifest, validateTableCase, MAX_INTAKE_MANIFEST_BYTES } from "../../core/table-intake/review.js";
 import { API_CONFIG, API_PROJECT, API_SOURCE, API_SPEC, apiReviewBinding } from './api-review-binding.js';
 /** run --json 输出的格式版本，属于公开契约。 */
 export const RUN_REPORT_VERSION = 1;
@@ -39,6 +41,7 @@ export const RUN_HELP = [
     '  --base-url <url>            测试环境地址（必需），以 TESTOPS_BASE_URL 传给测试',
     '  --env <id>                  测试环境标识，默认 local；生产环境标识会被拒绝',
     '  --purpose <p>               exploratory（默认）或 formal；formal 要求 --gate 且用例均已批准',
+    '  --table-manifest <file>     核验已审批原表来源、脚本及配置（首切片仅本机合成）',
     '  --gate <gate-id>            固定的质量门禁策略',
     '  --defect-ledger <file>      显式固定已审核、完整的本地项目缺陷台账（JSON）',
     '  --case <tc-id>              只执行指定用例，可重复',
@@ -76,6 +79,7 @@ function parseOptions(argv) {
             env: { type: 'string' },
             purpose: { type: 'string' },
             gate: { type: 'string' },
+            'table-manifest': { type: 'string' },
             'defect-ledger': { type: 'string' },
             case: { type: 'string', multiple: true },
             project: { type: 'string', multiple: true },
@@ -149,6 +153,7 @@ function parseOptions(argv) {
         throw new UsageError('审核摘要必须为 64 位小写十六进制，预览不能与执行同时使用');
     return {
         assets: resolve(assets),
+        ...(values["table-manifest"] === undefined ? {} : { tableManifest: resolve(values["table-manifest"]) }),
         config: config === undefined ? '' : resolve(config),
         baseUrl: baseUrl ?? '',
         ...(declarativeFile && approved ? { declarative: { file: resolve(declarativeFile), approved } } : {}),
@@ -402,6 +407,50 @@ async function execute(o, report, signal, declarative, web) {
         fail(`Playwright 配置文件不存在：${o.config}`);
     if (report.issues.length > 0)
         return;
+    const selectedTable = docs.some(d => d.document.kind === "TestCase" && d.document.origin.importedFrom?.system === "local-table" &&
+        (!o.cases.length || o.cases.includes(d.document.id)));
+    let reviewedTable;
+    const loadTable = () => {
+        if (!o.tableManifest || o.cases.length !== 1 || o.projects.length < 1 || o.projects.length > 4 || o.retries || o.secretEnv.length ||
+            o.purpose !== "formal" || o.env !== "local" || o.allowUnreviewed || o.timeoutMs > 90000 || web || declarative || o.previewApi || o.reviewedApi)
+            throw Error("table-review");
+        const target = new URL(o.baseUrl);
+        if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" || !target.port || target.pathname !== "/" ||
+            target.username || target.password || target.search || target.hash || !o.gate)
+            throw Error("table-target");
+        const current = indexAssets(scanAssetPath(o.assets));
+        if (!current.report.ok)
+            throw Error("table-assets");
+        const tc = latest(current.documents, "TestCase", o.cases[0]);
+        const gate = latest(current.documents, "QualityGatePolicy", o.gate);
+        const tcDoc = tc?.document;
+        if (!tc || !tc.digest || tcDoc?.kind !== "TestCase" || !gate || !isApproved(tc) || !isApproved(gate) ||
+            tcDoc.automation?.status !== "automated" || !tcDoc.automation.entry)
+            throw Error("table-approval");
+        const entry = tcDoc.automation.entry;
+        const manifest = parseIntakeManifest(loadReviewFile(o.tableManifest, MAX_INTAKE_MANIFEST_BYTES));
+        const row = manifest.cases.find(r => r.caseId === tcDoc.id);
+        const links = getTableReviewLink(tcDoc);
+        if (!row || !links || manifest.digest !== links.manifestDigest)
+            throw Error("table-origin");
+        const asserted = validateTableCase(tcDoc, row);
+        if (asserted.length !== links.requiredAssertions.length || asserted.some(k => !links.requiredAssertions.includes(k)))
+            throw Error("table-assertion-links");
+        const configDigest = digestTableBytes(loadReviewFile(o.config, 512 * 1024));
+        const scriptDigest = digestTableBytes(loadReviewFile(join(dirname(o.config), ...entry.split("/")), 512 * 1024));
+        if (configDigest !== links.configDigest || scriptDigest !== links.scriptDigest || entry === basename(o.config))
+            throw Error("table-digest");
+        return { manifestDigest: manifest.digest, configDigest, scriptDigest, entry, caseId: tcDoc.id, caseDigest: tc.digest };
+    };
+    if (o.tableManifest || selectedTable && o.purpose === "formal") {
+        try {
+            reviewedTable = loadTable();
+        }
+        catch {
+            return void fail("表格正式执行预检拒绝：需要本机合成目标、明确单用例与视口项目、已审核资产，且原表清单、脚本和配置摘要一致；未加载 Playwright 配置。");
+        }
+        return void fail("表格正式模式暂停：Playwright Test 会写未经批准的失败摘要，待受信 Core 工作器验收；未加载 Playwright 配置。");
+    }
     // 3. 解析 Playwright
     let pw;
     try {
@@ -454,6 +503,14 @@ async function execute(o, report, signal, declarative, web) {
     const reviewDrift = () => {
         if (web)
             return !web.assertStillBound();
+        if (reviewedTable) {
+            try {
+                return JSON.stringify(loadTable()) !== JSON.stringify(reviewedTable);
+            }
+            catch {
+                return true;
+            }
+        }
         if (!apiReview)
             return false;
         try {
@@ -571,6 +628,10 @@ async function execute(o, report, signal, declarative, web) {
         }
         return [{ path: rel.split(sep).join('/'), ...hashFile(file) }];
     });
+    if (reviewedTable && (scripts.length !== 1 || scripts[0]?.path !== reviewedTable.entry ||
+        scripts[0]?.digest !== reviewedTable.scriptDigest || plan.items.length !== 1 ||
+        plan.items[0]?.caseId !== reviewedTable.caseId || plan.projects.length !== o.projects.length))
+        fail("实际发现表格脚本、用例或视口项目与审核不符");
     if (apiReview && (scripts.length !== 1 || scripts[0]?.path !== API_SPEC))
         fail('实际发现的脚本不是已审核桥接');
     if (web && (scripts.length !== 1 || scripts[0]?.path !== 'declarative-web.spec.mjs'))
@@ -646,7 +707,7 @@ async function execute(o, report, signal, declarative, web) {
             scripts: apiReview ? [...scripts, { path: API_SOURCE, digest: 'sha256:' + apiReview.sourceSHA256,
                     size: apiReview.files.find((file) => file.name === API_SOURCE)?.bytes ?? 0 }]
                 : declarative ? [...scripts, declarative.adapter, { path: DECLARATIVE_PLAN, digest: declarative.planDigest, size: declarative.planBytes }] : web ? [...scripts, { path: 'approved-web-plan.json', digest: 'sha256:' + web.binding.review.planDigest, size: web.planBytes }]
-                    : scripts,
+                    : reviewedTable ? [...scripts, { path: basename(o.config), ...hashFile(o.config) }] : scripts,
             ...(web ? { declarativeWeb: { planDigest: 'sha256:' + web.binding.review.planDigest,
                     reviewDigest: 'sha256:' + web.binding.reviewDigest, executionDigest: web.binding.executionDigest } } : {}),
             ...(declarative ? { declarativeApi: { planDigest: declarative.planDigest } } : {}),
@@ -679,7 +740,7 @@ async function execute(o, report, signal, declarative, web) {
     try {
         store.writeNew('.work/events.jsonl', '');
         const browserTmp = join(workDir, 'browser-tmp');
-        if (web) {
+        if (web || reviewedTable) {
             mkdirSync(browserTmp, { mode: 0o700 });
             mkdirSync(outputDir, { mode: 0o700 });
         }
@@ -690,7 +751,7 @@ async function execute(o, report, signal, declarative, web) {
                 cli: web ? join(configDir, 'declarative-web.spec.mjs') : pw.cli,
                 cwd: configDir,
                 args: web ? ['--execute'] : ['test', '-c', wrapper, '--grep', grepForCases(plan.items.map((i) => i.caseId)), ...plan.projects.flatMap((p) => ['--project', p])],
-                env: { ...runtimeEnv(o.secretEnv), ...apiEnv, ...(web ? { TESTOPS_WEB_ARTIFACT_ROOT: outputDir, TMPDIR: browserTmp, TMP: browserTmp, TEMP: browserTmp } : {}),
+                env: { ...runtimeEnv(o.secretEnv), ...apiEnv, ...(web || reviewedTable ? { TESTOPS_WEB_ARTIFACT_ROOT: outputDir, TMPDIR: browserTmp, TMP: browserTmp, TEMP: browserTmp } : {}),
                     TESTOPS_REPORTER_OUTPUT: eventsFile, TESTOPS_BASE_URL: o.baseUrl, TESTOPS_RUN_ID: runId },
                 timeoutMs: o.timeoutMs,
                 ...(signal ? { signal } : {}),
@@ -710,6 +771,8 @@ async function execute(o, report, signal, declarative, web) {
             fail(abortMessage, 'execution');
         // 10. 执行记录与证据
         const results = new Map();
+        let deniedTableEvidence = 0;
+        const tablePaths = new Set();
         let deniedWebEvidence = web && outcome.output.trim() ? 1 : 0;
         const permittedFiles = new Set();
         for (const e of events)
@@ -717,6 +780,8 @@ async function execute(o, report, signal, declarative, web) {
                 if (!plannedTestIds.has(e.testId)) {
                     if (web)
                         deniedWebEvidence++;
+                    if (reviewedTable)
+                        deniedTableEvidence++;
                     continue;
                 }
                 let result = e.result;
@@ -733,6 +798,20 @@ async function execute(o, report, signal, declarative, web) {
                                 return false;
                             }
                             permittedFiles.add(a.path);
+                            return true;
+                        }) };
+                }
+                if (reviewedTable) {
+                    deniedTableEvidence += Number(!!result.stdout) + Number(!!result.stderr) + (result.deniedEvidence ?? 0);
+                    const roles = new Set();
+                    result = { ...result, stdout: "", stderr: "", attachments: result.attachments.filter(a => {
+                            const role = tableAttachmentRole(a, result.status);
+                            if (!role || roles.has(role) || tablePaths.has(a.path) || !a.path.startsWith(outputDir + sep)) {
+                                deniedTableEvidence++;
+                                return false;
+                            }
+                            roles.add(role);
+                            tablePaths.add(a.path);
                             return true;
                         }) };
                 }
@@ -759,6 +838,33 @@ async function execute(o, report, signal, declarative, web) {
             catch {
                 deniedWebEvidence++;
             }
+        }
+        if (reviewedTable && existsSync(outputDir)) {
+            try {
+                if (realpathSync(outputDir) !== join(realpathSync(workDir), "test-results"))
+                    throw Error();
+                const walk = (dir, depth) => {
+                    if (depth > 3) {
+                        deniedTableEvidence++;
+                        return;
+                    }
+                    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                        const file = join(dir, entry.name);
+                        if (entry.isDirectory())
+                            walk(file, depth + 1);
+                        else if (!entry.isFile() || !tablePaths.has(file) && !(depth === 0 && entry.name === ".last-run.json"))
+                            deniedTableEvidence++;
+                    }
+                };
+                walk(outputDir, 0);
+            }
+            catch {
+                deniedTableEvidence++;
+            }
+        }
+        if (deniedTableEvidence) {
+            abortMessage ??= "正式表格运行发现未获批准的附件、输出或临时文件";
+            fail("正式表格运行发现未获批准的附件、输出或临时文件", "evidence");
         }
         if (deniedWebEvidence) {
             const message = '正式 Web 发现未获批准的附件、输出或临时文件';
@@ -789,10 +895,20 @@ async function execute(o, report, signal, declarative, web) {
         const evidenceFailures = [];
         const observations = [];
         const webEvidence = [];
+        const tableEvidence = [];
         for (const planEv of converted.evidence) {
             const view = web?.binding.configurations.find(v => v.id === converted.executions.find(e => e.id === planEv.execution?.id)?.configuration);
             const failed = converted.executions.some(e => e.id === planEv.execution?.id && e.status === 'Failed');
-            const accept = web ? (raw) => !!view && (planEv.description === WEB_OBSERVATION_DESCRIPTION
+            const tableExe = reviewedTable ? converted.executions.find(e => e.id === planEv.execution?.id) : undefined;
+            const tableView = manifest.configurations.find(c => c.id === tableExe?.configuration)?.viewport;
+            const accept = reviewedTable ? (raw) => {
+                if (!tableExe || !tableView)
+                    return false;
+                const cfg = { id: tableExe.configuration, width: tableView.width, height: tableView.height, touch: tableExe.configuration === "mobile" };
+                return planEv.description === TABLE_OBSERVATION
+                    ? isTableObservation(raw, cfg, tableExe.status === "Passed")
+                    : planEv.description === TABLE_FAILURE && tableExe.status === "Failed" && isWebFailurePng(raw, cfg);
+            } : web ? (raw) => !!view && (planEv.description === WEB_OBSERVATION_DESCRIPTION
                 ? isWebObservation(raw, view, web.binding.review.planDigest, web.binding.review.operations.map(op => op.op), failed)
                 : planEv.description === WEB_FAILURE_DESCRIPTION && failed && isWebFailurePng(raw, view)) : undefined;
             const stored = store.storeEvidence(planEv, outputDir, accept);
@@ -802,6 +918,8 @@ async function execute(o, report, signal, declarative, web) {
                     observations.push(stored);
                 if (web)
                     webEvidence.push(stored);
+                if (reviewedTable)
+                    tableEvidence.push(stored);
             }
             else {
                 fail(`证据 ${stored.evidenceId}：${stored.message}`, 'evidence');
@@ -876,9 +994,39 @@ async function execute(o, report, signal, declarative, web) {
                 fail('缺少与本次计划、执行结果一致的唯一声明式 API 观测证据', 'evidence');
             }
         }
+        const measuredBrowsers = new Map();
+        if (reviewedTable) {
+            try {
+                for (const e of converted.executions) {
+                    const owned = tableEvidence.filter(x => x.execution?.id === e.id && x.attempt === 1);
+                    const observation = owned.find(x => x.description === TABLE_OBSERVATION);
+                    if (!observation || owned.length !== (e.status === "Failed" ? 2 : 1))
+                        throw Error();
+                    if (e.status === "Failed" && !owned.some(x => x.description === TABLE_FAILURE))
+                        throw Error();
+                    const bytes = loadReviewFile(join(store.dir, observation.location.path), 4096);
+                    if (digestTableBytes(bytes) !== observation.digest)
+                        throw Error();
+                    const cfg = manifest.configurations.find(c => c.id === e.configuration)?.viewport;
+                    if (!cfg || !isTableObservation(bytes, { id: e.configuration, ...cfg, touch: e.configuration === "mobile" }, e.status === "Passed"))
+                        throw Error();
+                    const browser = JSON.parse(bytes.toString("utf8"));
+                    measuredBrowsers.set(e.configuration, browser.browserVersion);
+                }
+            }
+            catch {
+                abortMessage ??= "缺少同一表格用例的逐视口已核验观测或失败截图";
+                fail("缺少同一表格用例的逐视口已核验观测或失败截图", "evidence");
+            }
+        }
         // 11. 运行清单的最终状态
         const finished = {
             ...manifest,
+            ...(reviewedTable ? { configurations: nonEmpty(manifest.configurations.map(cfg => {
+                    const version = measuredBrowsers.get(cfg.id);
+                    return version ? { ...cfg, browser: { name: "chrome", version },
+                        ...(cfg.id === "mobile" ? { device: { name: "mobile", category: "mobile", emulated: true } } : {}) } : cfg;
+                })) } : {}),
             ...(declarative && observationDigest ? { execution: { ...manifest.execution,
                     declarativeApi: { planDigest: declarative.planDigest, observationDigest } } } : {}),
             state: abortMessage ? 'aborted' : 'completed',

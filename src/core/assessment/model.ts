@@ -10,6 +10,8 @@ import {
   type ValidDocument,
 } from '../assets/index.js';
 import { evidenceInventory } from '../evidence-budget/index.js';
+import { getTableReviewLink, tableCoverage } from "../table-intake/review.js";
+import { TABLE_OBSERVATION,TABLE_FAILURE } from '../run/table-evidence.js';
 import { redactText } from '../run/index.js';
 import { checkWebViewportEvidence } from './web-viewport-evidence.js';
 import { evaluateRules, type Check } from './rules.js';
@@ -268,6 +270,29 @@ export function assess(scan: AssetScan) {
   const unapproved = snapshotsUsed.filter((d) => d && 'review' in d && d.review.status !== 'approved').length;
   check('run:approval', unapproved === 0, unapproved, 0, '以固定快照的审核状态为准');
   check('run:policy', !!policy, policy?.id ?? 'missing', 'pinned-policy', '必须能确定运行时的门禁策略');
+  const tableCases=cases.filter(c=>c.origin.importedFrom?.system==="local-table"||c.links?.some(l=>l.system.startsWith("table-")));
+  if(tableCases.length&&run.purpose==="formal"){
+    let unavailable=0,missingTableEvidence=0;
+    for(const c of tableCases){
+      try {
+        const bound=getTableReviewLink(c);
+        const entry=c.automation?.entry;
+        if(!bound||!entry||
+          !run.execution?.scripts?.some(s=>s.path===entry&&s.digest===bound.scriptDigest)||
+          !run.execution.scripts.some(s=>s.path!==entry&&s.digest===bound.configDigest)){unavailable++;continue;}
+        for(const row of rows.filter(r=>r.caseId===c.id)){
+          const cov=tableCoverage(bound.requiredAssertions,records.get(key(c.id,row.configuration)));
+          if(row.status!=="Passed"||cov.passed!==cov.required||cov.foreign)unavailable++;
+          const attachments=evidence.get(row.executionId??"")??[];
+          const needed=row.status==="Failed"?2:1;
+          if(attachments.length!==needed||attachments.filter(a=>a.description===TABLE_OBSERVATION&&a.mediaType==="application/json").length!==1||
+            (needed===2&&attachments.filter(a=>a.description===TABLE_FAILURE&&a.mediaType==="image/png").length!==1))missingTableEvidence++;
+        }
+      }catch{unavailable++;}
+    }
+    check("run:table-evidence",missingTableEvidence===0,missingTableEvidence,0,"逐视口必须有固定观测，失败视口须有许可截图");
+    check("run:table-required-assertions",unavailable===0,unavailable,0,"已审核表格预期必须在每个运行配置中有一一对应的实际通过断言，脚本和配置须一致");
+  }
   if (run.execution?.reviewedApi) {
     const required = documents.filter((d) => d.kind === 'Evidence' && d.document.kind === 'Evidence' &&
       d.document.run.id === run.id && d.document.mediaType === 'application/json' &&
