@@ -30,3 +30,13 @@ chrome('无标签许可时不回传名称，凭证/过量页面不输出局部�
   expect(await fixture('<button>公共</button><input type="password" value="SECRET">')).toEqual({authBlocked:true,truncated:false,controls:[]});
   expect(await fixture('<button>下一步</button>'.repeat(65))).toEqual({authBlocked:false,truncated:true,controls:[]});
 },30000);
+chrome('分组字段、原生折叠及语义弹窗只读观测，不把普通侧栏当作弹窗',async()=>{
+  const r=await fixture('<fieldset><input type="date" value="2025-03-01"></fieldset><details><summary>更多</summary></details><details open><summary>详情</summary></details><dialog open><button>关闭</button></dialog><aside><button>其他</button></aside><div role="tab" aria-selected="true">列表</div>',['更多','详情','关闭','其他','列表']);
+  expect(r.controls).toEqual(expect.arrayContaining([
+    expect.objectContaining({region:'group',field:expect.objectContaining({type:'date'}) as unknown}),
+    expect.objectContaining({name:'更多',expanded:false}),expect.objectContaining({name:'详情',expanded:true}),
+    expect.objectContaining({name:'关闭',region:'dialog'}),expect.objectContaining({name:'其他',region:'region'}),
+    expect.objectContaining({role:'tab',selected:true}),
+  ]));
+  expect(JSON.stringify(r)).not.toContain('2025-03-01');
+});

@@ -214,6 +214,10 @@ it('离线任务分流、同路由状态图和跨进程恢复均不产生授权'
     expect(map).toMatchObject({kind:'business-map',executed:false,data:{observedStates:2,mappedStates:1,passed:0,
       features:[{expectation:'unknown'}]}});
     expect(call(p,['show',text(map.artifactId)])).toMatchObject({artifact:{kind:'business-map'}});
+    const reviewDraft=call(p,['observation-drafts',id,'business-map.json','--save']);
+    expect(reviewDraft).toMatchObject({kind:'observation-drafts',executed:false,authorization:'not-granted',data:{
+      executed:0,passed:0,readyForFormalExecution:false,cases:[{status:'pending-review',execution:'not-run',expectation:{status:'unknown'}}]}});
+    expect(call(p,['show',text(reviewDraft.artifactId)])).toMatchObject({artifact:{kind:'observation-drafts'}});
     write(p,'draft.json',draft);
     expect(call(p,['prepare','draft.json','--basis',id])).toMatchObject({data:{
       summary:{needsConfirmation:1,approved:0,executed:0,verified:0},sourceChecks:[{id:'seen-dialog',state:'state-graph-linked-unattested'}]}});
@@ -285,5 +289,9 @@ it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('通用 Chrome 观察可
     expect(call(p,['business-map',artifactId,'map.json'])).toMatchObject({authorization:'not-granted',executed:false,data:{passed:0,
       observedStates:1,mappedStates:1,features:[{featureId:'region-picker',expectation:'unknown',
         anchors:[{stateId:state,controlId:control?.id,sourceDigest:artifactId}]}]}});
+    expect(call(p,['observation-drafts',artifactId,'map.json'])).toMatchObject({executed:false,data:{passed:0,cases:[
+      {featureId:'region-picker',source:{stateId:state,controlId:control?.id,sourceDigest:artifactId},
+        expectation:{status:'unknown'},execution:'not-run',status:'pending-review'}]}});
+
   }finally{rmSync(p,{recursive:true,force:true});}
 },30000);

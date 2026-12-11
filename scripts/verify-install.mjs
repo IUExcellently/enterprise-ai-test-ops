@@ -334,6 +334,8 @@ function main() {
         assert(existsSync(join(consumer,'.testops')) === apply, 'setup 预演或实际写入状态错误');
       }
       const explorerName='testops-project-explorer';
+      for(const m of ['explorer-lab-broker.js','explorer-lab-client.js'])
+        assert(existsSync(join(packageDir,'dist','interfaces','mcp',m)),'独立合成服务或客户端未进入实际安装包');
       const labConfig=run(cmd,['project-explore','qoder-lab-config','--json'],{cwd:consumer,env});
       assert(labConfig.status===0,'实际安装包缺少 Qoder 合成实验配置生成入口');
       /** @type {unknown} */

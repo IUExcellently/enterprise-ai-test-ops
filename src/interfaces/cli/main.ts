@@ -91,7 +91,7 @@ export function runCli(argv: readonly string[], ctx: CliContext, io: CliIo, sign
   if (argv[0] === 'evidence-hold') return runEvidenceHold(argv.slice(1), io);
   if (argv[0] === 'evidence-retention') return runEvidenceRetention(argv.slice(1), io);
   if (argv[0] === 'task-snapshot') return runTaskSnapshot(argv.slice(1), io);
-  if (argv[0] === 'project-explore') return import('./project-explore.js').then(m=>m.runProjectExplore(argv.slice(1),io));
+  if (argv[0] === 'project-explore') return import('./project-explore.js').then(m=>m.runProjectExplore(argv.slice(1),io,signal));
   if (argv[0] === 'review-bundle') return runReviewBundle(argv.slice(1), io);
   if (argv[0] === 'table-core-consumer') return import('./table-core-consumer.js').then(m=>m.runTableCoreConsumer(argv.slice(1),ctx,io,signal));
   if (argv[0] === 'table-batch-preflight') return import('./table-batch-preflight.js').then(m=>m.runTableBatchPreflight(argv.slice(1),io));

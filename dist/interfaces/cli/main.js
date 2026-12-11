@@ -98,7 +98,7 @@ export function runCli(argv, ctx, io, signal) {
     if (argv[0] === 'task-snapshot')
         return runTaskSnapshot(argv.slice(1), io);
     if (argv[0] === 'project-explore')
-        return import('./project-explore.js').then(m => m.runProjectExplore(argv.slice(1), io));
+        return import('./project-explore.js').then(m => m.runProjectExplore(argv.slice(1), io, signal));
     if (argv[0] === 'review-bundle')
         return runReviewBundle(argv.slice(1), io);
     if (argv[0] === 'table-core-consumer')

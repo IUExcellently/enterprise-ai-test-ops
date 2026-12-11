@@ -1,3 +1,5 @@
+import { startExplorerLabBroker } from '../mcp/explorer-lab-broker.js';
+import { readExplorerLabManifest } from '../mcp/explorer-lab-client.js';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { basename } from 'node:path';
@@ -6,6 +8,7 @@ import { readExplorerArtifact, saveExplorerArtifact, writeExplorerExport } from 
 import { explorerInputKinds, routeExplorerIntent } from '../../core/project-explorer/intent.js';
 import { appendBlackboxObservation, buildBlackboxGraph, resumeBlackboxGraph } from '../../core/project-blackbox-graph/index.js';
 import { inspectChromeMcpBridge } from '../../core/chrome-exploration/bridge-admission.js';
+import { prepareObservationDrafts } from '../../core/project-explorer/observation-drafts.js';
 import { prepareObservedBusinessMap } from '../../core/project-explorer/observed-business-map.js';
 import { inspectScopeHandoffBytes } from '../../core/project-scope-review/bytes.js';
 import { prepareExplorerCases } from '../../core/project-explorer/index.js';
@@ -25,10 +28,13 @@ const help = [
     '  state-import <观察JSON> [--save]                 生成有限状态图；来源未验真',
     '  state-append <成果摘要> <新观察JSON> [--save]     追加已取得的观察，不回放浏览器',
     '  state-resume <成果摘要>                         读取检查点；不继承授权或回放',
+    '  observation-drafts <状态图摘要> <归类JSON> [--save]   根据具体观察控件生成待审用例',
     '  business-map <状态图摘要> <归类JSON> [--save]    校验业务地图的观察锚点',
     '  chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>   MCP 离线预审',
     '  scope-check-files <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <清单JSON> --plan-file <文件> --script-file <文件>   重算实际字节摘要',
-    '  qoder-lab-config                            输出临时 Qoder 合成实验的 MCP 配置；不启动任何进程',
+    '  browser-lab-start --synthetic-only            前台启动一次性本地浏览器实验服务',
+    '  browser-lab-status <会话清单>                  检查清单有效期，不连接或使用会话',
+    '  qoder-lab-config [--lab-session <会话清单>]      输出合成实验的 MCP 配置；不启动进程',
     '  index [目录] [--save]                        只读有界源码索引；可显式保存',
     '  delta <索引摘要> [--project <目录>]            对照现在和保存的源码索引',
     '  blackbox-plan <URL> [--project <目录>] [--save] 页面入口待审核；不打开浏览器',
@@ -41,7 +47,7 @@ const help = [
     '  scope-handoff <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <待审清单JSON>   仅校验交接边界',
     '  show <成果摘要> [--project <目录>]               复核并读回保存的成果',
     '  export <草案摘要> --format json|outline|csv|xlsx|md --out <新文件名>   单独导出待审用例',
-    '除 index 可直接指定目录外，均可用 --project 指定本地成果归属。无授权、无网络、无业务运行。',
+    '除 index 可直接指定目录外，均可用 --project 指定本地成果归属。不授权真实目标、不联网、不运行正式业务测试。',
 ].join('\n') + '\n';
 const fail = (s = 'project-explore-invalid-input') => { throw Error(s); };
 const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -137,10 +143,11 @@ function exportPacket(data, format) {
     return fail();
 }
 /** 一律离线。由宿主显式提供结构化草案；CLI 不调用模型，不启动被测代码。 */
-export async function runProjectExplore(argv, io) {
+export async function runProjectExplore(argv, io, signal) {
     let parsed;
     try {
         parsed = parseArgs({ args: [...argv], allowPositionals: true, options: {
+                'synthetic-only': { type: 'boolean' }, 'lab-session': { type: 'string' },
                 help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' }, project: { type: 'string' }, save: { type: 'boolean' },
                 'plan-file': { type: 'string' }, 'script-file': { type: 'string' }, 'mcp-proposal': { type: 'string' }, archive: { type: 'string' },
                 inputs: { type: 'string' }, reviewer: { type: 'string' }, 'public-key': { type: 'string' }, plan: { type: 'string' }, basis: { type: 'string' }, defensive: { type: 'string' }, openapi: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' },
@@ -159,7 +166,7 @@ export async function runProjectExplore(argv, io) {
         io.stderr(help);
         return ExitCode.Usage;
     }
-    const optionSets = { 'qoder-lab-config': [], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'],
+    const optionSets = { 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'],
         'chrome-bridge-preflight': ['mcp-proposal', 'archive'], 'scope-check-files': ['project', 'reviewer', 'public-key', 'plan', 'plan-file', 'script-file'], index: ['project', 'save'], delta: ['project'], prepare: ['project', 'save', 'basis', 'defensive'],
         'blackbox-plan': ['project', 'save'], 'page-import': ['project', 'save'], 'api-plan': ['project', 'save', 'openapi'], scope: ['project', 'save'], 'scope-signing': ['project'], 'scope-check': ['project', 'reviewer', 'public-key'],
         'scope-handoff': ['project', 'reviewer', 'public-key', 'plan'], show: ['project'],
@@ -174,10 +181,38 @@ export async function runProjectExplore(argv, io) {
         emit({ kind, data, ...(save ? { artifactId: saveExplorerArtifact(projectDir, kind, data) } : {}) });
     };
     try {
-        if (op === 'qoder-lab-config' && !one && !two) {
-            // 只打印一份单服务配置，由操作者放入独立新会话；不写宿主配置或连接账户。
-            const entry = fileURLToPath(new URL('../mcp/explorer-lab.js', import.meta.url));
-            io.stdout(JSON.stringify({ mcpServers: { 'testops-explorer-lab': { command: process.execPath, args: [entry, '--synthetic-only'] } } }, null, parsed.values.json ? 0 : 2) + '\n');
+        if (op === 'browser-lab-start' && !one && !two && parsed.values['synthetic-only'] === true) {
+            signal?.throwIfAborted();
+            const broker = await startExplorerLabBroker();
+            const close = () => { void broker.close(); };
+            signal?.addEventListener('abort', close, { once: true });
+            try {
+                if (signal?.aborted) {
+                    await broker.close();
+                    return ExitCode.Failure;
+                }
+                io.stdout(JSON.stringify({ manifestPath: broker.manifestPath, transport: 'private-unix-socket',
+                    mode: 'synthetic-only', formal: false, version: 1 }) + '\n');
+                await broker.done;
+            }
+            finally {
+                signal?.removeEventListener('abort', close);
+                await broker.close();
+            }
+        }
+        else if (op === 'browser-lab-status' && one && !two) {
+            const checked = await readExplorerLabManifest(one);
+            emit({ mode: 'synthetic-only', transport: 'private-unix-socket', manifest: 'valid', expiresAtMs: checked.expiresAtMs,
+                liveness: 'not-probed', formal: false });
+        }
+        else if (op === 'qoder-lab-config' && !one && !two) {
+            // 不打印认证令牌；配置仅包含客户端路径和当前会话清单位置。
+            const manifest = parsed.values['lab-session'];
+            if (manifest)
+                await readExplorerLabManifest(manifest);
+            const entry = fileURLToPath(new URL(manifest ? '../mcp/explorer-lab-client.js' : '../mcp/explorer-lab.js', import.meta.url));
+            const args = manifest ? [entry, '--manifest', manifest] : [entry, '--synthetic-only'];
+            io.stdout(JSON.stringify({ mcpServers: { 'testops-explorer-lab': { command: process.execPath, args } } }, null, parsed.values.json ? 0 : 2) + '\n');
         }
         else if (op === 'route' && one && !two) {
             const raw = parsed.values.inputs?.split(',') ?? [];
@@ -204,10 +239,11 @@ export async function runProjectExplore(argv, io) {
             const state = resumeBlackboxGraph(prior.checkpoint, str(prior.digest));
             emit({ kind: 'state-resume', artifactId: one, data: state, authorizationInherited: false, observationTrust: 'not-attested', formal: false });
         }
-        else if (op === 'business-map' && one && two) {
+        else if ((op === 'business-map' || op === 'observation-drafts') && one && two) {
             const prior = asRecord(stored(project, one, 'state-graph').data);
             const graph = resumeBlackboxGraph(prior.checkpoint, str(prior.digest));
-            output('business-map', prepareObservedBusinessMap(graph.checkpoint, one, bytesToJson(loadReviewFile(two, 64 * 1024))));
+            const grouping = bytesToJson(loadReviewFile(two, 64 * 1024));
+            output(op, op === 'business-map' ? prepareObservedBusinessMap(graph.checkpoint, one, grouping) : prepareObservationDrafts(graph.checkpoint, one, grouping));
         }
         else if (op === 'chrome-bridge-preflight' && one && two && parsed.values['mcp-proposal'] && parsed.values.archive) {
             const pin = bytesToJson(loadReviewFile(one, 16 * 1024));

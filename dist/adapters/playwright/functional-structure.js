@@ -56,19 +56,19 @@ export async function readFunctionalStructure(page, scope) {
             const r = e.getBoundingClientRect();
             return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < w.innerHeight && r.right > 0 && r.left < w.innerWidth;
         };
-        const regionTags = { FORM: 'form', NAV: 'navigation', DIALOG: 'dialog', ASIDE: 'region', MAIN: 'main', TABLE: 'table', SECTION: 'region' };
+        const regionTags = { FORM: 'form', NAV: 'navigation', DIALOG: 'dialog', ASIDE: 'region', MAIN: 'main', TABLE: 'table', FIELDSET: 'group', DETAILS: 'group', SECTION: 'region' };
         const region = (e) => {
             let p = e.parentElement;
             for (let n = 0; p && n < 32; n++, p = p.parentElement) {
                 const role = get(p, 'role');
-                if (role && ['form', 'navigation', 'dialog', 'region', 'main', 'table', 'menu', 'tabpanel', 'toolbar', 'search'].includes(role))
+                if (role && ['form', 'navigation', 'dialog', 'region', 'main', 'table', 'menu', 'tabpanel', 'toolbar', 'search', 'group'].includes(role))
                     return role;
                 if (Object.hasOwn(regionTags, p.tagName))
                     return regionTags[p.tagName];
             }
             return 'document';
         };
-        const tags = { ...{ A: 'link', BUTTON: 'button', SUMMARY: 'summary', TEXTAREA: 'textbox', FORM: 'form', NAV: 'navigation', MAIN: 'main', DIALOG: 'dialog', TABLE: 'table', UL: 'list', OL: 'list', LI: 'listitem', DETAILS: 'group', SELECT: 'combobox' } };
+        const tags = { ...{ A: 'link', BUTTON: 'button', SUMMARY: 'summary', TEXTAREA: 'textbox', FORM: 'form', NAV: 'navigation', MAIN: 'main', DIALOG: 'dialog', TABLE: 'table', UL: 'list', OL: 'list', LI: 'listitem', DETAILS: 'group', FIELDSET: 'group', SELECT: 'combobox' } };
         const asRole = (e) => {
             const tag = e.tagName;
             const explicit = roles.find(i => i === get(e, 'role'));
@@ -160,7 +160,7 @@ export async function readFunctionalStructure(page, scope) {
             const name = pick(get(e, 'aria-label')) ?? (label && isVisible(label) ? direct(label) : null) ?? pick(get(e, 'title')) ??
                 (['link', 'button', 'summary', 'tab', 'menuitem', 'heading', 'option'].includes(role) ? direct(e) : null);
             controls.push({ id: 'c-' + String(controls.length + 1), role, name, region: region(e),
-                disabled: e.matches(':disabled') || ancestor(e, p => flag(p, 'aria-disabled') === true), expanded: flag(e, 'aria-expanded'),
+                disabled: e.matches(':disabled') || ancestor(e, p => flag(p, 'aria-disabled') === true), expanded: role === 'summary' && e.tagName === 'SUMMARY' && e.parentElement?.tagName === 'DETAILS' && e === e.parentElement.querySelector(':scope > summary') ? e.parentElement.hasAttribute('open') : flag(e, 'aria-expanded'),
                 selected: flag(e, 'aria-selected') ?? flag(e, 'aria-pressed'), field: field(e, role), path: role === 'link' ? href(e) : null });
         }
         return { controls, authBlocked: false, truncated: false };
@@ -176,7 +176,7 @@ export async function readFunctionalStructure(page, scope) {
     const exact = (v, keys) => Object.keys(v).sort().join(' ') === keys;
     if (!exact(result, 'authBlocked controls truncated') || !result.controls.every((c, i) => {
         if (!c || !exact(c, 'disabled expanded field id name path region role selected') || c.id !== 'c-' + String(i + 1) || !roleList.includes(c.role) || !publicLabel(c.name) ||
-            !['form', 'navigation', 'dialog', 'region', 'main', 'table', 'menu', 'tabpanel', 'toolbar', 'search', 'document'].includes(c.region) ||
+            !['form', 'navigation', 'dialog', 'region', 'main', 'table', 'menu', 'tabpanel', 'toolbar', 'search', 'group', 'document'].includes(c.region) ||
             typeof c.disabled !== 'boolean' || !tri(c.expanded) || !tri(c.selected) ||
             c.path !== null && (c.role !== 'link' || typeof c.path !== 'string' || !pathPattern.test(c.path) || c.path.length > 180))
             return false;
