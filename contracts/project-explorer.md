@@ -85,3 +85,14 @@ testops project-explore delta <上次索引摘要> --project . --json
 2. 由独立持有 Ed25519 私钥的审核者核对材料并签署：按 Base64 解码 `signingBytesBase64` 后对原始字节签名；回执为 `message` 的字段加 `signature`（不带填充的 Base64URL）。不要把私钥交给 AI、项目或此 CLI。
 3. `scope-check <保存的范围摘要> <回执JSON> --reviewer <ID> --public-key <公钥PEM>` 只验证对指定公钥的签名。使用由审核者通过可信渠道单独提供的公钥；通过不等于建立生产信任，不写正式审批记录，不确认业务预期。
 4. `scope-handoff` 在同样参数上加 `--plan <待审清单JSON>`。清单绑定 `packetDigest`、`scopeDigest`、`planDigest`、`scriptDigest`，以及 `caseIds`、`roles`、`targets`、`operations`、`evidence`、`stopConditions`、`maxOperations`、`maxDurationMs`；可缩小已签范围，不可越界或移除停止条件。本步不核实实际计划/脚本文件字节，不生成执行或采证许可。
+
+### 通用结构观察与业务地图
+
+通用适配器当前仅供受信工程宿主使用，合成资源在内存中交付，项目和模型不能配置它去访问真实域名。它从实际 DOM 识别原生元素和部分 ARIA 语义，不要求开发者准备定位 ID。结构信息不包括表单当前值；允许显示的短名称由独立可信配置限定。会话绑定当前观测、控件、预算和时效；更改观测后不得重放候选。真实动作只允许在合成资源中跟随符合条件的可见普通链接，不执行通用业务按钮、填表、提交、任意脚本或网络请求。读取的是结构，不是完整页面可访问性合规证明。
+
+`business-map <状态图摘要> <业务归类JSON> [--save]` 输入为 `{version:1, features:[{moduleId,featureId,anchors:[{stateId,controlId}]}]}`。控件必须存在于所引用的具体状态，地图给出草案可用的来源锚点。此流程保留未映射的状态，覆盖分母、业务含义及期待仍需人工确认；既不是验收也不证明已发现完整系统。
+
+### 两项离线交接检查
+
+- `chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>` 核对独立版本和 SHA-512 锁定值，以及声明的中介工具面。清单为 `{version:1,exposure:"mediated",tools:["observe_structure","inspect_control","propose_navigation"]}`，这三个是受控接口预期名称，不是官方 Chrome DevTools MCP 原生名称。通过仅代表等待运行验证；不安装、不启动、不连接，不认定宿主隔离。不能使用项目自行提供的锁定值替代审核者独立获取的锁定值。
+- `scope-check-files` 使用 `scope-handoff` 的参数，并加 `--plan-file <文件> --script-file <文件>`。两个文件单独读取并重新计算原始字节的 SHA-256（每份非空、最多 1 MiB）；不匹配则拒绝。匹配时仍是阶段 E 待审，不执行或解析脚本语义。更换文件及声明摘要会生成新的待审绑定，不继承独立脚本批准。

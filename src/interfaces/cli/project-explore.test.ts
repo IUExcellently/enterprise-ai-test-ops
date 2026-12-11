@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect,it } from 'vitest';
+import { prepareChromeExplorationConfig } from '../../core/chrome-exploration/index.js';
 import { readXlsx } from '../../adapters/spreadsheet-xlsx/index.js';
 
 const bin=fileURLToPath(new URL('../../../bin/testops.js',import.meta.url));
@@ -92,6 +93,19 @@ it('已保存草案可在独立进程生成待签范围和 Excel；拒绝发送�
     const args=['scope-handoff',scopeId,'receipt.json',...verify,'--plan','handoff.json'];
     expect(call(p,args)).toMatchObject({executed:false,productionTrustEstablished:false,actualPlanOrScriptBytesVerified:false,
       data:{admission:'review-required',executionAuthorization:'not-granted',evidenceAuthorization:'not-granted'}});
+    const actualPlan=Buffer.from('{"version":1,"purpose":"inert fixture"}\n');
+    const actualScript=Buffer.from('仅测试摘要的脚本文本\n');
+    const digest=(b:Uint8Array)=>'sha256:'+createHash('sha256').update(b).digest('hex');
+    writeFileSync(join(p,'actual-plan.json'),actualPlan);
+    writeFileSync(join(p,'actual-script.txt'),actualScript);
+    const declared={...plan,planDigest:digest(actualPlan),scriptDigest:digest(actualScript)};
+    write(p,'handoff.json',declared);
+    const checkFiles=['scope-check-files',scopeId,'receipt.json',...verify,'--plan','handoff.json',
+      '--plan-file','actual-plan.json','--script-file','actual-script.txt'];
+    expect(call(p,checkFiles)).toMatchObject({executed:false,actualPlanOrScriptBytesVerified:true,data:{
+      fileReview:'matched-declared-digests',independentStageEApproval:'not-granted',executionAuthorization:'not-granted'}});
+    writeFileSync(join(p,'actual-script.txt'),Buffer.concat([actualScript,Buffer.from('x')]));
+    expect(()=>call(p,checkFiles)).toThrow();
     write(p,'handoff.json',{...plan,maxOperations:5});
     expect(()=>call(p,args)).toThrow();
     write(p,'receipt.json',{...signing.message,scopeDigest:sha,signature});
@@ -193,6 +207,13 @@ it('离线任务分流、同路由状态图和跨进程恢复均不产生授权'
       claims:[{id:'dialog-seen',featureId:'market',subject:'详情状态',statement:'当前可见详情弹窗，规则待确认',sourceId:'seen-dialog'}],
       cases:[{id:'view-details',featureId:'market',title:'目录详情特征',testType:'ui',category:'characterization',priority:'medium',
         steps:[{id:'read-details',action:'打开详情',claimId:'dialog-seen'}]}]};
+    const moduleMap={version:1,features:[{moduleId:'catalog',featureId:'details',anchors:[
+      {stateId:graph.checkpoint.currentStateId,controlId:'details'}]}]};
+    write(p,'business-map.json',moduleMap);
+    const map=call(p,['business-map',id,'business-map.json','--save']);
+    expect(map).toMatchObject({kind:'business-map',executed:false,data:{observedStates:2,mappedStates:1,passed:0,
+      features:[{expectation:'unknown'}]}});
+    expect(call(p,['show',text(map.artifactId)])).toMatchObject({artifact:{kind:'business-map'}});
     write(p,'draft.json',draft);
     expect(call(p,['prepare','draft.json','--basis',id])).toMatchObject({data:{
       summary:{needsConfirmation:1,approved:0,executed:0,verified:0},sourceChecks:[{id:'seen-dialog',state:'state-graph-linked-unattested'}]}});
@@ -222,5 +243,47 @@ it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('真实合成动态浏�
     const saved=call(p,['state-import','normalized.json','--save']);
     expect(saved).toMatchObject({executed:false,data:{formal:false,observationTrust:'not-attested',digest:actual.graph?.digest}});
     expect(call(p,['state-resume',text(saved.artifactId)])).toMatchObject({authorizationInherited:false,formal:false,executed:false});
+  }finally{rmSync(p,{recursive:true,force:true});}
+},30000);
+
+it('离线 Chrome MCP 预审不启动服务；中介契约以外的工具拒绝',()=>{
+  const p=fixture();
+  try{
+    const bytes=Buffer.from('inert package bytes for CLI tests');
+    const pin={version:'1.2.3',integrity:'sha512-'+createHash('sha512').update(bytes).digest('base64')};
+    write(p,'pin.json',pin);
+    write(p,'proposal.json',prepareChromeExplorationConfig(pin));
+    writeFileSync(join(p,'archive.bin'),bytes);
+    const inventory={version:1,exposure:'mediated',tools:['observe_structure','inspect_control','propose_navigation']};
+    write(p,'surface.json',inventory);
+    const args=['chrome-bridge-preflight','pin.json','surface.json','--mcp-proposal','proposal.json','--archive','archive.bin'];
+    expect(call(p,args)).toMatchObject({authorization:'not-granted',executed:false,data:{
+      status:'pending-runtime-verification',connected:false,started:false,executable:false}});
+    write(p,'surface.json',{...inventory,exposure:'direct'});
+    expect(()=>call(p,args)).toThrow();
+    write(p,'surface.json',{...inventory,tools:[...inventory.tools,'evaluate_script']});
+    expect(()=>call(p,args)).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+
+it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('通用 Chrome 观察可以作为业务地图的精确锚点，但不是正式测试',async()=>{
+  const p=fixture();
+  try{
+    const {exploreMemoryBrowser}=await import('../../adapters/playwright/functional-browser.js');
+    const result=await exploreMemoryBrowser({targetId:'checkout',entryUrl:'https://checkout.test/portal',labels:['Region'],
+      resources:[{path:'/portal',kind:'document',body:'<!doctype html><main><form><label>Region<select><option>Central</option></select></label></form></main>'}]},
+      {maxActions:2,maxRequests:3,timeoutMs:15000,width:1280,height:900},()=>true,()=>null);
+    expect(result).toMatchObject({mode:'trusted-memory-only',formal:false,stop:'complete'});
+    const control=result.frames[0]?.structure.controls.find(c=>c.role==='combobox');
+    expect(control).toBeDefined();
+    write(p,'graph.json',result.graph);
+    const graph=call(p,['state-import','graph.json','--save']);
+    const artifactId=text(graph.artifactId);
+    const state=result.graph?.checkpoint.states[0]?.stateId;
+    write(p,'map.json',{version:1,features:[{moduleId:'checkout',featureId:'region-picker',
+      anchors:[{stateId:state,controlId:control?.id}]}]});
+    expect(call(p,['business-map',artifactId,'map.json'])).toMatchObject({authorization:'not-granted',executed:false,data:{passed:0,
+      observedStates:1,mappedStates:1,features:[{featureId:'region-picker',expectation:'unknown',
+        anchors:[{stateId:state,controlId:control?.id,sourceDigest:artifactId}]}]}});
   }finally{rmSync(p,{recursive:true,force:true});}
 },30000);

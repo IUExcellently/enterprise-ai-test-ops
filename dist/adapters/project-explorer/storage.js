@@ -5,7 +5,7 @@ import { canonicalJson, parseAssetBytes } from '../../core/assets/index.js';
 import { verifyProjectScopeReview } from '../../core/project-scope-review/index.js';
 import { digestTableBytes } from '../../core/table-intake/review.js';
 const digest = /^sha256:[a-f0-9]{64}$/u;
-const types = ['index', 'packet', 'scope', 'scope-receipt', 'page-plan', 'api-plan', 'page-graph', 'state-graph'];
+const types = ['index', 'packet', 'scope', 'scope-receipt', 'page-plan', 'api-plan', 'page-graph', 'state-graph', 'business-map'];
 const limit = 8 * 1024 * 1024;
 const fail = (code = 'project-explorer-storage-rejected') => { throw Error(code); };
 const enoent = (e) => e instanceof Error && 'code' in e && e.code === 'ENOENT';

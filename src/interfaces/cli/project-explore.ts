@@ -4,6 +4,9 @@ import { indexExplorerProject, diffExplorerIndexes } from '../../adapters/projec
 import { readExplorerArtifact, saveExplorerArtifact, writeExplorerExport } from '../../adapters/project-explorer/storage.js';
 import { explorerInputKinds, routeExplorerIntent, type ExplorerInputKind } from '../../core/project-explorer/intent.js';
 import { appendBlackboxObservation, buildBlackboxGraph, resumeBlackboxGraph } from '../../core/project-blackbox-graph/index.js';
+import { inspectChromeMcpBridge } from '../../core/chrome-exploration/bridge-admission.js';
+import { prepareObservedBusinessMap } from '../../core/project-explorer/observed-business-map.js';
+import { inspectScopeHandoffBytes } from '../../core/project-scope-review/bytes.js';
 import { prepareExplorerCases } from '../../core/project-explorer/index.js';
 import { preparePageExploration, validatePageGraph, type ExplorationPlan } from '../../core/project-page-exploration/index.js';
 import { bindProjectScopeHandoff, prepareProjectScope } from '../../core/project-scope-review/index.js';
@@ -23,6 +26,9 @@ const help=[
   '  state-import <观察JSON> [--save]                 生成有限状态图；来源未验真',
   '  state-append <成果摘要> <新观察JSON> [--save]     追加已取得的观察，不回放浏览器',
   '  state-resume <成果摘要>                         读取检查点；不继承授权或回放',
+  '  business-map <状态图摘要> <归类JSON> [--save]    校验业务地图的观察锚点',
+  '  chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>   MCP 离线预审',
+  '  scope-check-files <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <清单JSON> --plan-file <文件> --script-file <文件>   重算实际字节摘要',
   '  index [目录] [--save]                        只读有界源码索引；可显式保存',
   '  delta <索引摘要> [--project <目录>]            对照现在和保存的源码索引',
   '  blackbox-plan <URL> [--project <目录>] [--save] 页面入口待审核；不打开浏览器',
@@ -120,19 +126,21 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo):Promise
   let parsed;
   try{parsed=parseArgs({args:[...argv],allowPositionals:true,options:{
     help:{type:'boolean',short:'h'},json:{type:'boolean'},project:{type:'string'},save:{type:'boolean'},
+    'plan-file':{type:'string'},'script-file':{type:'string'},'mcp-proposal':{type:'string'},archive:{type:'string'},
     inputs:{type:'string'},reviewer:{type:'string'},'public-key':{type:'string'},plan:{type:'string'},basis:{type:'string'},defensive:{type:'string'},openapi:{type:'string'},format:{type:'string'},out:{type:'string'},
   }});}catch{io.stderr(help);return ExitCode.Usage;}
   const [op,one,two,...extra]=parsed.positionals,{project='.',save,basis,defensive,openapi,format,out}=parsed.values;
   if(parsed.values.help){io.stdout(help);return ExitCode.Success;}
   if(extra.length||!op){io.stderr(help);return ExitCode.Usage;}
-  const optionSets:Record<string,readonly string[]>={route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],index:['project','save'],delta:['project'],prepare:['project','save','basis','defensive'],
+  const optionSets:Record<string,readonly string[]>={route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],
+    'chrome-bridge-preflight':['mcp-proposal','archive'],'scope-check-files':['project','reviewer','public-key','plan','plan-file','script-file'],index:['project','save'],delta:['project'],prepare:['project','save','basis','defensive'],
     'blackbox-plan':['project','save'],'page-import':['project','save'],'api-plan':['project','save','openapi'],scope:['project','save'],'scope-signing':['project'],'scope-check':['project','reviewer','public-key'],
     'scope-handoff':['project','reviewer','public-key','plan'],show:['project'],
     export:['project','format','out']};
   const allowed=optionSets[op];
   if(!allowed||Object.keys(parsed.values).some(x=>x!=='json'&&!allowed.includes(x))){io.stderr(help);return ExitCode.Usage;}
   const emit=(data:object)=>io.stdout(JSON.stringify({authorization:'not-granted',executed:false,...data},null,parsed.values.json?0:2)+'\n');
-  const output=(kind:'index'|'packet'|'scope'|'page-plan'|'api-plan'|'page-graph'|'state-graph',data:unknown,projectDir=project)=>{
+  const output=(kind:'index'|'packet'|'scope'|'page-plan'|'api-plan'|'page-graph'|'state-graph'|'business-map',data:unknown,projectDir=project)=>{
     emit({kind,data,...(save?{artifactId:saveExplorerArtifact(projectDir,kind,data)}:{})});
   };
   try{
@@ -155,6 +163,17 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo):Promise
       const prior=asRecord(stored(project,one,'state-graph').data);
       const state=resumeBlackboxGraph(prior.checkpoint,str(prior.digest));
       emit({kind:'state-resume',artifactId:one,data:state,authorizationInherited:false,observationTrust:'not-attested',formal:false});
+    }else if(op==='business-map'&&one&&two){
+      const prior=asRecord(stored(project,one,'state-graph').data);
+      const graph=resumeBlackboxGraph(prior.checkpoint,str(prior.digest));
+      output('business-map',prepareObservedBusinessMap(graph.checkpoint,one,bytesToJson(loadReviewFile(two,64*1024))));
+    }else if(op==='chrome-bridge-preflight'&&one&&two&&parsed.values['mcp-proposal']&&parsed.values.archive){
+      const pin=bytesToJson(loadReviewFile(one,16*1024));
+      const proposal=bytesToJson(loadReviewFile(parsed.values['mcp-proposal'],32*1024));
+      const inspection=inspectChromeMcpBridge(pin,proposal,loadReviewFile(parsed.values.archive,32*1024*1024),
+        bytesToJson(loadReviewFile(two,32*1024)));
+      emit({kind:op,data:inspection});
+      if(inspection.status==='blocked')return ExitCode.Failure;
     }else if(op==='index'&&!two){
       if(one&&parsed.values.project)return fail();
       const root=one??project;output('index',indexExplorerProject(root),root);
@@ -200,16 +219,19 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo):Promise
       if(Object.keys(m).sort().join(',')!=='expiresAtMs,issuedAtMs,nonce,reviewerId'||
         typeof issuedAtMs!=='number'||typeof expiresAtMs!=='number')return fail();
       emit({kind:op,data:prepareDetachedScopeReview(scope,str(reviewerId),issuedAtMs,expiresAtMs,str(nonce))});
-    }else if((op==='scope-check'||op==='scope-handoff')&&one&&two&&parsed.values.reviewer&&parsed.values['public-key']){
+    }else if((op==='scope-check'||op==='scope-handoff'||op==='scope-check-files')&&one&&two&&parsed.values.reviewer&&parsed.values['public-key']){
       const scope=stored(project,one,'scope').data as ReturnType<typeof prepareProjectScope>;
       const receipt=loadReviewFile(two,4096);
       // 人工独立获取公钥才有信任意义。此通道不建立信任根，也不签名或写入正式回执。
       const trust={reviewerId:parsed.values.reviewer,publicKeyPem:loadReviewFile(parsed.values['public-key'],1024).toString('utf8')};
       const now=Date.now();
+      const plan=op==='scope-check'?undefined:bytesToJson(loadReviewFile(str(parsed.values.plan),64*1024));
       const data=op==='scope-check'?verifyDetachedScopeReview(scope,receipt,trust,now):
-        bindProjectScopeHandoff(scope,receipt,explicitScopePublicTrust(trust),
-          bytesToJson(loadReviewFile(str(parsed.values.plan),64*1024)),now);
-      emit({kind:op,trust:'operator-supplied-key',productionTrustEstablished:false,actualPlanOrScriptBytesVerified:false,data});
+        op==='scope-check-files'?inspectScopeHandoffBytes(scope,receipt,explicitScopePublicTrust(trust),plan,
+          loadReviewFile(str(parsed.values['plan-file']),1024*1024),loadReviewFile(str(parsed.values['script-file']),1024*1024),now):
+          bindProjectScopeHandoff(scope,receipt,explicitScopePublicTrust(trust),plan,now);
+      emit({kind:op,trust:'operator-supplied-key',productionTrustEstablished:false,
+        actualPlanOrScriptBytesVerified:op==='scope-check-files',data});
     }else if(op==='show'&&one&&!two){
       const a=stored(project,one);
       emit({artifact:a.kind==='scope-receipt'?{id:a.id,kind:a.kind,scopeReview:'stored-not-reverified'}:a});

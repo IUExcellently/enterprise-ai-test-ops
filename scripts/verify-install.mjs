@@ -354,7 +354,12 @@ function main() {
       const resumed=run(cmd,['project-explore','state-resume',artifactId,'--json'],{cwd:consumer,env});
       assert(resumed.status===0&&resumed.stdout.includes('"authorizationInherited":false')&&
         resumed.stdout.includes('"executed":false'),'安装包恢复状态图未保持待审边界');
-      d.push('实际安装包支持域名分流、零请求预审和私有状态图恢复，不继承授权。');
+      const featuresFile=join(consumer,'business-map.json');
+      writeFileSync(featuresFile,JSON.stringify({version:1,features:[]}));
+      const businessMap=run(cmd,['project-explore','business-map',artifactId,featuresFile,'--json'],{cwd:consumer,env});
+      assert(businessMap.status===0&&businessMap.stdout.includes('"totalSystemCoverage":"unknown"')&&
+        businessMap.stdout.includes('"observedStates":2')&&businessMap.stdout.includes('"passed":0'),'安装包业务地图改变了覆盖或过关语义');
+      d.push('实际安装包支持域名预审、状态图恢复和离线业务地图，未继承授权或虚报通过。');
 
       /** @type {[string,string[],string][]} */
       const explorerSteps= [['install',['--dry-run'],'planned'],['install',[],'installed'],['install',[],'present'],['status',[],'present'],['uninstall',['--apply'],'removed']];
