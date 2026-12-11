@@ -295,3 +295,34 @@ it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('通用 Chrome 观察可
 
   }finally{rmSync(p,{recursive:true,force:true});}
 },30000);
+
+it('真实 CLI 目标配置只离线生成摘要，不把来源声明当授权',()=>{
+  const p=fixture();
+  try{
+    write(p,'target.json',{version:1,entry:'https://ui-preview.example.test/support',
+      assetOrigins:['https://static.example.test'],apiOrigins:[],maxRequests:6,maxResponseBytes:16384});
+    expect(call(p,['target-preview','target.json'])).toMatchObject({executed:false,authorization:'not-granted',
+      data:{origin:'https://ui-preview.example.test',status:'blocked-no-transport',networkRequests:0,executionAuthorized:false}});
+    write(p,'target.json',{version:1,entry:'https://login:secret@preview.example.test/',
+      assetOrigins:[],apiOrigins:[],maxRequests:6,maxResponseBytes:16384});
+    expect(()=>call(p,['target-preview','target.json'])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+
+it('真实 CLI 针对动作及前后状态生成待审草案，不宣布执行通过',()=>{
+  const p=fixture();
+  try{
+    const base={routeId:'local-home',roleId:'reader',viewportId:'pc',regions:['main'],controls:['c-1']};
+    write(p,'facts.json',{version:1,targetId:'synthetic-demo',maxStates:3,maxSteps:2,
+      observations:[{...base,facets:['collapsed']},{...base,facets:['expanded'],controls:['c-1','c-2']}],actions:['expand-disclosure-c-1']});
+    const state=call(p,['state-import','facts.json','--save']);
+    const id=text(state.artifactId);
+    const data=state.data as {checkpoint:{states:{stateId:string}[]}};
+    const stateId=data.checkpoint.states[0]?.stateId;
+    write(p,'group.json',{version:1,features:[{moduleId:'root-menu',featureId:'expand-menu',anchors:[{stateId,controlId:'c-1'}]}]});
+    const draft=call(p,['interaction-drafts',id,'group.json','--save']);
+    expect(draft).toMatchObject({kind:'interaction-drafts',executed:false,authorization:'not-granted',
+      data:{features:[{candidates:[{source:{action:'expand-disclosure',controlId:'c-1'},expected:'unknown',admission:'review-required'}]}]}});
+    expect(call(p,['show',text(draft.artifactId)])).toMatchObject({artifact:{kind:'interaction-drafts'}});
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);

@@ -1,17 +1,17 @@
 import {chromium} from 'playwright-core';
 import {expect,it} from 'vitest';
-import {readFunctionalStructure} from './functional-structure.js';
+import {createSyntheticSemanticScope,readFunctionalStructure} from './functional-structure.js';
 
 const origin='https://inventory.test';
 const chrome=it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1');
-async function fixture(html:string,labels?:string[]){
-  const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking','--disable-sync']});
+async function fixture(html:string,labels?:string[],source?:string){
+  const browser=await chromium.launch({...(process.env.TESTOPS_TEST_CHROMIUM_PATH?{executablePath:process.env.TESTOPS_TEST_CHROMIUM_PATH}:{channel:'chrome'}),args:['--disable-background-networking','--disable-sync']});
   try{
     const ctx=await browser.newContext({javaScriptEnabled:false,offline:true,serviceWorkers:'block'});
     await ctx.route('**/*',r=>r.request().url()===origin+'/'&&r.request().isNavigationRequest()?
       r.fulfill({body:html,contentType:'text/html; charset=utf-8',headers:{'content-security-policy':"default-src 'none'; form-action 'none'; base-uri 'none'"}}):r.abort());
     const page=await ctx.newPage();await page.goto(origin+'/');
-    return await readFunctionalStructure(page,{origin,...(labels?{allowedLabels:labels}:{})});
+    return await readFunctionalStructure(page,{origin,...(source===undefined?{}:{...createSyntheticSemanticScope(origin,source),includeNativeBindings:true as const}),...(labels?{allowedLabels:labels}:{})});
   }finally{await browser.close();}
 }
 chrome('普通表单、可到达链接和选项按许可提取，不回显值或隐私正文',async()=>{
@@ -39,4 +39,24 @@ chrome('分组字段、原生折叠及语义弹窗只读观测，不把普通侧
     expect.objectContaining({role:'tab',selected:true}),
   ]));
   expect(JSON.stringify(r)).not.toContain('2025-03-01');
+});
+
+chrome('可信静态合成文档逐元素公开语义，不必向决策方提供名称清单',async()=>{
+  const html='<main><h2 data-testops-public-label="盘点工单">盘点工单</h2><button aria-label="重新核算" data-testops-public-label="重新核算"></button><button>重新核算</button><input value="客户私密值" placeholder="客户编号"><button data-testops-public-label="确认">姓名王某</button><details><summary>折叠</summary><summary>备用</summary></details></main>';
+  const s=await fixture(html,undefined,html);
+  const main=s.controls.find(c=>c.role==='main')!;
+  expect(s.controls.find(c=>c.role==='heading')).toMatchObject({name:'盘点工单',headingLevel:2,parentId:main.id});
+  expect(s.controls.filter(c=>c.role==='button').map(c=>c.name)).toEqual(['重新核算',null,null]);
+  expect(s.controls.filter(c=>c.role==='summary').map(c=>c.nativeSummaryOrdinal)).toContain(0);
+  expect(JSON.stringify(s)).not.toMatch(/客户|王某|备用/u);
+  const legacy=await fixture(html);
+  expect(legacy.controls.every(c=>c.name===null&&!('parentId' in c)&&!('nativeSummaryOrdinal' in c))).toBe(true);
+},30000);
+
+it('不接受伪造来源令牌或跨来源语义，超过公开名称预算时拒绝',async()=>{
+  const {syntheticSource}=createSyntheticSemanticScope(origin,'<h2>未知</h2>');
+  const fake={} as Parameters<typeof readFunctionalStructure>[0];
+  await expect(readFunctionalStructure(fake,{origin,syntheticSource:{}})).rejects.toThrow('unavailable');
+  await expect(readFunctionalStructure(fake,{origin:'https://other.test',syntheticSource:syntheticSource!})).rejects.toThrow('unavailable');
+  expect(()=>createSyntheticSemanticScope(origin,Array.from({length:65},(_,i)=>'<b data-testops-public-label="标题'+i+'">').join(''))).toThrow('unavailable');
 });

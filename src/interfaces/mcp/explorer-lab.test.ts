@@ -29,7 +29,7 @@ function decode(r:Record<string,unknown>){
   return JSON.parse(content) as {frame:{sessionId:string;targetId:string;observationId:string;stateId:string;
     candidates:{controlId:string;action:string}[]};formal:boolean;executedTest:boolean};
 }
-it('实际 stdio 工具面有界且仅暴露三个受控方法；不启动浏览器',async()=>{
+it('实际 stdio 工具面有界且仅暴露四个受控方法；不启动浏览器',async()=>{
   expect(cli).toMatch(/bin\/testops\.js$/u);
   const mcp=wire();
   try{
@@ -37,7 +37,7 @@ it('实际 stdio 工具面有界且仅暴露三个受控方法；不启动浏览
     await mcp.start();
     const r=await mcp.call('tools/list');
     const tools=(r.result as {tools:{name:string}[]}).tools;
-    expect(tools.map(t=>t.name)).toEqual(['observe_structure','inspect_control','propose_navigation']);
+    expect(tools.map(t=>t.name)).toEqual(['observe_structure','inspect_control','propose_navigation','propose_disclosure']);
     expect(await mcp.call('tools/call',{name:'evaluate_script',arguments:{text:'not executed'}})).toMatchObject({
       result:{isError:true,content:[{text:'lab-tool-not-permitted'}]}});
     expect(await mcp.call('tools/call',{name:'observe_structure',arguments:{target:'https://example.invalid'}})).toMatchObject({
@@ -59,6 +59,16 @@ it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('实际 MCP 客户端协
     const next=decode(await mcp.call('tools/call',{name:'propose_navigation',arguments:clean}));
     expect(next.formal).toBe(false);expect(next.executedTest).toBe(false);
     expect(next.frame.observationId).not.toBe(first.frame.observationId);
+    const expanded=next.frame.candidates.find(i=>i.action==='expand-disclosure');
+    expect(expanded).toBeDefined();
+    const decision={observationId:next.frame.observationId,stateId:next.frame.stateId,targetId:next.frame.targetId,
+      sessionId:next.frame.sessionId,controlId:expanded?.controlId};
+    expect(await mcp.call('tools/call',{name:'propose_disclosure',arguments:{...decision,action:'click'}})).toMatchObject({
+      result:{isError:true,content:[{text:'lab-operation-not-permitted'}]}});
+    const fresh=decode(await mcp.call('tools/call',{name:'propose_disclosure',arguments:{...decision,action:'expand-disclosure'}}));
+    expect(fresh.frame.stateId).not.toBe(next.frame.stateId);
+    expect(fresh.frame.candidates.some(i=>i.action==='navigate')).toBe(true);
+
     expect(await mcp.call('tools/call',{name:'propose_navigation',arguments:clean})).toMatchObject({
       result:{isError:true,content:[{text:'lab-stale-observation'}]}});
   }finally{await mcp.close();}

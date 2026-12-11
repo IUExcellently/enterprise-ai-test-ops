@@ -48,7 +48,7 @@ it.skipIf(skip)('前台服务经独立 MCP 客户端真实观察、导航及回�
       send('notifications/initialized',{});
       send('tools/list',{});
       expect(list(asObj((await response()).result).tools).map(t=>t.name)).toEqual(
-        ['observe_structure','inspect_control','propose_navigation']);
+        ['observe_structure','inspect_control','propose_navigation','propose_disclosure']);
       tool('observe_structure',{});
       const observed=inner(await response());
       expect(observed).toMatchObject({mode:'synthetic-lab',formal:false,executedTest:false});
@@ -62,6 +62,14 @@ it.skipIf(skip)('前台服务经独立 MCP 客户端真实观察、导航及回�
       tool('propose_navigation',args);
       const after=inner(await response());
       expect(asObj(after.frame).stateId).not.toBe(frame.stateId);
+      const opened=asObj(after.frame);
+      const disclose=list(opened.candidates).find(v=>v.action==='expand-disclosure');
+      expect(disclose).toBeDefined();
+      tool('propose_disclosure',{sessionId:opened.sessionId,targetId:opened.targetId,stateId:opened.stateId,
+        observationId:opened.observationId,controlId:disclose?.controlId,action:'expand-disclosure'});
+      const seen=asObj(inner(await response()).frame);
+      expect(seen.stateId).not.toBe(opened.stateId);
+      expect(list(seen.candidates).some(c=>c.action==='navigate')).toBe(true);
       tool('propose_navigation',args);
       expect(await response()).toMatchObject({result:{isError:true,content:[{text:'lab-stale-observation'}]}});
     }finally{

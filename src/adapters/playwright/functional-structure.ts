@@ -12,6 +12,7 @@ export interface FunctionalField {
 export interface FunctionalControl {
   id:string;role:Role;name:string|null;region:string;disabled:boolean;expanded:boolean|null;selected:boolean|null;
   field:FunctionalField|null;path:string|null;
+  parentId?:string|null;headingLevel?:number|null;nativeSummaryOrdinal?:number;
 }
 export interface FunctionalStructure {
   controls:FunctionalControl[];authBlocked:boolean;truncated:boolean;
@@ -24,12 +25,31 @@ interface ViewNode{
   labels?:ArrayLike<ViewNode>; options?:ArrayLike<ViewNode>;
 }
 interface ViewDoc{
-  body:ViewNode|null;documentElement:ViewNode;location:{origin:string;href:string};baseURI:string;
+  querySelectorAll(selector:string):ArrayLike<ViewNode>;body:ViewNode|null;documentElement:ViewNode;location:{origin:string;href:string};baseURI:string;
   createTreeWalker(root:ViewNode,show:number):{nextNode():ViewNode|null};
 }
 const reject=():never=>{throw Error('functional-structure-unavailable');};
 const pathPattern=/^\/(?:[A-Za-z][A-Za-z0-9_-]{0,39}(?:\/[A-Za-z][A-Za-z0-9_-]{0,39}){0,5}\/?)?$/u;
-export interface FunctionalStructureScope {origin:string;allowedLabels?:readonly string[]}
+const syntheticSources=new WeakMap<object,{origin:string;labels:readonly string[]}>();
+export interface FunctionalStructureScope {origin:string;allowedLabels?:readonly string[];syntheticSource?:object;includeNativeBindings?:true}
+/** 仅接受由可信装配方持有并原样提供给无脚本离线会话的静态合成文档。
+ * 发布者用专用属性逐元素声明公开词，而非从未知页面正文推断隐私性。
+ * 字符与数量限制只控制输出大小，不证明来源可信；不得传入实际业务响应。
+ */
+export function createSyntheticSemanticScope(origin:string,html:string):FunctionalStructureScope{
+  permitScope({origin});
+  if(typeof html!=='string'||html.length>512*1024)return reject();
+  const names=new Set<string>();
+  // 只识别规范的双引号声明。还要在观测时匹配当前元素的真实属性和语义名称。
+  for(const m of html.matchAll(/ data-testops-public-label="([^"<>]{1,48})"/gu)){
+    const n=m[1]!;
+    if(/^[\p{L}\p{N}][\p{L}\p{N} _：:（）()·/.-]{0,47}$/u.test(n))names.add(n);
+    if(names.size>64)return reject();
+  }
+  const token=Object.freeze({});
+  syntheticSources.set(token,{origin,labels:[...names]});
+  return {origin,syntheticSource:token};
+}
 function permitScope(s:FunctionalStructureScope){
   const origin=new URL(s.origin);
   const labels=s.allowedLabels??[];
@@ -45,19 +65,24 @@ function permitScope(s:FunctionalStructureScope){
  */
 export async function readFunctionalStructure(page:Page,scope:FunctionalStructureScope):Promise<FunctionalStructure>{
   const labels=permitScope(scope);
+  const trusted=scope.syntheticSource===undefined?undefined:syntheticSources.get(scope.syntheticSource);
+  if(scope.syntheticSource!==undefined&&trusted?.origin!==scope.origin)return reject();
+  const synthetic=trusted!==undefined,publicNames=trusted?.labels??[],bindings=scope.includeNativeBindings===true;
   if(new URL(page.url()).origin!==scope.origin)return reject();
-  const result=await page.evaluate(({origin,labels,roles,fields})=>{
+  const result=await page.evaluate(({origin,labels,publicNames,synthetic,bindings,roles,fields})=>{
     const w=globalThis as unknown as {document:ViewDoc;innerHeight:number;innerWidth:number};
     const doc=w.document;
     if(doc.location.origin!==origin||!doc.body)throw Error('functional-structure-unavailable');
     const controls:FunctionalControl[]=[];
     const known=new Set(labels);
+    const published=new Set(publicNames),nodes=new Map<ViewNode,string>();
+    const summaries=bindings?Array.from(doc.querySelectorAll('summary')).slice(0,769):[];
     const pick=(s:string|null|undefined)=>typeof s==='string'&&s.length<=64&&known.has(s.trim())?s.trim():null;
-    const direct=(e:ViewNode)=>{
+    const direct=(e:ViewNode,choose=pick)=>{
       // 仅看短小的直接文本节点，绝不序列化富文本、后代输入值或整个区域。
       let cur=e.firstChild;
       for(let n=0;cur&&n<8;n++,cur=cur.nextSibling){
-        if(cur.nodeType===3){const label=pick(cur.nodeValue);if(label)return label;}
+        if(cur.nodeType===3){const label=choose(cur.nodeValue);if(label)return label;}
       }
       return null;
     };
@@ -139,14 +164,24 @@ export async function readFunctionalStructure(page:Page,scope:FunctionalStructur
       const role=asRole(e);if(!role||!isVisible(e))continue;
       if(controls.length>=64)return {controls:[],authBlocked:false,truncated:true};
       const label=e.labels?.[0];
-      const name=pick(get(e,'aria-label'))??(label&&isVisible(label)?direct(label):null)??pick(get(e,'title'))??
-        (['link','button','summary','tab','menuitem','heading','option'].includes(role)?direct(e):null);
-      controls.push({id:'c-'+String(controls.length+1),role,name,region:region(e),
+      const declared=synthetic?get(e,'data-testops-public-label'):null;
+      const safeName=(v:string|null|undefined)=>pick(v)??(declared!==null&&published.has(declared)&&v===declared?declared:null);
+      const name=safeName(get(e,'aria-label'))??(label&&isVisible(label)?direct(label):null)??pick(get(e,'title'))??
+        (['link','button','summary','tab','menuitem','heading','option'].includes(role)?direct(e,safeName):null);
+      const id='c-'+String(controls.length+1);
+      let p=e.parentElement;let parentId:string|null=null;
+      if(synthetic){for(let j=0;p&&j<32;j++,p=p.parentElement){if(nodes.has(p)){parentId=nodes.get(p)!;break;}}nodes.set(e,id);}
+      const level=e.hasAttribute('aria-level')?get(e,'aria-level'):(/^H[1-6]$/u.test(e.tagName)?e.tagName.slice(1):null);
+      const ordinal=bindings&&e.tagName==='SUMMARY'&&!e.hasAttribute('role')&&!e.hasAttribute('aria-expanded')&&
+        e.parentElement?.tagName==='DETAILS'&&e===e.parentElement.querySelector(':scope > summary')?summaries.indexOf(e):-1;
+      controls.push({id,role,name,region:region(e),
+        ...(synthetic?{parentId,headingLevel:role==='heading'&&level!==null&&/^[1-6]$/u.test(level)?Number(level):null}:{}),
+        ...(ordinal>=0?{nativeSummaryOrdinal:ordinal}:{}),
         disabled:e.matches(':disabled')||ancestor(e,p=>flag(p,'aria-disabled')===true),expanded:role==='summary'&&e.tagName==='SUMMARY'&&e.parentElement?.tagName==='DETAILS'&&e===e.parentElement.querySelector(':scope > summary')?e.parentElement.hasAttribute('open'):flag(e,'aria-expanded'),
         selected:flag(e,'aria-selected')??flag(e,'aria-pressed'),field:field(e,role),path:role==='link'?href(e):null});
     }
     return {controls,authBlocked:false,truncated:false};
-  },{origin:scope.origin,labels,roles:roleList,fields:fieldList}).catch(reject);
+  },{origin:scope.origin,labels,publicNames,synthetic,bindings,roles:roleList,fields:fieldList}).catch(reject);
   // 不信任页面脚本。继续约束回传到宿主的形状；不回显页面抛出的自由文本。
   if(new URL(page.url()).origin!==scope.origin||!Array.isArray(result.controls)||result.controls.length>64||
     typeof result.authBlocked!=='boolean'||typeof result.truncated!=='boolean'||
@@ -156,7 +191,12 @@ export async function readFunctionalStructure(page:Page,scope:FunctionalStructur
   const numeric=(v:unknown)=>v===null||typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1000000;
   const exact=(v:object,keys:string)=>Object.keys(v).sort().join(' ')===keys;
   if(!exact(result,'authBlocked controls truncated')||!result.controls.every((c,i)=>{
-    if(!c||!exact(c,'disabled expanded field id name path region role selected')||c.id!=='c-'+String(i+1)||!roleList.includes(c.role)||!publicLabel(c.name)||
+    if(!c)return false;
+    const ordinal=c.nativeSummaryOrdinal;
+    if(ordinal!==undefined&&(!bindings||c.role!=='summary'||!Number.isInteger(ordinal)||ordinal<0||ordinal>=768))return false;
+    if(synthetic&&(c.parentId!==null&&!result.controls.slice(0,i).some(p=>p.id===c.parentId)||
+      c.headingLevel!==null&&(c.role!=='heading'||!Number.isInteger(c.headingLevel)||c.headingLevel!<1||c.headingLevel!>6)))return false;
+    if(!exact(c,['disabled','expanded','field','id','name','path','region','role','selected',...(synthetic?['headingLevel','parentId']:[]),...(ordinal!==undefined?['nativeSummaryOrdinal']:[])].sort().join(' '))||c.id!=='c-'+String(i+1)||!roleList.includes(c.role)||(!publicLabel(c.name)&&!(synthetic&&typeof c.name==='string'&&publicNames.includes(c.name)))||
       !['form','navigation','dialog','region','main','table','menu','tabpanel','toolbar','search','group','document'].includes(c.region)||
       typeof c.disabled!=='boolean'||!tri(c.expanded)||!tri(c.selected)||
       c.path!==null&&(c.role!=='link'||typeof c.path!=='string'||!pathPattern.test(c.path)||c.path.length>180))return false;

@@ -8,6 +8,8 @@ import { readExplorerArtifact, saveExplorerArtifact, writeExplorerExport } from 
 import { explorerInputKinds, routeExplorerIntent } from '../../core/project-explorer/intent.js';
 import { appendBlackboxObservation, buildBlackboxGraph, resumeBlackboxGraph } from '../../core/project-blackbox-graph/index.js';
 import { inspectChromeMcpBridge } from '../../core/chrome-exploration/bridge-admission.js';
+import { prepareObservedInteractionDrafts } from '../../core/project-explorer/observed-interaction-drafts.js';
+import { prepareTargetPreview } from '../../core/project-explorer/target-preview.js';
 import { prepareObservationDrafts } from '../../core/project-explorer/observation-drafts.js';
 import { prepareObservedBusinessMap } from '../../core/project-explorer/observed-business-map.js';
 import { inspectScopeHandoffBytes } from '../../core/project-scope-review/bytes.js';
@@ -28,6 +30,8 @@ const help = [
     '  state-import <观察JSON> [--save]                 生成有限状态图；来源未验真',
     '  state-append <成果摘要> <新观察JSON> [--save]     追加已取得的观察，不回放浏览器',
     '  state-resume <成果摘要>                         读取检查点；不继承授权或回放',
+    '  interaction-drafts <状态图摘要> <归类JSON> [--save]   从已记录的具体动作与前后状态生成待审设计',
+    '  target-preview <目标配置JSON>                    离线规范化目标，尚不能执行',
     '  observation-drafts <状态图摘要> <归类JSON> [--save]   根据具体观察控件生成待审用例',
     '  business-map <状态图摘要> <归类JSON> [--save]    校验业务地图的观察锚点',
     '  chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>   MCP 离线预审',
@@ -166,7 +170,7 @@ export async function runProjectExplore(argv, io, signal) {
         io.stderr(help);
         return ExitCode.Usage;
     }
-    const optionSets = { 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'],
+    const optionSets = { 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [],
         'chrome-bridge-preflight': ['mcp-proposal', 'archive'], 'scope-check-files': ['project', 'reviewer', 'public-key', 'plan', 'plan-file', 'script-file'], index: ['project', 'save'], delta: ['project'], prepare: ['project', 'save', 'basis', 'defensive'],
         'blackbox-plan': ['project', 'save'], 'page-import': ['project', 'save'], 'api-plan': ['project', 'save', 'openapi'], scope: ['project', 'save'], 'scope-signing': ['project'], 'scope-check': ['project', 'reviewer', 'public-key'],
         'scope-handoff': ['project', 'reviewer', 'public-key', 'plan'], show: ['project'],
@@ -239,11 +243,16 @@ export async function runProjectExplore(argv, io, signal) {
             const state = resumeBlackboxGraph(prior.checkpoint, str(prior.digest));
             emit({ kind: 'state-resume', artifactId: one, data: state, authorizationInherited: false, observationTrust: 'not-attested', formal: false });
         }
-        else if ((op === 'business-map' || op === 'observation-drafts') && one && two) {
+        else if (op === 'target-preview' && one && !two) {
+            emit({ kind: op, data: prepareTargetPreview(bytesToJson(loadReviewFile(one, 64 * 1024))) });
+        }
+        else if ((op === 'business-map' || op === 'observation-drafts' || op === 'interaction-drafts') && one && two) {
             const prior = asRecord(stored(project, one, 'state-graph').data);
             const graph = resumeBlackboxGraph(prior.checkpoint, str(prior.digest));
             const grouping = bytesToJson(loadReviewFile(two, 64 * 1024));
-            output(op, op === 'business-map' ? prepareObservedBusinessMap(graph.checkpoint, one, grouping) : prepareObservationDrafts(graph.checkpoint, one, grouping));
+            output(op, op === 'business-map' ? prepareObservedBusinessMap(graph.checkpoint, one, grouping) :
+                op === 'interaction-drafts' ? prepareObservedInteractionDrafts(graph.checkpoint, one, grouping) :
+                    prepareObservationDrafts(graph.checkpoint, one, grouping));
         }
         else if (op === 'chrome-bridge-preflight' && one && two && parsed.values['mcp-proposal'] && parsed.values.archive) {
             const pin = bytesToJson(loadReviewFile(one, 16 * 1024));

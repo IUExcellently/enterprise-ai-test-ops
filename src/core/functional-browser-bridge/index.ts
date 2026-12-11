@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-export type BridgeAction = 'inspect' | 'navigate';
+type DisclosureAction = 'expand-disclosure' | 'collapse-disclosure';
+export type BridgeAction = 'inspect' | 'navigate' | DisclosureAction;
 export interface BridgeScope {
-  sessionId: string; targetId: string; expiresAtMs: number; maxActions: number; maxObservations: number;
+  sessionId: string; targetId: string; expiresAtMs: number; maxActions: number; maxObservations: number; nativeDisclosure?: true;
 }
 /** resourceId 仅是受信适配器给离线只读资源分配的标识；不能使用 URL、定位器或模型输出。 */
-export interface BridgeControl { id: string; role: string; visible: boolean; enabled: boolean; resourceId?: string }
+export interface BridgeControl { id: string; role: string; visible: boolean; enabled: boolean; resourceId?: string; disclosure?: 'closed' | 'open' }
 export interface BridgeFrame { routeId: string; stateId: string; controls: readonly BridgeControl[] }
 export interface BridgeSuggestion { sessionId: string; targetId: string; observationId: string; stateId: string; controlId: string; action: BridgeAction }
 interface Candidate { controlId: string; action: BridgeAction }
@@ -21,13 +22,13 @@ function shape(v: unknown, required: string[], optional: string[] = []): v is Re
 
 /** 仅供受信宿主构造。策略凭据、时钟、实时浏览器重核和资源清单由适配器负责；决策不承诺动作成功。 */
 export function createFunctionalBridge(config: BridgeScope) {
-  if(!shape(config,['sessionId','targetId','expiresAtMs','maxActions','maxObservations'])||
-    !id(config.sessionId)||!id(config.targetId)||!integer(config.expiresAtMs,1,Number.MAX_SAFE_INTEGER)||
+  if(!shape(config,['sessionId','targetId','expiresAtMs','maxActions','maxObservations'],['nativeDisclosure'])||
+    ('nativeDisclosure' in config && (!Object.hasOwn(config,'nativeDisclosure') || config.nativeDisclosure !== true))||!id(config.sessionId)||!id(config.targetId)||!integer(config.expiresAtMs,1,Number.MAX_SAFE_INTEGER)||
     !integer(config.maxActions,0,128)||!integer(config.maxObservations,1,129))return reject('scope-invalid');
-  const {sessionId,targetId,expiresAtMs,maxActions,maxObservations}=config;
+  const {sessionId,targetId,expiresAtMs,maxActions,maxObservations,nativeDisclosure}=config;
   const epoch=randomUUID();
   let count=0,attempts=0,lastMs=0,closed=false;
-  type Bound = {observationId:string; stateId:string; routeId:string; byId:Map<string,{inspect:boolean;resourceId:string|null}>};
+  type Bound = {observationId:string; stateId:string; routeId:string; byId:Map<string,{inspect:boolean;resourceId:string|null;disclosureAction:DisclosureAction|null}>};
   let current:Bound|null=null;
   function time(nowMs:number):'clock-invalid'|'scope-expired'|'session-closed'|null {
     if(closed)return 'session-closed';
@@ -47,10 +48,13 @@ export function createFunctionalBridge(config: BridgeScope) {
     const byId:Bound['byId']=new Map();
     const candidates:Readonly<Candidate>[]=[];
     for(const c of input.controls){
-      if(!shape(c,['id','role','visible','enabled'],['resourceId'])||!id(c.id)||!id(c.role)||byId.has(c.id)||
+      if(!shape(c,['id','role','visible','enabled'],['resourceId','disclosure'])||!id(c.id)||!id(c.role)||byId.has(c.id)||
+        ('disclosure' in c && (!Object.hasOwn(c,'disclosure') || nativeDisclosure!==true || c.role!=='summary' || (c.disclosure!=='closed' && c.disclosure!=='open')))||
         typeof c.visible!=='boolean'||typeof c.enabled!=='boolean'||('resourceId' in c&&(!id(c.resourceId)||c.role!=='link')))return reject('control-invalid');
       const resourceId=c.visible&&c.enabled&&c.role==='link'&&id(c.resourceId)?c.resourceId:null;
-      byId.set(c.id,{inspect:c.visible,resourceId});
+      const disclosureAction=c.visible&&c.enabled&&c.disclosure?(c.disclosure==='closed'?'expand-disclosure':'collapse-disclosure'):null;
+      byId.set(c.id,{inspect:c.visible,resourceId,disclosureAction});
+      if(disclosureAction)candidates.push(Object.freeze({controlId:c.id,action:disclosureAction}));
       if(c.visible)candidates.push(Object.freeze({controlId:c.id,action:'inspect'}));
       if(resourceId)candidates.push(Object.freeze({controlId:c.id,action:'navigate'}));
     }
@@ -70,11 +74,12 @@ export function createFunctionalBridge(config: BridgeScope) {
     attempts++;
     if(!bound)return denied('no-current-observation');
     if(!shape(input,['sessionId','targetId','observationId','stateId','controlId','action'])||
-      !id(input.controlId)||(input.action!=='inspect'&&input.action!=='navigate'))return denied('invalid-proposal');
+      !id(input.controlId)||(input.action!=='inspect'&&input.action!=='navigate'&&input.action!=='expand-disclosure'&&input.action!=='collapse-disclosure'))return denied('invalid-proposal');
     if(input.sessionId!==sessionId||input.targetId!==targetId||input.stateId!==bound.stateId||
       input.observationId!==bound.observationId)return denied('stale-binding');
     const item=bound.byId.get(input.controlId);
-    if(!item?.inspect||(input.action==='navigate'&&!item.resourceId))return denied('not-permitted');
+    if(!item?.inspect||(input.action==='navigate'&&!item.resourceId)||
+      ((input.action==='expand-disclosure'||input.action==='collapse-disclosure') && input.action!==item.disclosureAction))return denied('not-permitted');
     return Object.freeze({ok:true as const,reason:'proposal-accepted' as const,action:input.action,controlId:input.controlId,
       resourceId:input.action==='navigate'?item.resourceId:null,audit});
   }

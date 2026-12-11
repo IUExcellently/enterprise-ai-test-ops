@@ -66,3 +66,51 @@ chrome('超过状态图的控件预算时保留未完成，不默默截去控件
   const f:MemoryBrowserFixture={targetId:'many-controls',entryUrl:'https://large.test/',labels:[],resources:[doc('/','<button>B</button>'.repeat(33))]};
   expect(await exploreMemoryBrowser(f,budget,()=>true,()=>{throw Error('不应发起决策');})).toMatchObject({stop:'incomplete',frames:[],graph:null});
 },30000);
+
+chrome.each([
+  '<main><details><summary>Options</summary><button>Inside</button></details></main>',
+  '<header><nav><ul><li><details><summary>Filters</summary><form><input aria-label="Query"></form></details></li></ul></nav></header>'
+])('纯内存文档的原生展开和收起均以新结构读回，不调用页面事件',async html=>{
+  const fixture:MemoryBrowserFixture={nativeDisclosure:true,targetId:'disclosures',entryUrl:'https://folds.test/',labels:[],
+    resources:[doc('/',html)]};
+  let turn=0;
+  const result=await exploreMemoryBrowser(fixture,budget,()=>true,v=>{
+    expect(JSON.stringify(v)).not.toContain('nativeSummaryOrdinal');
+    if(turn===2)return null;
+    const op=turn++===0?'expand-disclosure':'collapse-disclosure';
+    const offered=v.frame.candidates.find(c=>c.action===op);expect(offered).toBeDefined();
+    return choice(v,offered!.controlId,op);
+  });
+  expect(result).toMatchObject({stop:'complete',requests:1,actions:['expand-disclosure','collapse-disclosure'],unverifiedAction:null});
+  expect(result.frames.map(v=>v.structure.controls.find(c=>c.role==='summary')?.expanded)).toEqual([false,true,false]);
+  expect(result.graph?.checkpoint.edges).toHaveLength(2);
+},30000);
+
+chrome('伪摘要、具名互斥组与过期观察都不授予动作，授权拒绝不生成边',async()=>{
+  const f:MemoryBrowserFixture={nativeDisclosure:true,targetId:'only',entryUrl:'https://only.test/',labels:[],
+    resources:[doc('/','<div role="summary" aria-expanded="false">Fake</div><details name="shared"><summary>Group</summary></details><details><summary>Allow</summary></details>')]};
+  const decide=(v:FunctionalHostView)=>{
+    const offered=v.frame.candidates.filter(c=>c.action==='expand-disclosure');expect(offered).toHaveLength(1);
+    return choice(v,offered[0]!.controlId,'expand-disclosure');
+  };
+  const no=await exploreMemoryBrowser(f,budget,op=>op!=='expand-disclosure',decide);
+  expect(no.stop).toBe('authorization');expect(no.graph?.checkpoint.edges).toHaveLength(0);
+  const stale=await exploreMemoryBrowser(f,budget,()=>true,v=>({...decide(v),observationId:'stale'}));
+  expect(stale).toMatchObject({stop:'denied',denial:'stale-binding',actions:[]});expect(stale.graph?.checkpoint.edges).toHaveLength(0);
+},30000);
+
+chrome('原生折叠项定位不穿透开放 Shadow DOM，观测编号始终指向同一节点',async()=>{
+  const html='<main><div><template shadowrootmode="open"><details><summary>Shadow</summary><button>Hidden scope</button></details></template></div>'+
+    '<details><summary data-testops-public-label="Options">Options</summary><button>Inside</button></details></main>';
+  const f:MemoryBrowserFixture={nativeDisclosure:true,targetId:'scoped-light',entryUrl:'https://scoped.test/',labels:[],resources:[doc('/',html)]};
+  const actual=await exploreMemoryBrowser(f,budget,()=>true,v=>{
+    const item=v.structure.controls.find(c=>c.role==='summary');
+    expect(item?.name).toBe('Options');
+    const op=v.frame.candidates.find(c=>c.action==='expand-disclosure');
+    return op?choice(v,op.controlId,op.action):null;
+  });
+  expect(actual.actions).toEqual(['expand-disclosure']);
+  expect(actual.frames.map(v=>v.structure.controls.find(c=>c.role==='summary')?.expanded)).toEqual([false,true]);
+  expect(actual.graph?.checkpoint.edges).toHaveLength(1);
+  expect(JSON.stringify(actual)).not.toContain('Shadow');
+},30000);

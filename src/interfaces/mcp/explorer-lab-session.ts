@@ -1,13 +1,13 @@
 import { exploreMemoryBrowser, type FunctionalHostView, type MemoryBrowserFixture } from '../../adapters/playwright/functional-browser.js';
 
-const fixture:MemoryBrowserFixture={targetId:'public-reading-lab',entryUrl:'https://reading-lab.test/',
-  labels:['目录','浏览示例','样例详情','主题','演示提交'],
+const fixture:MemoryBrowserFixture={targetId:'public-reading-lab',entryUrl:'https://reading-lab.test/',nativeDisclosure:true,
+  labels:[],
   resources:[
-    {path:'/',kind:'document',body:'<!doctype html><meta charset="utf-8"><nav><a href="/catalog">目录</a></nav>'},
-    {path:'/catalog',kind:'document',body:'<!doctype html><meta charset="utf-8"><main><h1>浏览示例</h1><ul><li><a href="/sample">样例详情</a></li></ul></main>'},
+    {path:'/',kind:'document',body:'<!doctype html><meta charset="utf-8"><nav><a href="/catalog" data-testops-public-label="目录">目录</a></nav>'},
+    {path:'/catalog',kind:'document',body:'<!doctype html><meta charset="utf-8"><main><h1 data-testops-public-label="浏览示例">浏览示例</h1><details><summary data-testops-public-label="阅读示例">阅读示例</summary><ul><li><a href="/sample" data-testops-public-label="样例详情">样例详情</a></li></ul></details></main>'},
     {path:'/sample',kind:'document',body:'<!doctype html><meta charset="utf-8"><main><form><label>主题<select><option>演示</option></select></label><button>演示提交</button></form></main>'},
   ]};
-export const labToolNames=['observe_structure','inspect_control','propose_navigation'] as const;
+export const labToolNames=['observe_structure','inspect_control','propose_navigation','propose_disclosure'] as const;
 type Params=Record<string,unknown>;
 function fail(code:string):never{throw Error(code);}
 function fields(value:unknown,names:string){
@@ -46,13 +46,15 @@ export function createExplorerLabSession(){
         if(!view&&!end)await wait();
         return current();
       }
-      if(name==='inspect_control'||name==='propose_navigation'){
-        const args=fields(value,'controlId,observationId,sessionId,stateId,targetId');
+      if(name==='inspect_control'||name==='propose_navigation'||name==='propose_disclosure'){
+        const args=fields(value,name==='propose_disclosure'?'action,controlId,observationId,sessionId,stateId,targetId':
+          'controlId,observationId,sessionId,stateId,targetId');
         const currentView=view;
         if(!currentView)return fail('lab-observe-required');
         const f=currentView.frame;
         if(args.sessionId!==f.sessionId||args.observationId!==f.observationId||args.stateId!==f.stateId||args.targetId!==f.targetId)return fail('lab-stale-observation');
-        const action=name==='inspect_control'?'inspect':'navigate';
+        const action=name==='inspect_control'?'inspect':name==='propose_navigation'?'navigate':args.action;
+        if(name==='propose_disclosure'&&action!=='expand-disclosure'&&action!=='collapse-disclosure')return fail('lab-operation-not-permitted');
         if(!f.candidates.some(c=>c.controlId===args.controlId&&c.action===action))return fail('lab-operation-not-permitted');
         if(action==='inspect')return {control:currentView.structure.controls.find(c=>c.id===args.controlId),
           mode:'synthetic-lab',formal:false,executedTest:false};

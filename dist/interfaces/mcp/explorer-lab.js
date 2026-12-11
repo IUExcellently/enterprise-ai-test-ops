@@ -5,7 +5,9 @@ const maxLine = 16 * 1024;
 const empty = { type: 'object', properties: {}, additionalProperties: false };
 const args = { type: 'object', properties: Object.fromEntries(['controlId', 'observationId', 'sessionId', 'stateId', 'targetId']
         .map(key => [key, { type: 'string', maxLength: 96 }])), required: ['controlId', 'observationId', 'sessionId', 'stateId', 'targetId'], additionalProperties: false };
-const types = ['读取合成页面的有限结构；不是正式业务测试。', '按当前快照检查一个已观察控件；不执行。', '仅在合成页面跟随本轮可见且获准的普通链接；不访问真实站点。'];
+const disclosure = { ...args, properties: { ...args.properties, action: { type: 'string', enum: ['expand-disclosure', 'collapse-disclosure'] } },
+    required: [...args.required, 'action'] };
+const types = ['读取合成页面的有限结构；不是正式业务测试。', '按当前快照检查一个已观察控件；不执行。', '仅在合成页面跟随本轮可见且获准的普通链接；不访问真实站点。', '仅展开或收起当前获准的合成原生折叠项；不点击业务按钮或输入。'];
 const record = (u) => !!u && typeof u === 'object' && !Array.isArray(u);
 /** 单会话 stdio，不监听端口，不转发脚本、路径、URL、命令或模型配置。 */
 export function runExplorerLabMcp(input, output) {
@@ -50,7 +52,7 @@ export function runExplorerLabMcp(input, output) {
         else if (!ready)
             error(-32002, 'lab-not-initialized');
         else if (req.method === 'tools/list')
-            ok({ tools: labToolNames.map((name, i) => ({ name, description: types[i], inputSchema: i === 0 ? empty : args })) });
+            ok({ tools: labToolNames.map((name, i) => ({ name, description: types[i], inputSchema: i === 0 ? empty : i === 3 ? disclosure : args })) });
         else if (req.method === 'tools/call' && record(req.params) && Object.keys(req.params).every(key => key === 'name' || key === 'arguments')) {
             try {
                 const result = await session.call(req.params.name, req.params.arguments ?? {});

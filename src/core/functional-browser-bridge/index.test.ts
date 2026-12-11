@@ -56,3 +56,33 @@ describe('单次、受限的观察与功能操作提案桥',()=>{
     b.close();expect(()=>b.openObservation(f(),12)).toThrow('session-closed');
   });
 });
+
+describe('原生折叠面板的受限动作',()=>{
+  const control={id:'summary1',role:'summary',visible:true,enabled:true,disclosure:'closed' as const};
+  const frame=(controls:BridgeFrame['controls']):BridgeFrame=>({routeId:'demo',stateId:'fresh',controls});
+  const scoped={...scope,nativeDisclosure:true as const};
+  it.each([['closed','expand-disclosure'],['open','collapse-disclosure']] as const)('仅允许匹配 %s 的动作',(disclosure,action)=>{
+    const b=createFunctionalBridge(scoped),o=b.openObservation(frame([{...control,disclosure}]),1);
+    expect(o.candidates).toContainEqual({controlId:control.id,action});
+    expect(b.decide(suggestion(o,control.id,action),2)).toMatchObject({ok:true,resourceId:null,audit:{executed:false}});
+    expect(b.decide(suggestion(o,control.id,action),2).ok).toBe(false);
+  });
+  it('未启用的桥、错误角色或未知原生状态不能声明能力',()=>{
+    expect(()=>createFunctionalBridge(scope).openObservation(frame([control]),1)).toThrow('control-invalid');
+    for(const invalid of [{role:'button'},{disclosure:'unknown'}]){
+      expect(()=>createFunctionalBridge(scoped).openObservation(frame([{...control,...invalid}] as BridgeFrame['controls']),1)).toThrow('control-invalid');
+    }
+  });
+  it.each([{...control,enabled:false},{...control,visible:false},{id:control.id,role:'summary',visible:true,enabled:true}])('不满足前置条件不能展开',c=>{
+    const b=createFunctionalBridge(scoped);
+    const o=b.openObservation(frame([c]),1);
+    expect(b.decide(suggestion(o,control.id,'expand-disclosure'),2).ok).toBe(false);
+  });
+  it('不能跨状态、指定额外操作或重复消耗预算',()=>{
+    const b=createFunctionalBridge({...scoped,maxActions:2});
+    const next=()=>suggestion(b.openObservation(frame([control]),1),control.id,'collapse-disclosure');
+    expect(b.decide(next(),1)).toMatchObject({reason:'not-permitted'});
+    expect(b.decide({...next(),selector:'#x'},1)).toMatchObject({reason:'invalid-proposal'});
+    expect(b.decide(next(),1)).toMatchObject({reason:'action-budget'});
+  });
+});
