@@ -1,9 +1,10 @@
 import { prepareObservedBusinessMap } from './observed-business-map.js';
-const actions = ['navigate', 'expand-disclosure', 'collapse-disclosure', 'inspect'];
+const actions = ['navigate', 'expand-disclosure', 'collapse-disclosure', 'choose-option', 'inspect'];
 const questions = {
     navigate: '该入口应进入哪个业务页面？请确认目标页面的业务标识和可判定的成功条件。',
     'expand-disclosure': '展开后应显示哪些业务信息？请确认可见内容与允许保留的上下文。',
     'collapse-disclosure': '收起后哪些内容应隐藏、哪些信息应保留？请给出验收标准。',
+    'choose-option': '选择后哪些字段应该显隐或变为必填？请确认预期及校验规则，当前状态不代表正确行为。',
     inspect: '该控件应在什么业务条件下出现？观察本身不能证明它可用或业务操作成功。',
 };
 /** 根据调用方已核对的图及显式归类准备待审业务问题；不读取页面、不产生可执行计划。 */
@@ -22,7 +23,9 @@ export function prepareObservedInteractionDrafts(checkpoint, artifactId, groupin
                 continue;
             const action = actions.find(op => e.action === op + '-' + anchor.controlId);
             sources.push({ edgeIndex, from: e.from, to: e.to, controlId: anchor.controlId, action, sourceDigest: artifactId,
-                observedChange: from.routeId !== to.routeId ? 'route-changed' : e.from !== e.to ? 'structure-changed' : 'no-observed-change' });
+                observedChange: from.routeId !== to.routeId ? 'route-changed' : e.from !== e.to ? 'structure-changed' : 'no-observed-change',
+                change: { addedControls: to.controls.filter(x => !from.controls.includes(x)), removedControls: from.controls.filter(x => !to.controls.includes(x)),
+                    addedFacets: to.facets.filter(x => !from.facets.includes(x)), removedFacets: from.facets.filter(x => !to.facets.includes(x)) } });
             used.add(edgeIndex);
         }
         return { moduleId: f.moduleId, featureId: f.featureId, businessMeaning: f.businessMeaning,
@@ -32,6 +35,6 @@ export function prepareObservedInteractionDrafts(checkpoint, artifactId, groupin
     });
     return { version: 1, kind: 'observed-interaction-drafts', sourceDigest: artifactId, observationTrust: 'unattested-import', features,
         observedEdges: checkpoint.edges.length, mappedEdges: used.size, unmappedEdgeIndices: checkpoint.edges.flatMap((_, i) => used.has(i) ? [] : [i]),
-        formScenario: 'not-derived-no-validated-input-contract', totalSystemCoverage: 'unknown',
+        formScenario: features.some(f => f.candidates.some(c => c.source.action === 'choose-option')) ? 'selection-observation-review-only' : 'not-derived-no-validated-input-contract', totalSystemCoverage: 'unknown',
         readyForFormalExecution: false, approval: 'not-granted', executed: 0, passed: 0 };
 }

@@ -1,3 +1,4 @@
+import { isSyntheticFormId, runSyntheticFormLab } from '../../adapters/playwright/synthetic-form-explorer.js';
 import { startExplorerLabBroker } from '../mcp/explorer-lab-broker.js';
 import { readExplorerLabManifest } from '../mcp/explorer-lab-client.js';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,7 @@ const help=[
   '  business-map <状态图摘要> <归类JSON> [--save]    校验业务地图的观察锚点',
   '  chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>   MCP 离线预审',
   '  scope-check-files <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <清单JSON> --plan-file <文件> --script-file <文件>   重算实际字节摘要',
+  '  form-lab <delivery-method|training-format> --synthetic-only [--save]  合成原生选择、联动和校验观测',
   '  browser-lab-start --synthetic-only            前台启动一次性本地浏览器实验服务',
   '  browser-lab-status <会话清单>                  检查清单有效期，不连接或使用会话',
   '  qoder-lab-config [--lab-session <会话清单>]      输出合成实验的 MCP 配置；不启动进程',
@@ -145,7 +147,7 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
   const [op,one,two,...extra]=parsed.positionals,{project='.',save,basis,defensive,openapi,format,out}=parsed.values;
   if(parsed.values.help){io.stdout(help);return ExitCode.Success;}
   if(extra.length||!op){io.stderr(help);return ExitCode.Usage;}
-  const optionSets:Record<string,readonly string[]>={'browser-lab-start':['synthetic-only'],'browser-lab-status':[],'qoder-lab-config':['lab-session'],route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],'observation-drafts':['project','save'],'interaction-drafts':['project','save'],'target-preview':[],
+  const optionSets:Record<string,readonly string[]>={'form-lab':['synthetic-only','project','save'],'browser-lab-start':['synthetic-only'],'browser-lab-status':[],'qoder-lab-config':['lab-session'],route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],'observation-drafts':['project','save'],'interaction-drafts':['project','save'],'target-preview':[],
     'chrome-bridge-preflight':['mcp-proposal','archive'],'scope-check-files':['project','reviewer','public-key','plan','plan-file','script-file'],index:['project','save'],delta:['project'],prepare:['project','save','basis','defensive'],
     'blackbox-plan':['project','save'],'page-import':['project','save'],'api-plan':['project','save','openapi'],scope:['project','save'],'scope-signing':['project'],'scope-check':['project','reviewer','public-key'],
     'scope-handoff':['project','reviewer','public-key','plan'],show:['project'],
@@ -157,7 +159,13 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
     emit({kind,data,...(save?{artifactId:saveExplorerArtifact(projectDir,kind,data)}:{})});
   };
   try{
-    if(op==='browser-lab-start'&&!one&&!two&&parsed.values['synthetic-only']===true){
+    if(op==='form-lab'&&one&&!two&&parsed.values['synthetic-only']===true&&isSyntheticFormId(one)){
+      const result=await runSyntheticFormLab(one,signal);
+      const artifactId=save&&result.graph&&result.stop==='complete'?saveExplorerArtifact(project,'state-graph',
+        {...result.graph,observationTrust:'synthetic-engineering-only',formal:false}):undefined;
+      emit({kind:op,data:result,...(artifactId?{artifactId}:{})});
+      if(result.stop!=='complete')return ExitCode.Failure;
+    }else if(op==='browser-lab-start'&&!one&&!two&&parsed.values['synthetic-only']===true){
       signal?.throwIfAborted();
       const broker=await startExplorerLabBroker();
       const close=()=>{void broker.close();};

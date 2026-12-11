@@ -122,3 +122,9 @@ Qoder CLI 1.0.46 的工程预验：空白 HOME、项目级 Skill 安装、隔离
 用 `interaction-drafts <保存的状态图摘要> <归类JSON> [--save]` 对确有锚点的导航、展开、收起、检查准备待审设计。每条保留动作和前后状态；未观察到的功能不补造，业务预期仍未知，不能自动作为正式执行计划。导入状态图不证明真实采集。原有 `observation-drafts` 继续提供基础可见性草案。
 
 `target-preview <目标配置JSON>` 只接受 `{version:1,entry,assetOrigins,apiOrigins,maxRequests,maxResponseBytes}`。输出规范化目标和范围摘要，不解析 DNS、不导航、也不批准访问。真实目标的出口、重定向和连接身份约束尚未完成；不可用合成服务冒充目标站或绕开限制。
+
+### 固定合成表单
+
+`testops project-explore form-lab <delivery-method|training-format> --synthetic-only --json` 用独立 Chrome 观察两个固定合成场景。只在固定单选控件选定允许的合成选项，回读关联字段的实际显示与浏览器可见必填状态，然后恢复占位项。页面资源只在内存提供，无提交表单、脚本或真实数据；普通项目、用户 URL、通用填写、自定义控件与脚本动作不支持。这里的离线是浏览器上下文隔离和内存路由，不新增生产网络沙箱。
+
+可加 `--save` 保存完成后的匿名状态图，再按具体控件和状态交接 `interaction-drafts`。差异是合成观察，不是正确业务预期，不产生正式通过或执行许可。未发生的字段行为不得作为真实证据。MCP 尚不提供通用表单动作。

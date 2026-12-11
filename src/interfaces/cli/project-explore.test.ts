@@ -326,3 +326,30 @@ it('真实 CLI 针对动作及前后状态生成待审草案，不宣布执行�
     expect(call(p,['show',text(draft.artifactId)])).toMatchObject({artifact:{kind:'interaction-drafts'}});
   }finally{rmSync(p,{recursive:true,force:true});}
 },20000);
+
+it('合成表单入口拒绝未明确选择合成模式或传入真实目标',()=>{
+  const p=fixture();
+  try{
+    expect(()=>call(p,['form-lab','delivery-method'])).toThrow();
+    expect(()=>call(p,['form-lab','https://example.invalid/','--synthetic-only'])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('实际 Chrome 合成选择观测可接入已有待审流程',()=>{
+  const p=fixture();
+  try{
+    const capture=call(p,['form-lab','training-format','--synthetic-only','--save']);
+    expect(capture).toMatchObject({kind:'form-lab',executed:false,authorization:'not-granted',data:{stop:'complete',passed:0}});
+    const data=capture.data as {graph:{checkpoint:{states:{stateId:string}[]}}};
+    const graphId=text(capture.artifactId);
+    expect(call(p,['show',graphId])).toMatchObject({artifact:{kind:'state-graph',data:{observationTrust:'synthetic-engineering-only'}}});
+    write(p,'group.json',{version:1,features:[{moduleId:'training',featureId:'delivery-option',
+      anchors:data.graph.checkpoint.states.map(state=>({stateId:state.stateId,controlId:'choice'}))}]});
+    const design=call(p,['interaction-drafts',graphId,'group.json','--save']);
+    expect(design).toMatchObject({kind:'interaction-drafts',executed:false,data:{mappedEdges:3,executed:0,passed:0,
+      formScenario:'selection-observation-review-only'}});
+    const observedCases=design.data as {features:{candidates:{source:{change:{addedControls:string[]}}}[]}[]};
+    const first=observedCases.features[0]?.candidates.find(c=>c.source.change.addedControls.includes('first'));
+    expect(first).toMatchObject({expected:'unknown',admission:'review-required',source:{action:'choose-option'}});
+    expect(first?.source.change).toHaveProperty('addedFacets',['missing-first','option-one']);
+  }finally{rmSync(p,{recursive:true,force:true});}
+},30000);
