@@ -334,6 +334,15 @@ function main() {
         assert(existsSync(join(consumer,'.testops')) === apply, 'setup 预演或实际写入状态错误');
       }
       const explorerName='testops-project-explorer';
+      const labConfig=run(cmd,['project-explore','qoder-lab-config','--json'],{cwd:consumer,env});
+      assert(labConfig.status===0,'实际安装包缺少 Qoder 合成实验配置生成入口');
+      /** @type {unknown} */
+      const rawLabConfig=JSON.parse(labConfig.stdout);
+      const mcpServer=/** @type {{mcpServers?:Record<string,{args?:string[]}>}} */(rawLabConfig)?.mcpServers;
+      const serverArgs=mcpServer?.['testops-explorer-lab']?.args;
+      assert(mcpServer && Object.keys(mcpServer).length===1 && serverArgs?.length===2 &&
+        serverArgs[1]==='--synthetic-only' && existsSync(serverArgs[0]??''),'安装后的合成桥入口无效或不限定合成模式');
+
       const explorerPreview=run(cmd,['project-explore','blackbox-plan','inert-fixture.invalid','--json'],{cwd:consumer,env});
       assert(explorerPreview.status===0&&explorerPreview.stdout.includes('"requests":0')&&
         explorerPreview.stdout.includes('"authorization":"not-granted"'),'已安装探索命令没有返回零请求待审核入口');

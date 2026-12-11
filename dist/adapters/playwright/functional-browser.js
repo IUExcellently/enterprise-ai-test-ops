@@ -10,7 +10,7 @@ const reject = () => { throw Error('functional-browser-invalid-fixture'); };
 const limit = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
 const clean = (s) => typeof s === 'string' && s.length <= 128 && /^\/(?:[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?(?:\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?)*)?$/u.test(s);
 /** 只能由独立受信的工程装配调用。签名、合成资源来源不能取自宿主模型或页面。 */
-export async function exploreMemoryBrowser(fixture, budget, permit, decide) {
+export async function exploreMemoryBrowser(fixture, budget, permit, decide, shutdown) {
     const f = structuredClone(fixture), b = structuredClone(budget);
     if (!f || !b || Object.keys(f).sort().join() !== 'entryUrl,labels,resources,targetId' || Object.keys(b).sort().join() !== 'height,maxActions,maxRequests,timeoutMs,width' ||
         !/^[a-z][a-z0-9-]{0,40}$/u.test(f.targetId) || !Array.isArray(f.resources) || !limit(f.resources.length, 1, 48) ||
@@ -29,7 +29,7 @@ export async function exploreMemoryBrowser(fixture, budget, permit, decide) {
         return reject();
     if (f.entryUrl !== origin + entry.pathname || assets.get(entry.pathname)?.kind !== 'document')
         return reject();
-    const deadline = Date.now() + b.timeoutMs, signal = AbortSignal.timeout(b.timeoutMs), sessionId = 's-' + randomUUID();
+    const deadline = Date.now() + b.timeoutMs, timeout = AbortSignal.timeout(b.timeoutMs), signal = shutdown ? AbortSignal.any([shutdown, timeout]) : timeout, sessionId = 's-' + randomUUID();
     const gate = createFunctionalBridge({ sessionId, targetId: f.targetId, expiresAtMs: deadline, maxActions: b.maxActions, maxObservations: b.maxActions + 1 });
     const frames = [], actions = [], graphActions = [], seen = new Set();
     const audit = [];

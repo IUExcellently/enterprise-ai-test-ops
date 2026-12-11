@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { basename } from 'node:path';
 import { indexExplorerProject, diffExplorerIndexes } from '../../adapters/project-explorer/index.js';
@@ -29,6 +30,7 @@ const help=[
   '  business-map <状态图摘要> <归类JSON> [--save]    校验业务地图的观察锚点',
   '  chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>   MCP 离线预审',
   '  scope-check-files <范围摘要> <回执JSON> --reviewer <ID> --public-key <PEM> --plan <清单JSON> --plan-file <文件> --script-file <文件>   重算实际字节摘要',
+  '  qoder-lab-config                            输出临时 Qoder 合成实验的 MCP 配置；不启动任何进程',
   '  index [目录] [--save]                        只读有界源码索引；可显式保存',
   '  delta <索引摘要> [--project <目录>]            对照现在和保存的源码索引',
   '  blackbox-plan <URL> [--project <目录>] [--save] 页面入口待审核；不打开浏览器',
@@ -132,7 +134,7 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo):Promise
   const [op,one,two,...extra]=parsed.positionals,{project='.',save,basis,defensive,openapi,format,out}=parsed.values;
   if(parsed.values.help){io.stdout(help);return ExitCode.Success;}
   if(extra.length||!op){io.stderr(help);return ExitCode.Usage;}
-  const optionSets:Record<string,readonly string[]>={route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],
+  const optionSets:Record<string,readonly string[]>={'qoder-lab-config':[],route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],
     'chrome-bridge-preflight':['mcp-proposal','archive'],'scope-check-files':['project','reviewer','public-key','plan','plan-file','script-file'],index:['project','save'],delta:['project'],prepare:['project','save','basis','defensive'],
     'blackbox-plan':['project','save'],'page-import':['project','save'],'api-plan':['project','save','openapi'],scope:['project','save'],'scope-signing':['project'],'scope-check':['project','reviewer','public-key'],
     'scope-handoff':['project','reviewer','public-key','plan'],show:['project'],
@@ -144,7 +146,12 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo):Promise
     emit({kind,data,...(save?{artifactId:saveExplorerArtifact(projectDir,kind,data)}:{})});
   };
   try{
-    if(op==='route'&&one&&!two){
+    if(op==='qoder-lab-config'&&!one&&!two){
+      // 只打印一份单服务配置，由操作者放入独立新会话；不写宿主配置或连接账户。
+      const entry=fileURLToPath(new URL('../mcp/explorer-lab.js',import.meta.url));
+      io.stdout(JSON.stringify({mcpServers:{'testops-explorer-lab':{command:process.execPath,args:[entry,'--synthetic-only']}}},null,
+        parsed.values.json?0:2)+'\n');
+    }else if(op==='route'&&one&&!two){
       const raw=parsed.values.inputs?.split(',')??[];
       if(raw.some(x=>!explorerInputKinds.some(k=>k===x)))return fail();
       emit({kind:'route',data:routeExplorerIntent(one,raw as ExplorerInputKind[])});

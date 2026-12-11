@@ -96,3 +96,11 @@ testops project-explore delta <上次索引摘要> --project . --json
 
 - `chrome-bridge-preflight <锁定JSON> <能力清单JSON> --mcp-proposal <JSON> --archive <本地包>` 核对独立版本和 SHA-512 锁定值，以及声明的中介工具面。清单为 `{version:1,exposure:"mediated",tools:["observe_structure","inspect_control","propose_navigation"]}`，这三个是受控接口预期名称，不是官方 Chrome DevTools MCP 原生名称。通过仅代表等待运行验证；不安装、不启动、不连接，不认定宿主隔离。不能使用项目自行提供的锁定值替代审核者独立获取的锁定值。
 - `scope-check-files` 使用 `scope-handoff` 的参数，并加 `--plan-file <文件> --script-file <文件>`。两个文件单独读取并重新计算原始字节的 SHA-256（每份非空、最多 1 MiB）；不匹配则拒绝。匹配时仍是阶段 E 待审，不执行或解析脚本语义。更换文件及声明摘要会生成新的待审绑定，不继承独立脚本批准。
+
+### Qoder 原生接线：本机合成实验
+
+`testops project-explore qoder-lab-config --json` 只输出一个项目临时配置，不改现有 Qoder 配置、启动浏览器或调用模型。只在隔离临时目录与新会话里使用。此工程专用 MCP 仅支持 stdio 的 `observe_structure`（固定合成页、有界结构）、`inspect_control`（读取当前结构中一个控件）和 `propose_navigation`（仅尝试当前可见的受控合成链接）。不存在 URL、Shell、文件、脚本、发送、表单业务写入入口，不接真实域名。浏览器仅在第一次实际观察调用时启动，连接关闭或超时回收，不承接旧会话。
+
+Qoder CLI 1.0.46 的工程预验：空白 HOME、项目级 Skill 安装、隔离配置、macOS 禁网，`skills list` 可以发现 Skill；用 `mcp add-json --scope local` 仅向临时项目登记合成桥，原生 `mcp list` 可以握手显示 Connected。该管理命令并不证明真实模型选择了 Skill 或已调用业务工具。独立 stdio 客户端的本机 Chrome 工程实跑与真实模型验收分开。
+
+真实模型验收须额外批准：新会话，不显式指定 Skill、不传项目资料、不启用通用 Shell 或其他 MCP。只发合成任务和固定小型合成页的结构；以宿主独立的 Skill 启用事件（若有）及 MCP 工具实际回执为证据。模型自述不算自动选中。没有权限、登录或可验证事件时，分别记录未验，不重试或放开工具面。

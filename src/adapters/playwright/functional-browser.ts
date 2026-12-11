@@ -21,7 +21,7 @@ type Decide=(view:FunctionalHostView)=>unknown;
 type Stop='complete'|'authorization'|'denied'|'policy'|'authentication'|'incomplete'|'budget'|'drift'|'loop'|'deadline';
 
 /** 只能由独立受信的工程装配调用。签名、合成资源来源不能取自宿主模型或页面。 */
-export async function exploreMemoryBrowser(fixture:MemoryBrowserFixture,budget:MemoryBrowserBudget,permit:Permit,decide:Decide){
+export async function exploreMemoryBrowser(fixture:MemoryBrowserFixture,budget:MemoryBrowserBudget,permit:Permit,decide:Decide,shutdown?:AbortSignal){
   const f=structuredClone(fixture),b=structuredClone(budget);
   if(!f||!b||Object.keys(f).sort().join()!=='entryUrl,labels,resources,targetId'||Object.keys(b).sort().join()!=='height,maxActions,maxRequests,timeoutMs,width'||
     !/^[a-z][a-z0-9-]{0,40}$/u.test(f.targetId)||!Array.isArray(f.resources)||!limit(f.resources.length,1,48)||
@@ -35,7 +35,8 @@ export async function exploreMemoryBrowser(fixture:MemoryBrowserFixture,budget:M
   const entry=new URL(f.entryUrl),origin=entry.origin;
   if(entry.protocol!=='https:'||entry.port||!/^[a-z][a-z0-9-]{0,40}\.test$/u.test(entry.hostname))return reject();
   if(f.entryUrl!==origin+entry.pathname||assets.get(entry.pathname)?.kind!=='document')return reject();
-  const deadline=Date.now()+b.timeoutMs,signal=AbortSignal.timeout(b.timeoutMs),sessionId='s-'+randomUUID();
+  const deadline=Date.now()+b.timeoutMs,timeout=AbortSignal.timeout(b.timeoutMs),
+    signal=shutdown?AbortSignal.any([shutdown,timeout]):timeout,sessionId='s-'+randomUUID();
   const gate=createFunctionalBridge({sessionId,targetId:f.targetId,expiresAtMs:deadline,maxActions:b.maxActions,maxObservations:b.maxActions+1});
   const frames:FunctionalHostView[]=[],actions:string[]=[],graphActions:string[]=[],seen=new Set<string>();
   const audit:{observationId:string|null;stateId:string|null;targetId:string;controlId:string|null;action:string|null;reason:string}[]=[];
