@@ -96,6 +96,16 @@ testops validate ./case-draft/assets --json
 
 默认只预览。用映射显式选定表头、Sheet 和行，应用仅创建新的草案目录；原始预期和范围记录分开保留。没有自动批准、生成脚本或正式运行。CSV 不需要 Python；受限 XLSX 需要本机可信 Python 3.8+。不支持公式计算、宏和外部链接，具有歧义的合并格拒绝推断。源码工作树的合成示例位于 examples/spreadsheet-market。
 
+### 已安装 CLI：表格 Core 审核交接
+
+```bash
+testops table-core-preflight ./input.json --json
+```
+
+`input.json` 只接收 `version: 1`、`assets`、`runsDir`、`source`、`manifest`、`caseId`、`gateId`、`target`、`fixtureDigests` 和 `allowedAssets`。四个路径相对于描述文件所在目录：分别指向含用例和门禁的资产目录、已存在的独立运行目录、原表和导入生成的 `import-manifest.json`。目标仅接受 `http://127.0.0.1:<端口>/`。三项夹具摘要依正常／故障／恢复排序（`sha256:<64 位小写十六进制>`）；`allowedAssets` 是带 `path` 和 `sha256`（64 位小写十六进制）的根页面 `/` 及 `/assets/index-*.js`、`/assets/index-*.css` 静态资源清单。
+
+预检当前仅适用于“北风助手选中即停”固定合成样例。成功只表示离线材料可组装为待审范围；夹具和页面资源的声明摘要并未与实际服务核对。命令不打开浏览器、不访问目标、不落盘、不接收或授予执行权限；正式运行仍须受信宿主独立核验及人工授权。
+
 ## 声明式合成表单测试
 
 ```bash

@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { checkPackageDocs } from './check-package-docs.mjs';
@@ -110,7 +110,7 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-preflight', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
   }
@@ -347,6 +347,39 @@ function main() {
       const caseValidation=run(cmd,["validate",join(casesDraft,"assets"),"--json"],{cwd:consumer,env});
       assert(caseValidation.status===0 && sha256(casesCsv)===beforeCases,"安装包导入资产无效或修改原始表格");
       d.push("独立消费者已从安装包运行 CSV 预演、实际导入及 validate；源摘要不变，不产生运行记录。");
+      /** @param {string} tablePath @param {string} drafts @param {string} label */
+      const verifyTablePreflight = (tablePath, drafts, label) => {
+        const assets=join(drafts,'assets'), runs=join(drafts,'runs'), receipt=join(consumer,label+'-preflight.json');
+        mkdirSync(runs);
+        cpSync(join(VALID_ASSETS,'quality-gates','gate-release.yaml'),join(assets,'gate-release.yaml'));
+        const cases=readdirSync(join(assets,'test-cases'));
+        const [caseFile]=cases;
+        assert(cases.length===1 && typeof caseFile==='string' && caseFile.endsWith('.json'),'审核交接应只含一条生成用例');
+        const input={version:1,assets:basename(drafts)+'/assets',runsDir:basename(drafts)+'/runs',source:basename(tablePath),
+          manifest:basename(drafts)+'/import-manifest.json',caseId:caseFile.slice(0,-5),gateId:'gate-release',
+          target:'http://127.0.0.1:43162/',fixtureDigests:['a','b','c'].map(x=>'sha256:'+x.repeat(64)),
+          allowedAssets:[{path:'/',sha256:'a'.repeat(64)},{path:'/assets/index-smoke.js',sha256:'b'.repeat(64)}]};
+        writeFileSync(receipt,JSON.stringify(input));
+        const before=hashTree(consumer);
+        const preflight=run(cmd,['table-core-preflight',receipt,'--json'],{cwd:consumer,env});
+        assert(preflight.status===0,'安装后表格审核交接失败：'+(preflight.stdout||preflight.stderr).slice(0,300));
+        /** @type {unknown} */
+        const result=JSON.parse(preflight.stdout);
+        const review=/** @type {{executionDigest:string,outcome:string,authorization:string,executed:boolean,browserStarted:boolean,fixtureVerification:string,scope:{sourceDigest:string}}} */(result);
+        assert(review.outcome==='review-required' && review.authorization==='not-granted' && review.executed===false &&
+          review.browserStarted===false && review.fixtureVerification==='declared-only' &&
+          /^sha256:[0-9a-f]{64}$/u.test(review.executionDigest) && review.scope.sourceDigest==='sha256:'+sha256(tablePath),
+        '安装后的审核状态、绑定摘要或来源摘要不符');
+        const repeat=run(cmd,['table-core-preflight',receipt,'--json'],{cwd:consumer,env});
+        assert(repeat.status===0 && repeat.stdout===preflight.stdout,'重复只读预检结果不一致');
+        assert(!diffSnapshots(before,hashTree(consumer)).length && !readdirSync(runs).length,'只读预检改写了消费者工作区');
+        writeFileSync(receipt,JSON.stringify({...input,approval:true}));
+        const rejected=run(cmd,['table-core-preflight',receipt,'--json'],{cwd:consumer,env});
+        assert(rejected.status===1 && rejected.stdout.includes('table-core-preflight-rejected') && !readdirSync(runs).length,
+          '安装后的审核命令未拒绝越界的审批字段');
+        d.push(label+'：已安装 CLI 生成可重复的待审绑定，不启动浏览器、不写入运行；拒绝额外审批字段。');
+      };
+      verifyTablePreflight(casesCsv,casesDraft,'CSV');
       // 使用公开合成夹具产生全新工作簿，随后只调用已经安装到独立前缀的 CLI。
       const configuredPython = process.env.TESTOPS_XLSX_PYTHON;
       const pythonPaths = configuredPython ? [configuredPython] : process.platform === 'win32'
@@ -375,6 +408,7 @@ function main() {
         }
         assert(run(cmd,['validate',join(draft,'assets'),'--json'],{cwd:consumer,env}).status===0 &&
           sha256(xlsx)===inputHash && sha256(map)===mapHash,'XLSX 草案资产无效或修改原始输入');
+        verifyTablePreflight(xlsx,draft,'XLSX');
         d.push('XLSX 独立安装验证：预演、实际导入及 validate 通过；工作簿与映射 SHA-256 不变，草案未经批准且不可执行。');
       }
       const skill = readFileSync(join(consumer,'.agents','skills','testops-web-sit','SKILL.md'),'utf8');

@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { createServer,type Server } from 'node:http';
 import { once } from 'node:events';
-import { mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,writeFileSync } from 'node:fs';
+import { mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename,join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { expect,it,vi } from 'vitest';
+import type * as PreflightModule from './table-core-preflight.js';
 import type * as Module from './table-core-formal-run.js';
 import { prepareTableCases,readCsv } from '../../core/table-intake/index.js';
 import { rehearseFormalClosure } from '../../adapters/fs-run-store/evidence-archive-closure.js';
@@ -16,6 +17,7 @@ import { compareRegression } from '../../core/assessment/regression.js';
 import { renderTableResults } from '../../core/table-results/index.js';
 
 const mod=await import(fileURLToPath(new URL('../../../dist/interfaces/cli/table-core-formal-run.js',import.meta.url))) as typeof Module;
+const {runTableCorePreflight}=await import(fileURLToPath(new URL('../../../dist/interfaces/cli/table-core-preflight.js',import.meta.url))) as typeof PreflightModule;
 const sha=(v:string)=>createHash('sha256').update(v).digest('hex');
 const time='2026-12-11T00:00:00Z';
 const approval={status:'approved',approval:{by:{type:'human',id:'engineering-only-fixture'},at:time,scope:'single'}};
@@ -51,6 +53,41 @@ it('同源材料或审批缺失都拒绝，启动回调和运行目录没有副�
       round:1,ledgerDir:ledger,expiresAt:Date.now()+3000}),launchBrowser,openViewport})).rejects.toThrow();
     expect(launchBrowser).not.toHaveBeenCalled();expect(openViewport).not.toHaveBeenCalled();expect(readdirSync(input.runsDir)).toEqual([]);
     writeFileSync(input.source,'漂移');expect(()=>mod.assembleTableCoreRun(input)).toThrow();
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+it('已安装命令将同一材料绑定为待审，不生成运行或授权；漂移、外部路径及链接均拒绝',()=>{
+  const {dir,input,ledger}=make(43162), file=join(dir,'input.json');
+  const description={...input,version:1,assets:'assets',runsDir:'runs',source:'sample.csv',manifest:'manifest.json'};
+  const stdout=vi.fn(),stderr=vi.fn(),io={stdout,stderr};
+  const inspect=(value:unknown)=>{
+    stdout.mockClear();writeFileSync(file,JSON.stringify(value));
+    const exit=runTableCorePreflight([file,'--json'],io);
+    const output:unknown=JSON.parse(stdout.mock.calls[0]![0] as string);
+    return {exit,output};
+  };
+  try{
+    const before=readFileSync(input.source), expected=mod.assembleTableCoreRun(input);
+    const actual=inspect(description);
+    expect(actual.exit).toBe(0);
+    expect(actual.output).toMatchObject({
+      outcome:'review-required',executionDigest:expected.executionDigest,scope:expected.scope,reviewLinks:expected.links,
+      authorization:'not-granted',executed:false,browserStarted:false,fixtureVerification:'declared-only',
+    });
+    const reject=(value:unknown)=>expect(inspect(value)).toEqual({exit:1,output:{
+      reportVersion:1,outcome:'table-core-preflight-rejected',authorization:'not-granted',executed:false,browserStarted:false,
+    }});
+    for(const invalid of [{...description,approval:true},{...description,target:'https://example.invalid/'},
+      {...description,source:'../sample.csv'},{...description,source:input.source},
+      {...description,allowedAssets:[{...description.allowedAssets[0],script:'no'}]},
+      {...description,allowedAssets:[description.allowedAssets[0],{path:'/assets/unrelated.js',sha256:'b'.repeat(64)}]}])reject(invalid);
+    if(process.platform!=='win32'){
+      symlinkSync(input.source,join(dir,'alias.csv'));
+      reject({...description,source:'alias.csv'});
+    }
+    expect(readFileSync(input.source)).toEqual(before);
+    writeFileSync(input.source,'独立工程替身漂移');reject(description);
+    expect(readdirSync(input.runsDir)).toEqual([]);expect(readdirSync(ledger)).toEqual([]);
+    expect(runTableCorePreflight([file,'--run'],io)).toBe(2);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 const close=(server:Server)=>new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});
