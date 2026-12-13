@@ -3,12 +3,15 @@ import { join } from 'node:path';
 import { canonicalJson } from '../../core/assets/index.js';
 import { readReviewFile } from '../cli/review-bundle.js';
 import { publishApiRuntimeEndpoint } from './native-api-local-host.js';
-import { executeNativeHttp, prepareNativeHttp, verifyNativeHttp } from './native-http.js';
+import { executeNativeHttp, prepareNativeHttp, snapshotNativeHttpTarget, verifyNativeHttp } from './native-http.js';
 import { readNativeApiClosure } from './native-api-readback.js';
 import { startRegisteredLocalRuntime } from './reviewed-runtime.js';
 /** 同一私有消费者协议；普通消费者只获得端点，不能改目录、地址、签署、公钥或报告内容。 */
 export async function startNativeHttpLocalHost(options) {
-    const scope = { ...options.scope }, trust = { ...options.trust }, signatures = { ...options.signatures }, target = options.target.kind === 'independent-api' ? { ...options.target, catalogBytes: Buffer.from(options.target.catalogBytes), planBytes: Buffer.from(options.target.planBytes) } : { ...options.target };
+    const scope = { ...options.scope }, trust = { ...options.trust }, signatures = { ...options.signatures }, target = snapshotNativeHttpTarget(options.target);
+    const resolveSecret = options.resolveSecret;
+    if ((target.kind === 'synthetic-bearer') !== (typeof resolveSecret === 'function'))
+        throw Error('native-http-secret-resolver-rejected');
     verifyNativeHttp(scope, trust, signatures, target);
     const prepared = prepareNativeHttp(scope, trust, target);
     const { catalog, engine } = prepared;
@@ -17,7 +20,7 @@ export async function startNativeHttpLocalHost(options) {
         directory: options.directory, taskId: options.taskId, ttlMs: options.ttlMs ?? 120_000, expiresAtMs: Date.parse(scope.notAfter),
         identity: { runId: scope.runId, taskId: options.taskId, approvalDigest },
         execute: async () => {
-            const result = await executeNativeHttp(scope, trust, signatures, target);
+            const result = await executeNativeHttp(scope, trust, signatures, target, resolveSecret);
             if (result.status !== 'completed' || result.dir !== join(scope.runsDirectory, scope.runId))
                 throw Error('native-http-incomplete');
             const exact = (receipt, object) => receipt.equals(Buffer.from(canonicalJson(object) + '\n'));

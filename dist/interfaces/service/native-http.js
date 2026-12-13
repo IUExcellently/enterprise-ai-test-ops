@@ -1,9 +1,11 @@
 import { createHash, verify } from 'node:crypto';
 import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { extname, join, sep } from 'node:path';
+import { prepareIndependentDataset } from '../../adapters/http-api/independent-dataset.js';
 import { prepareIndependentWorkflow, runIndependentWorkflow } from '../../adapters/http-api/independent-workflow.js';
 import { readRegisteredDefensiveCache, defensiveCacheOperation } from '../../adapters/http-api/defensive-cache-runtime.js';
 import { createIndependentReadTransport } from '../../adapters/http-api/independent-read.js';
+import { prepareSyntheticBearerScope, readSyntheticBearer, syntheticBearerOperation } from '../../adapters/http-api/synthetic-bearer.js';
 import { RunStore } from '../../adapters/fs-run-store/store.js';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { canonicalJson, createAssetId, indexAssets, isValidAssetId } from '../../core/assets/index.js';
@@ -12,7 +14,7 @@ const reject = () => { throw Error('native-http-rejected'); };
 const hash = (v) => 'sha256:' + createHash('sha256').update(v).digest('hex');
 const bytes = (x) => Buffer.from(canonicalJson(x) + '\n');
 const actor = { type: 'program', id: 'ai-testops' };
-function snapshot(target) {
+export function snapshotNativeHttpTarget(target) {
     const fields = Object.keys(target).sort().join(',');
     const ca = target.caPem === undefined ? '' : 'caPem,';
     if (target.kind === 'independent-api' && fields === ca + 'catalogBytes,kind,origin,planBytes' &&
@@ -20,21 +22,36 @@ function snapshot(target) {
         target.catalogBytes.length <= 32768 && target.planBytes.length <= 32768) {
         return { ...target, catalogBytes: Buffer.from(target.catalogBytes), planBytes: Buffer.from(target.planBytes) };
     }
+    if (target.kind === 'independent-dataset' && fields === ca + 'catalogBytes,datasetBytes,kind,mappingBytes,origin,planBytes,rowKey' &&
+        [[target.catalogBytes, 32768], [target.planBytes, 32768], [target.datasetBytes, 16384], [target.mappingBytes, 1024]]
+            .every(([raw, max]) => raw instanceof Uint8Array && typeof max === 'number' && raw.length <= max) && typeof target.rowKey === 'string') {
+        return { ...target, catalogBytes: Buffer.from(target.catalogBytes), planBytes: Buffer.from(target.planBytes),
+            datasetBytes: Buffer.from(target.datasetBytes), mappingBytes: Buffer.from(target.mappingBytes) };
+    }
     if (target.kind === 'defensive-cache' && fields === ca + 'kind,origin')
+        return { ...target };
+    if (target.kind === 'synthetic-bearer' && fields === 'caPem,kind,origin,secretRef')
         return { ...target };
     return reject();
 }
 function inspect(s, t, target) {
     // 不创建被测服务；端点由受信宿主单独配置并由两份签署绑定。
     const transport = { origin: target.origin, ...(target.caPem === undefined ? {} : { caPem: target.caPem }) };
-    const cache = target.kind === 'defensive-cache';
+    const cache = target.kind === 'defensive-cache', auth = target.kind === 'synthetic-bearer';
+    const dataset = target.kind === 'independent-dataset'
+        ? prepareIndependentDataset(target.catalogBytes, target.planBytes, target.datasetBytes, target.mappingBytes)
+        : null;
+    const row = target.kind === 'independent-dataset' ? dataset?.rows.find(x => x.key === target.rowKey) ?? reject() : null;
+    const authScope = auth ? prepareSyntheticBearerScope({ origin: target.origin, caPem: target.caPem, taskId: s.runId, secretRef: target.secretRef }) : null;
     createIndependentReadTransport({ ...transport, operations: [defensiveCacheOperation], maxRequests: 1, maxBytes: 1024, timeoutMs: 5000 });
     const catalog = cache
         ? { id: 'cache-policy', stepIds: ['check-cache'], stepExpectations: [{ id: 'check-cache', assertions: 2 }], maxRequests: 1 }
-        : prepareIndependentWorkflow(target.catalogBytes, target.planBytes);
+        : auth
+            ? { id: 'auth-status', stepIds: ['check-auth'], stepExpectations: [{ id: 'check-auth', assertions: 2 }], maxRequests: 1 }
+            : prepareIndependentWorkflow(target.catalogBytes, row?.planBytes ?? target.planBytes);
     const steps = catalog.stepIds;
-    const engine = cache ? 'defensive-cache-v1' : 'independent-api-v1';
-    const label = cache ? 'defensive-cache-policy' : 'independent-api-' + catalog.id;
+    const engine = cache ? 'defensive-cache-v1' : auth ? 'synthetic-bearer-v1' : dataset ? 'independent-dataset-v1' : 'independent-api-v1';
+    const label = cache ? 'defensive-cache-policy' : auth ? 'independent-api-synthetic-bearer' : (dataset ? 'independent-dataset-' : 'independent-api-') + catalog.id;
     if (!steps.length || new Set(steps).size !== steps.length || bytes({ version: 1, runId: s.runId, requestCount: catalog.maxRequests, steps: steps.map(step => ({ step, status: 'Blocked', assertions: 999999, passedAssertions: 999999 })) }).length > 2048)
         reject();
     const names = ['caseId', 'gateId', 'runId', 'assetsDirectory', 'runsDirectory', 'ledgerDirectory', 'notBefore', 'notAfter', 'nonce'];
@@ -86,20 +103,24 @@ function inspect(s, t, target) {
     const components = ['./native-http', './native-api-readback', './native-http-local-host', '../../adapters/http-api/independent-read',
         '../../core/assets/parse', '../../adapters/fs-run-store/store', '../../core/assessment/model',
         ...(cache ? ['../../adapters/http-api/defensive-cache-runtime', '../../core/defensive-review/cache-policy'] :
-            ['../../adapters/http-api/independent-workflow', '../../core/generation/bound-read-workflow'])];
+            auth ? ['../../adapters/http-api/synthetic-bearer'] : ['../../adapters/http-api/independent-workflow', '../../core/generation/bound-read-workflow'])];
+    if (dataset)
+        components.push('../../adapters/http-api/independent-dataset');
     const build = components.map(p => [p, hash(readFileSync(new URL(p + (import.meta.url.endsWith('.ts') ? '.ts' : '.js'), import.meta.url)))]);
-    const payload = { version: engine, operation: cache ? defensiveCacheOperation : {
-            catalogDigest: hash(target.catalogBytes), planDigest: hash(target.planBytes)
+    const payload = { version: engine, operation: cache ? defensiveCacheOperation : auth ? { operation: syntheticBearerOperation, binding: authScope } : {
+            catalogDigest: hash(target.catalogBytes), planDigest: row?.planDigest ?? hash(target.planBytes),
+            ...(dataset && row ? { dataset: { digest: dataset.datasetDigest, mapping: dataset.mappingDigest, template: dataset.templateDigest,
+                    id: dataset.id, format: dataset.format, key: row.key, pointer: row.sourcePointer, row: row.sourceRow } } : {})
         }, steps: catalog.stepExpectations,
         scope: s, identities: [t.runReviewer, t.evidenceReviewer], keys, build, assets: files.map(x => [x.ref, hash(x.raw)]),
         transport: { kind: 'independent-host-owned-loopback', origin: target.origin, caDigest: target.caPem === undefined ? null : hash(target.caPem),
             maxRequests: catalog.maxRequests, timeoutMs: 5000 }, evidence: { allow: ['step-assertion-counts', 'request-count'], maxItems: 1, maxBytes: 2048, rawBodies: false } };
-    return { catalog, engine, label, test, gate, criteria, reqs, files, run: bytes({ purpose: engine + ':execute', payload }),
+    return { catalog, engine, label, row, test, gate, criteria, reqs, files, run: bytes({ purpose: engine + ':execute', payload }),
         evidence: bytes({ purpose: engine + ':collect', payload }) };
 }
 /** 预检只冻结待签字节，不发起 HTTP、写入记录或消费许可。 */
 export function prepareNativeHttp(s, t, target) {
-    const { run, evidence, catalog, engine } = inspect(s, t, snapshot(target));
+    const { run, evidence, catalog, engine } = inspect(s, t, snapshotNativeHttpTarget(target));
     return { run, evidence, catalog, engine };
 }
 function validated(s, t, sig, target) {
@@ -110,12 +131,14 @@ function validated(s, t, sig, target) {
     return x;
 }
 export function verifyNativeHttp(s, t, sig, target) {
-    validated(s, t, sig, snapshot(target));
+    validated(s, t, sig, snapshotNativeHttpTarget(target));
     return true;
 }
 /** 后续适配共享一次许可、原生运行、证据和门禁；既有 V1 runner 保留原字节。 */
-export async function executeNativeHttp(scope, t, sig, target) {
-    const input = snapshot(target), s = { ...scope }, signatures = { ...sig }, x = validated(s, t, signatures, input), end = Date.parse(s.notAfter);
+export async function executeNativeHttp(scope, t, sig, target, resolve) {
+    const input = snapshotNativeHttpTarget(target), s = { ...scope }, signatures = { ...sig }, x = validated(s, t, signatures, input), end = Date.parse(s.notAfter);
+    if ((input.kind === 'synthetic-bearer') !== (typeof resolve === 'function'))
+        return reject();
     const fd = openSync(join(s.ledgerDirectory, x.engine + '-' + s.nonce + '.used'), 'wx', 0o600);
     try {
         writeFileSync(fd, bytes({ runId: s.runId, run: hash(x.run), evidence: hash(x.evidence) }));
@@ -148,14 +171,19 @@ export async function executeNativeHttp(scope, t, sig, target) {
             return reject();
         const signal = AbortSignal.timeout(timeoutMs);
         const transport = { origin: input.origin, ...(input.caPem === undefined ? {} : { caPem: input.caPem }), signal, timeoutMs };
-        const observed = await (input.kind === 'independent-api'
-            ? runIndependentWorkflow(input.catalogBytes, input.planBytes, transport)
-            : readRegisteredDefensiveCache(input.origin, transport).then(check => {
-                if (check.status === 'Blocked' || check.httpStatus === null)
-                    return reject();
-                return { requests: 1, results: [{ step: 'check-cache', status: check.status, assertions: 2,
-                            passedAssertions: check.assertions.filter(a => a.status === 'Passed').length }] };
-            }));
+        const observed = await (input.kind === 'independent-api' || input.kind === 'independent-dataset'
+            ? runIndependentWorkflow(input.catalogBytes, x.row?.planBytes ?? input.planBytes, transport)
+            : input.kind === 'synthetic-bearer'
+                ? readSyntheticBearer({ origin: input.origin, caPem: input.caPem, taskId: s.runId, secretRef: input.secretRef, signal, timeoutMs }, resolve).then(check => {
+                    const passedAssertions = Number(check.status === 200) + Number(check.accepted);
+                    return { requests: 1, results: [{ step: 'check-auth', status: passedAssertions === 2 ? 'Passed' : 'Failed', assertions: 2, passedAssertions }] };
+                })
+                : readRegisteredDefensiveCache(input.origin, transport).then(check => {
+                    if (check.status === 'Blocked' || check.httpStatus === null)
+                        return reject();
+                    return { requests: 1, results: [{ step: 'check-cache', status: check.status, assertions: 2,
+                                passedAssertions: check.assertions.filter(a => a.status === 'Passed').length }] };
+                }));
         signal.throwIfAborted();
         if (Date.now() >= end || observed.requests < 1 || observed.requests > x.catalog.maxRequests ||
             observed.results.some((r, i) => r.status === 'Error' || r.step !== x.catalog.stepIds[i] || r.assertions !== x.catalog.stepExpectations[i]?.assertions) ||

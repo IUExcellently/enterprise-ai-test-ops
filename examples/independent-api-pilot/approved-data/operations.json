@@ -1,0 +1,1 @@
+{"version":1,"id":"inventory","operations":[{"id":"item","input":{"values":["a","b"]},"fields":{"/available":{"values":[true,false]}},"routes":[{"argument":"a","path":"/items/a"},{"argument":"b","path":"/items/b"}]}]}

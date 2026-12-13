@@ -5,7 +5,7 @@ import { observeLiveUiSession } from '../playwright/ui-live-session.js';
 const deny = () => { throw Error('protected-browser-task-rejected'); };
 const sha = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 /** 受信宿主内的任务处理器。消费者无浏览器句柄，不接受 URL、脚本或文件路径。 */
-export async function runProtectedBrowserTask(host, task, inputs, shutdown) {
+export async function runProtectedBrowserTask(host, task, inputs, shutdown, blankAdmitted) {
     const t = Object.freeze({ ...task });
     if (Object.keys(t).sort().join(',') !== 'permit,plan,policy,target,task,timeoutMs' || !/^([a-f0-9]{32})$/u.test(t.task) ||
         ![t.plan, t.permit, t.policy].every(v => typeof v === 'string' && /^sha256:[0-9a-f]{64}$/u.test(v)) || t.target !== 'synthetic-personnel-search' ||
@@ -53,6 +53,11 @@ export async function runProtectedBrowserTask(host, task, inputs, shutdown) {
             const shape = await page.evaluate(() => { const w = globalThis; return [w.innerWidth, w.innerHeight, w.devicePixelRatio]; });
             guard();
             if (shape.length !== 3 || shape[0] !== render.width || shape[1] !== render.height || shape[2] !== 1 || page.url() !== 'about:blank')
+                return deny();
+            // 此回调仅存在于宿主内，不从任务帧接受。前后复核同一空白页面，不传出 Page 句柄。
+            blankAdmitted?.();
+            guard();
+            if (page.url() !== 'about:blank')
                 return deny();
             let navigations = 0;
             page.on('framenavigated', f => { if (f !== frame || f.url() !== url || ++navigations !== 1)

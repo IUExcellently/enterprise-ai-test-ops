@@ -19,3 +19,5 @@
 实装 `joint-report` 验证独立两份报告摘要及签署，将 V6 原生业务故障与移动 UI 工程差异分别导出四格式，XLSX 六个工作表读回，坏签名被拒。没有同一个正式 Run，也没有联合门禁。
 
 - 本轮独立 HTTP、缓存与工作器证据级别见 `docs/alpha5-independent-http-checkpoint.md`；严格校验通过，未执行新正式运行。
+
+- 新增接线、工程测试及剩余准入见 `docs/alpha5-https-browser-host-checkpoint.md`；严格校验通过，无新增正式 Run。

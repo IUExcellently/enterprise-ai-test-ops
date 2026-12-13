@@ -13,7 +13,9 @@ const deny = (code: string) => new Error('independent-read:' + code);
 const bounded = (n: number, max: number) => Number.isSafeInteger(n) && n >= 1 && n <= max;
 
 /** 仅由受信宿主构造，调用方只能选目录 ID；不签发许可、不创建被测服务。 */
-export function createIndependentReadTransport(config: IndependentReadConfig) {
+export function createIndependentReadTransport(config: IndependentReadConfig, privateAuth?: {
+  readonly origin:string; readonly operation:'auth-status'; readonly syntheticBearer:()=>unknown;
+}) {
   const { origin, maxRequests, maxBytes, timeoutMs, caPem } = config;
   const m = /^(https?):\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(origin);
   if (!m || m[0] !== origin || !bounded(Number(m[2]), 65535) || Number(m[2]) < 1024 ||
@@ -31,6 +33,13 @@ export function createIndependentReadTransport(config: IndependentReadConfig) {
       (item.method === 'HEAD' && item.response === 'json')) throw deny('operation');
     operations.set(item.id, { ...item });
   }
+  // 认证能力只由宿主以私有函数注入，不能通过序列化配置创建。首版仅支持一个无副作用的合成操作。
+  const auth = privateAuth ? {...privateAuth} : undefined;
+  if(auth){
+    const op=operations.get('auth-status');
+    if(!tls||auth.origin!==origin||auth.operation!=='auth-status'||typeof auth.syntheticBearer!=='function'||
+      maxRequests!==1||operations.size!==1||op?.method!=='GET'||op.path!=='/synthetic/auth-status'||op.response!=='json')throw deny('auth-scope');
+  }
   let remaining = maxRequests, available = maxBytes, expires = 0, stopped = false, busy = false;
   return { async read(id: string, stepSignal?: AbortSignal): Promise<Result> {
     const op = operations.get(id);
@@ -45,8 +54,15 @@ export function createIndependentReadTransport(config: IndependentReadConfig) {
     try {
       return await new Promise<Result>((resolve, reject) => {
         const headersOnly = op.method === 'HEAD' || op.response === 'headers-only';
+        let credential:Record<string,string>={};
+        if(auth){
+          let raw:unknown;
+          try{raw=auth.syntheticBearer();}catch{throw deny('credential-unavailable');}
+          if(typeof raw!=='string'||raw.length!==42||!/^synthetic-[0-9a-f]{32}$/u.test(raw))throw deny('credential-unavailable');
+          credential={authorization:'Bearer '+raw};
+        }
         const req = (tls ? requestHttps : requestHttp)({hostname:'127.0.0.1', port, family:4, path:op.path, method:op.method,
-          ...(signal ? {signal} : {}), agent:false, maxHeaderSize:8192, headers:{accept: headersOnly ? '*/*' : 'application/json', 'accept-encoding':'identity'},
+          ...(signal ? {signal} : {}), agent:false, maxHeaderSize:8192, headers:{...credential,accept: headersOnly ? '*/*' : 'application/json', 'accept-encoding':'identity'},
           ...(tls ? {ca:caPem, rejectUnauthorized:true, minVersion:'TLSv1.2' as const} : {})});
         const fail = (code: string) => { reject(deny(code)); req.destroy(); };
         const timer = setTimeout(() => fail('timeout'), time);
@@ -75,6 +91,12 @@ export function createIndependentReadTransport(config: IndependentReadConfig) {
             if (!res.complete) return fail('response');
             try {
               const json: unknown = headersOnly ? null : JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
+              // 认证路径不向调用者回传原始标头、正文或未声明字段，避免服务回显凭证进入结果。
+              if(auth){
+                if(!json||typeof json!=='object'||Array.isArray(json)||Object.keys(json).length!==1||
+                  !Object.hasOwn(json,'accepted')||typeof (json as Record<string,unknown>).accepted!=='boolean')return fail('auth-response');
+                return resolve({status,cacheControl:null,json:{accepted:(json as {accepted:boolean}).accepted},bytes});
+              }
               resolve({status,cacheControl:values[0] ?? null,json,bytes});
             } catch { fail('json'); }
           });

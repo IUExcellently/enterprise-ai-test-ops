@@ -1,0 +1,1 @@
+{"id":"lookup","steps":[{"id":"item","operation":"item","needs":[],"argument":{"literal":"a"},"expectStatus":200,"assertions":[{"pointer":"/available","equals":true}]}]}
