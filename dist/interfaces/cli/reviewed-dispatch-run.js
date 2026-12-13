@@ -35,7 +35,7 @@ export function assembleReviewedDispatchRun(input, proof) {
     if (!parsed.ok || hash(planBytes) !== proof.approval.planDigest || proof.approval.mergeDigest !== input.merge.mergeDigest)
         return deny();
     const plan = parsed.value;
-    if (![3, 4, 5, 6].includes(plan.version) || 'tc-' + plan.caseId !== input.merge.caseAssetId || plan.caseVersion !== input.merge.caseDraft.version ||
+    if (![3, 4, 5, 6, 7].includes(plan.version) || 'tc-' + plan.caseId !== input.merge.caseAssetId || plan.caseVersion !== input.merge.caseDraft.version ||
         !Array.isArray(plan.assertions) || !Number.isSafeInteger(plan.maxDurationMs))
         return deny();
     const scan = scanAssetPath(assets), collection = indexAssets(scan);
@@ -81,7 +81,7 @@ export async function runReviewedDispatchInStore(input, runtime) {
         return deny();
     const runId = runtime.spec.runId, configId = viewport.id, manifestPath = runId + '.json';
     const startedAt = new Date().toISOString();
-    const manifest = { schemaVersion: 1, kind: 'TestRun', id: runId, title: a.plan.version === 6 ? '受信有限控件计划' : a.plan.version === 3 ? '受信合成交接方式' : a.plan.version === 5 ? '受信合成人员查询' : '受信合成选择计划', purpose: 'formal', state: 'running',
+    const manifest = { schemaVersion: 1, kind: 'TestRun', id: runId, title: a.plan.version === 7 ? '受审工单导航' : a.plan.version === 6 ? '受信有限控件计划' : a.plan.version === 3 ? '受信合成交接方式' : a.plan.version === 5 ? '受信合成人员查询' : '受信合成选择计划', purpose: 'formal', state: 'running',
         createdAt: startedAt, startedAt, recordedBy: reviewedDispatchActor, trigger: { type: 'manual', by: reviewedDispatchActor },
         environment: { id: 'trusted-synthetic', name: '仅本机禁网合成文档' },
         configurations: [{ id: configId, browser: { name: 'chromium' }, os: { name: platform(), version: release() + ' ' + arch() },
@@ -131,7 +131,7 @@ export async function runReviewedDispatchInStore(input, runtime) {
     if (verified && record.status !== 'Error') {
         const dir = join(immutable.dir, '.work'), file = join(dir, 'assertions.json'), id = createAssetId('Evidence');
         try {
-            const observed = Buffer.from(json({ version: 1, scope: 'synthetic-engineering-only', runId, executionId, planDigest: verified.planDigest,
+            const observed = Buffer.from(json({ ...(verified.catalogReviewDigest ? { catalogReviewDigest: verified.catalogReviewDigest } : {}), version: 1, scope: 'synthetic-engineering-only', runId, executionId, planDigest: verified.planDigest,
                 executorDigest: verified.executorDigest, stageEApprovalDigest: runtime.approval.approvalDigest, contextDigest: a.contextDigest,
                 nativeTestCase: a.test.pin, browserVersion: verified.browserVersion, viewport: verified.viewport, networkRequests: 0,
                 observations: verified.assertions.map(q => ({ id: q.id, stepId: q.stepId, kind: q.kind, expected: q.expected, actual: q.actual,

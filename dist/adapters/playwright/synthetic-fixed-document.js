@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 /** 内部离线夹具执行器；不从 CLI 或 MCP 接收页面字节。 */
-export async function withFixedDocument(bytes, signal, use) {
+export async function withFixedDocument(bytes, signal, use, formal) {
     if (process.platform !== 'darwin')
         throw Error('lab-platform-unavailable');
     const dir = await mkdtemp('/private/tmp/testops-loopback-');
@@ -11,12 +11,14 @@ export async function withFixedDocument(bytes, signal, use) {
         await mkdir(home, { mode: 0o700 });
         await mkdir(tmp, { mode: 0o700 });
         await writeFile(wrapper, "#!/bin/sh\nexec /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network* (local ip \"*:*\") (remote ip \"*:*\") )' '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \"$@\"\n", { flag: 'wx', mode: 0o700 });
-        const browser = await chromium.launch({ executablePath: wrapper, timeout: 8000, env: { HOME: home, TMPDIR: tmp, PATH: '/usr/bin:/bin' }, args: ['--disable-background-networking', '--disable-component-update', '--disable-sync'] });
+        if (formal && !['1440x900', '768x1024', '390x844', '1280x720'].includes(formal.width + 'x' + formal.height))
+            throw Error('lab-viewport-policy');
+        const browser = await chromium.launch({ ...formal && { chromiumSandbox: true }, executablePath: wrapper, timeout: 8000, env: { HOME: home, TMPDIR: tmp, PATH: '/usr/bin:/bin' }, args: ['--disable-background-networking', '--disable-component-update', '--disable-sync'] });
         const abort = () => { void browser.close().catch(() => { }); };
         signal.addEventListener('abort', abort, { once: true });
         try {
             signal.throwIfAborted();
-            const ctx = await browser.newContext({ offline: true, serviceWorkers: 'block', acceptDownloads: false, viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+            const ctx = await browser.newContext({ offline: true, serviceWorkers: 'block', acceptDownloads: false, viewport: formal ?? { width: 1280, height: 720 }, ...formal && { locale: 'zh-CN', reducedMotion: 'reduce', colorScheme: 'light' }, deviceScaleFactor: 1 });
             let violations = 0;
             await ctx.route('**/*', r => { violations++; return r.abort(); });
             await ctx.routeWebSocket('**/*', s => { violations++; return s.close(); });
@@ -30,7 +32,7 @@ export async function withFixedDocument(bytes, signal, use) {
                 const w = globalThis;
                 return { width: w.innerWidth, height: w.innerHeight, dpr: w.devicePixelRatio };
             });
-            if (viewport.width !== 1280 || viewport.height !== 720 || viewport.dpr !== 1)
+            if (viewport.width !== (formal?.width ?? 1280) || viewport.height !== (formal?.height ?? 720) || viewport.dpr !== 1)
                 throw Error('lab-viewport-mismatch');
             const boundary = () => { signal.throwIfAborted(); if (violations || page.url() !== url)
                 throw Error('lab-observation-boundary'); };

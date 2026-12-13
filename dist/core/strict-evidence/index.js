@@ -3,6 +3,7 @@ import { canonicalJson } from '../assets/index.js';
 import { evidenceAdmission } from '../evidence-budget/index.js';
 const MiB = 1024 * 1024;
 const rules = Object.freeze({
+    'formal-ui-numeric': { observationBytes: 32768, failureBytes: 0, maxItems: 1, maxRunBytes: 32768 },
     'table-core': { observationBytes: 4096, failureBytes: 8 * MiB, maxItems: 8, maxRunBytes: 16 * MiB + 16384 },
     'reviewed-dispatch-core': { observationBytes: 32768, failureBytes: 0, maxItems: 1, maxRunBytes: 32768 },
     'scenario-core': { observationBytes: 65536, failureBytes: 8 * MiB, maxItems: 8, maxRunBytes: 32 * MiB + 262144 },

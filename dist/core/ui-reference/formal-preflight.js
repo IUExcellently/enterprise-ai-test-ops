@@ -1,6 +1,7 @@
 import { createHash, verify } from 'node:crypto';
 import { canonicalJson, indexAssets, parseAssetBytes } from '../assets/index.js';
 import { digestUiFidelityReference, uiFidelityReviewBytes } from './fidelity.js';
+import { isJointPersonnelMode } from './personnel-scenario.js';
 const reject = () => { throw Error('formal-ui-preflight-rejected'); };
 const sha = (v) => 'sha256:' + createHash('sha256').update(v).digest('hex');
 const digest = (v) => typeof v === 'string' && /^sha256:[0-9a-f]{64}$/u.test(v);
@@ -36,9 +37,9 @@ export function preflightFormalUi(input) {
     const dims = typeof p.viewport === 'string' && Object.hasOwn(sizes, p.viewport) ? sizes[p.viewport] : undefined;
     if (!c.report.ok || !doc || doc.kind !== 'TestCase' || doc.testType !== 'ui' || doc.id !== p.caseId || doc.version !== p.caseVersion ||
         doc.review.status !== 'approved' || doc.review.approval?.by.type !== 'human' || !doc.covers.length ||
-        p.version !== 1 || p.roleId !== 'synthetic-guest' || p.targetId !== 'synthetic-personnel-search' || !['normal', 'fault', 'recovery'].includes(String(p.mode)) ||
+        p.version !== 1 || p.roleId !== 'synthetic-guest' || p.targetId !== 'synthetic-personnel-search' || !(isJointPersonnelMode(p.mode) || ['normal', 'fault', 'recovery'].includes(String(p.mode))) ||
         p.pageState !== 'directory-ready' || ctx.state !== p.pageState || r.context.scenario !== 'directory-ready' || r.context.page !== p.targetId ||
-        ctx.language !== 'zh' || ctx.dataRevision !== 'personnel-fixture-v1' || ctx.fontRevision !== 'system-unverified' || !dims || ctx.width !== dims[0] || ctx.height !== dims[1] ||
+        ctx.language !== 'zh' || ctx.dataRevision !== (isJointPersonnelMode(p.mode) ? 'personnel-joint-v1' : 'personnel-fixture-v1') || ctx.fontRevision !== 'system-unverified' || !dims || ctx.width !== dims[0] || ctx.height !== dims[1] ||
         ctx.dpr !== 1 || ctx.scrollX !== 0 || ctx.scrollY !== 0 || ctx.motion !== 'reduce' || r.context.scale !== 1 || r.context.theme !== 'light' ||
         !/^chromium-[0-9]+(?:\.[0-9]+){3}$/u.test(ctx.browser) || p.caseFileDigest !== trusted.caseFileDigest ||
         p.referenceDigest !== trusted.referenceDigest || p.targetDigest !== trusted.targetDigest || p.collectorDigest !== trusted.collectorDigest ||

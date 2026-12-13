@@ -181,3 +181,8 @@
 ### Alpha.5 本轮接续
 
 多资源中介、正式 UI 准入与联合门禁开发以此前已推送的 `09b89bd` 为基线。先看本轮 18 项实际交付及待验，再推进独立 UI 运行许可、原生证据和同源联合批次。 见[本轮交付及验收边界](alpha5-joint-admission-checkpoint.md)。
+
+
+### Alpha.5 原生 UI 接续
+
+本轮已接独立数值许可及原生 RunStore，中止事实保留；先解决受信 Chromium 运行环境，再补两侧同源实际门禁。 见[本轮实证](alpha5-native-ui-joint-checkpoint.md)。

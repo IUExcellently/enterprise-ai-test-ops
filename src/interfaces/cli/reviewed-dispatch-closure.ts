@@ -11,7 +11,7 @@ import {loadReviewFile} from './review-bundle.js';
 
 export type ReviewedDispatchClosureExpectation={
   runId:string;casePin:PinnedRef;planDigest:string;executorDigest:string;
-  stageEApprovalDigest:string;contextDigest:string;assertions:readonly DispatchAssertionSpec[];
+  catalogReviewDigest?:string;stageEApprovalDigest:string;contextDigest:string;assertions:readonly DispatchAssertionSpec[];
   gatePin?:PinnedRef;window?:{issuedAtMs:number;expiresAtMs:number};
 };
 const fail=():never=>{throw Error('reviewed-dispatch-result-unconfirmed');};
@@ -62,7 +62,7 @@ export function readReviewedDispatchClosure(runsDirectory:string,expectation:Rev
   const parsed=parseAssetBytes(bytes,'observation.json','json');
   if(!parsed.ok)return fail();
   const o=object(parsed.value),vp=run.configurations[0];
-  if(!keys(o,'browserVersion contextDigest executionId executorDigest nativeTestCase networkRequests observations planDigest runId scope stageEApprovalDigest version viewport')||o.version!==1||o.scope!=='synthetic-engineering-only'||o.runId!==runId||o.executionId!==record.id||
+  if((expectation.catalogReviewDigest!==undefined&&(!digest(expectation.catalogReviewDigest)||o.catalogReviewDigest!==expectation.catalogReviewDigest))||!keys(o,'browserVersion '+(expectation.catalogReviewDigest?'catalogReviewDigest ':'')+'contextDigest executionId executorDigest nativeTestCase networkRequests observations planDigest runId scope stageEApprovalDigest version viewport')||o.version!==1||o.scope!=='synthetic-engineering-only'||o.runId!==runId||o.executionId!==record.id||
     o.planDigest!==planDigest||o.executorDigest!==executorDigest||o.stageEApprovalDigest!==stageEApprovalDigest||
     o.contextDigest!==contextDigest||!same(o.nativeTestCase,casePin)||o.networkRequests!==0||
     !same(o.viewport,{width:1280,height:720,dpr:1})||!same(vp?.viewport,{width:1280,height:720})||

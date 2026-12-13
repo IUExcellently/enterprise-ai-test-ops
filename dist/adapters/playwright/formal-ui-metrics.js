@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
+import { isJointPersonnelMode } from '../../core/ui-reference/personnel-scenario.js';
+import { ownedPersonnelScenarioBytes } from './personnel-joint-fixture.js';
 import { reviewedFixtureBytes } from './reviewed-dispatch-assets.js';
 import { preflightFormalUi } from '../../core/ui-reference/formal-preflight.js';
 /** 内部受信工作器入口：调用者必须拥有独立获准的运行会话；此处不创建页面、不导航，不输出附件。 */
 export async function observeOwnedPersonnelMetrics(page, input, checkHostScope) {
     const plan = preflightFormalUi(input), mode = plan.mode;
-    if (mode !== 'normal' && mode !== 'fault' && mode !== 'recovery')
+    if (mode !== 'normal' && mode !== 'fault' && mode !== 'recovery' && !isJointPersonnelMode(mode))
         throw Error('formal-ui-mode');
-    const bytes = reviewedFixtureBytes(mode, 'synthetic-personnel-search'), digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+    const bytes = isJointPersonnelMode(mode) ? ownedPersonnelScenarioBytes(mode) : reviewedFixtureBytes(mode, 'synthetic-personnel-search'), digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
     const url = 'data:text/html;base64,' + bytes.toString('base64'), r = plan.context.render;
     const deadline = performance.now() + plan.maxDurationMs;
     const stop = () => {

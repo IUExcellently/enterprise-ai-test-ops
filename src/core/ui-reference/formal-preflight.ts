@@ -2,6 +2,8 @@ import {createHash,verify,type KeyObject} from 'node:crypto';
 import {canonicalJson,indexAssets,parseAssetBytes,type TestCase} from '../assets/index.js';
 import {digestUiFidelityReference,uiFidelityReviewBytes,type UiFidelityReference} from './fidelity.js';
 
+import {isJointPersonnelMode,type JointPersonnelMode} from './personnel-scenario.js';
+
 const reject=():never=>{throw Error('formal-ui-preflight-rejected');};
 const sha=(v:Uint8Array)=>'sha256:'+createHash('sha256').update(v).digest('hex');
 const digest=(v:unknown)=>typeof v==='string'&&/^sha256:[0-9a-f]{64}$/u.test(v);
@@ -36,9 +38,9 @@ export function preflightFormalUi(input:FormalUiInputs){
   const dims=typeof p.viewport==='string'&&Object.hasOwn(sizes,p.viewport)?sizes[p.viewport]:undefined;
   if(!c.report.ok||!doc||doc.kind!=='TestCase'||doc.testType!=='ui'||doc.id!==p.caseId||doc.version!==p.caseVersion||
     doc.review.status!=='approved'||doc.review.approval?.by.type!=='human'||!doc.covers.length||
-    p.version!==1||p.roleId!=='synthetic-guest'||p.targetId!=='synthetic-personnel-search'||!['normal','fault','recovery'].includes(String(p.mode))||
+    p.version!==1||p.roleId!=='synthetic-guest'||p.targetId!=='synthetic-personnel-search'||!(isJointPersonnelMode(p.mode)||['normal','fault','recovery'].includes(String(p.mode)))||
     p.pageState!=='directory-ready'||ctx.state!==p.pageState||r.context.scenario!=='directory-ready'||r.context.page!==p.targetId||
-    ctx.language!=='zh'||ctx.dataRevision!=='personnel-fixture-v1'||ctx.fontRevision!=='system-unverified'||!dims||ctx.width!==dims[0]||ctx.height!==dims[1]||
+    ctx.language!=='zh'||ctx.dataRevision!==(isJointPersonnelMode(p.mode)?'personnel-joint-v1':'personnel-fixture-v1')||ctx.fontRevision!=='system-unverified'||!dims||ctx.width!==dims[0]||ctx.height!==dims[1]||
     ctx.dpr!==1||ctx.scrollX!==0||ctx.scrollY!==0||ctx.motion!=='reduce'||r.context.scale!==1||r.context.theme!=='light'||
     !/^chromium-[0-9]+(?:\.[0-9]+){3}$/u.test(ctx.browser)||p.caseFileDigest!==trusted.caseFileDigest||
     p.referenceDigest!==trusted.referenceDigest||p.targetDigest!==trusted.targetDigest||p.collectorDigest!==trusted.collectorDigest||
@@ -58,6 +60,6 @@ export function preflightFormalUi(input:FormalUiInputs){
   });
   if(new Set(assertions.map(a=>a.stepId)).size!==steps.size)return reject();
   return {state:'ready-for-independent-runtime-review',caseId:doc.id,caseVersion:doc.version,targetId:p.targetId,roleId:p.roleId,
-    mode:p.mode as 'normal'|'fault'|'recovery',pageState:p.pageState,viewport:p.viewport as string,context:structuredClone(r.context),pins:{...trusted},assertions,maxDurationMs:p.maxDurationMs,
+    mode:p.mode as 'normal'|'fault'|'recovery'|JointPersonnelMode,pageState:p.pageState,viewport:p.viewport as string,context:structuredClone(r.context),pins:{...trusted},assertions,maxDurationMs:p.maxDurationMs,
     executionAuthorized:false,evidenceAuthorized:false,nativeRunId:null,formalGate:'not-run'} as const;
 }

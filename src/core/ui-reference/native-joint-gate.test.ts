@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest';
 import {createAssetId} from '../assets/index.js';
+import {renderNativeJointAssessment} from './native-joint-report.js';
 import {assessNativeJointBatch,jointAdmissionDigest,type JointAdmission,type JointContext,type NativeJointReadback} from './native-joint-gate.js';
 
 const H='sha256:'+'a'.repeat(64);
@@ -69,4 +70,19 @@ it('回读器改动传入参数不会覆盖受信范围或后续用例',async()=
   });
   expect(x.context.page).toBe('directory');
   expect(x.gate.combined).toBe('passed');
+});
+
+it('四格式共享已核实断言与未运行分母，不用业务通过覆盖 UI 缺项',async()=>{
+  const {run,readbacks:[business]}=fixture();
+  const a=await run([business!,null]);
+  expect(a.rows[0]?.assertions[0]).toMatchObject({id:'required-one',status:'Passed',
+    evidenceId:business?.evidence[0]?.id,evidenceDigest:H});
+  expect(a.rows[1]?.assertions).toEqual(['required-one','required-two'].map(id=>({id,status:'Not Run',evidenceId:null,evidenceDigest:null})));
+  const json=renderNativeJointAssessment(a,'json').toString();
+  expect(JSON.parse(json)).toMatchObject({kind:'native-joint-assessment',gate:{business:'passed',ui:'blocked',combined:'blocked'},
+    productionTrustEstablished:false,updatesHistoricalGates:false,replayAllowed:false});
+  const html=renderNativeJointAssessment(a,'html').toString(),csv=renderNativeJointAssessment(a,'csv').toString(),xlsx=renderNativeJointAssessment(a,'xlsx');
+  expect(html).toContain('Not Run');expect(html).toContain(H);
+  expect(csv).toContain('证据摘要');expect(csv).toContain('Not Run');
+  expect(xlsx.subarray(0,2).toString()).toBe('PK');expect(xlsx.includes(Buffer.from('Not Run'))).toBe(true);
 });

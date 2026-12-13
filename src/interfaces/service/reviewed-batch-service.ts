@@ -102,13 +102,14 @@ export async function startReviewedBatchService(options:{directory:string;batch:
   return {socketPath,batchId,token,close};
 }
 /** 一次性提交，不因超时、断线或空响应重发。 */
-export async function callReviewedBatchService(op:Op,file:string){
+export async function callReviewedBatchService(op:Op,file:string,expected?:{socketPath:string;batchId:string}){
   if(!ops.has(op))return deny();
   const st=lstatSync(file);
   if(!st.isFile()||st.uid!==process.getuid?.()||(st.mode&0o077)!==0)return deny();
   const e=parse(loadReviewFile(file,2048)),{socketPath,token,batchId}=e;
   if(Object.keys(e).sort().join(',')!=='batchId,socketPath,token,version'||e.version!==1||typeof socketPath!=='string'||
     Buffer.byteLength(socketPath)>100||!validId(batchId)||!validToken(token))return deny();
+  if(expected&&(socketPath!==expected.socketPath||batchId!==expected.batchId))return deny();
   root(dirname(socketPath));const ss=lstatSync(socketPath);
   if(realpathSync.native(socketPath)!==socketPath||!ss.isSocket()||ss.uid!==process.getuid?.()||(ss.mode&0o077)!==0)return deny();
   const id=randomUUID();

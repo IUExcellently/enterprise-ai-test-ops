@@ -133,7 +133,9 @@ testops table-core-preflight ./input.json --json
 - `testops project-explore owned-resource-lab --synthetic-only --json`：只验证独立 Node 中介取回自有回环 HTML、CSS、JavaScript、JSON，浏览器不启动，不验证实际 Chrome HTTP。
 - `testops reviewed-batch host-readiness <托管配置> <独立摘要> <独立批次公钥> <批号>`：仅检查受信托管配置是否满足登记前置条件，不启动服务、不派发或授予权限。
 - `testops ui-fidelity-lab static-bundle <私有目录绝对路径> <清单文件> --digest <独立摘要>`：只核对静态资产摘要、路径、数量和容量；不加载或渲染任何原始文件。有限无属性 HTML 可转为惰性参考草案，不自动审核。
-- `ai-testops/ui-reference/formal-preflight` 仅核验 UI 参考签名、用例和结构化指标计划，`ai-testops/reviewed-host` 的 V6 目录预检不授予执行或采证。两条原生路径接入同一正式批次之前，不能把并列报告算作联合测试。
+- `ai-testops/ui-reference/formal-preflight` 只核验 UI 参考、用例与数值采集计划。内部原生执行需独立运行及采证许可；本机保留双层防护时建页失败，记录为中止，没有正式指标证据或联合通过。
+- `testops project-explore owned-browser-handoff --synthetic-only` 验证向固定合成浏览器交付本机资源，失败不退回弱模式。`owned-file-policy --synthetic-only` 只验证两个人工测试文件的系统读取策略，不证明浏览器隔离。
+- 固定无网合成执行器支持已审核 V6 目录的会议室验证与 V7 工单菜单、Tab 及详情。它不是运行任意页面或生产系统的入口。
 
 受信托管方登记并启动固定合成批次后，安装用户可用 `testops reviewed-batch health|submit|status|report <私有接入凭据.json>` 查询、提交一次并报告。新 V5 人员搜索以实际输入文本、结果数量、有序名单分别断言，沿用原生证据与门禁。提交断开不重试；消费者不能注册任务或提供目标。见[随包契约](contracts/project-explorer.md)。
 

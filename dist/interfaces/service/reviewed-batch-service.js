@@ -157,7 +157,7 @@ export async function startReviewedBatchService(options) {
     return { socketPath, batchId, token, close };
 }
 /** 一次性提交，不因超时、断线或空响应重发。 */
-export async function callReviewedBatchService(op, file) {
+export async function callReviewedBatchService(op, file, expected) {
     if (!ops.has(op))
         return deny();
     const st = lstatSync(file);
@@ -166,6 +166,8 @@ export async function callReviewedBatchService(op, file) {
     const e = parse(loadReviewFile(file, 2048)), { socketPath, token, batchId } = e;
     if (Object.keys(e).sort().join(',') !== 'batchId,socketPath,token,version' || e.version !== 1 || typeof socketPath !== 'string' ||
         Buffer.byteLength(socketPath) > 100 || !validId(batchId) || !validToken(token))
+        return deny();
+    if (expected && (socketPath !== expected.socketPath || batchId !== expected.batchId))
         return deny();
     root(dirname(socketPath));
     const ss = lstatSync(socketPath);

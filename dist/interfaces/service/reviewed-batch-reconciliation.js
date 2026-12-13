@@ -219,3 +219,23 @@ export async function readReviewedBatchHandoff(o, repairTrust) {
     return { version: 1, batchId: o.batchId, ledgerHead: o.expectedHead, originalReport, rows,
         batchGateUpdated: false, replayAllowed: false };
 }
+/** 只接受原服务正常结算；重新核对独立钉住的签署胶囊、当前链头和原生证据，不使用交接报表自报的环境。 */
+export async function readSettledPersonnelBusiness(o) {
+    const result = await inspectReviewedBatchRecovery(o);
+    if (result.state !== 'native-complete-service-settled')
+        return null;
+    const capsule = read(join(o.directory, 'recovery.json'), 512 * 1024);
+    if (!capsule || typeof capsule.signature !== 'string' || !Array.isArray(capsule.permits))
+        return deny();
+    const message = capsule.message;
+    signed(capsule.signature, o.trust, Buffer.from(canonicalJson(message)));
+    const i = message.rows.findIndex(r => r.expected.runId === o.runId), row = message.rows[i], permit = capsule.permits[i];
+    if (hash(message) !== result.notice.reviewDigest || !row || !permit || hash(permit) !== row.permitDigest ||
+        permit.message.targetId !== 'synthetic-personnel-search' || permit.message.roleId !== 'synthetic-guest' ||
+        permit.message.viewportId !== 'desktop-1280x720')
+        return deny();
+    const receipt = readReviewedDispatchClosure(row.output, row.expected);
+    if (receipt.nativeDigest !== result.notice.nativeDigest)
+        return deny();
+    return { row, receipt, permit: permit.message, batchId: message.batchId, reviewDigest: hash(message) };
+}

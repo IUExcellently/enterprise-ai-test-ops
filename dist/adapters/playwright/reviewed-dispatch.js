@@ -1,3 +1,5 @@
+import { parseWorkorderV7, workorderTarget } from '../../core/project-explorer/workorder-v7.js';
+import { preflightReviewedV6Catalog } from '../../core/project-explorer/reviewed-v6-catalog.js';
 import { parseReviewedV6 } from '../../core/project-explorer/bounded-v6.js';
 import { parsePersonnelOperations, sameAssertionValue, validAssertionValue } from '../../core/project-explorer/personnel-v5.js';
 import { personnelTarget } from './personnel-search-fixture.js';
@@ -22,13 +24,17 @@ function planFor(approval, raw) {
         return bad('plan-bytes');
     // 上游已针对相同原始字节重验完整协议，此处再次收窄到执行器实际可以安全派发的一种夹具。
     const p = JSON.parse(Buffer.from(raw).toString('utf8'));
-    if (![3, 4, 5, 6].includes(p.version) || !(p.version === 6 ? (p.targetId === 'synthetic-room-booking' || p.targetId === personnelTarget || p.targetId === courseTarget) : p.version === 5 ? p.targetId === personnelTarget : p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
+    if (![3, 4, 5, 6, 7].includes(p.version) || !(p.version === 7 ? p.targetId === workorderTarget : p.version === 6 ? (p.targetId === 'synthetic-room-booking' || p.targetId === personnelTarget || p.targetId === courseTarget) : p.version === 5 ? p.targetId === personnelTarget : p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
         !isValidAssetId('TestCase', 'tc-' + p.caseId) || !Number.isSafeInteger(p.caseVersion) || p.caseVersion < 1 ||
         !Array.isArray(p.evidence) || p.evidence.length !== 1 || p.evidence[0] !== 'structured-observation' ||
         !Number.isSafeInteger(p.maxDurationMs) || p.maxDurationMs < 1 || p.maxDurationMs > 90000 || !Number.isSafeInteger(p.maxOperations) ||
         !Array.isArray(p.operations) || (p.version === 3 ? p.operations.length !== 2 : p.operations.length < 1 || p.operations.length > 24) || !Array.isArray(p.assertions) || (p.version === 3 ? p.assertions.length !== 4 : p.assertions.length < 1 || p.assertions.length > 64) ||
         p.operations.length + p.assertions.length > p.maxOperations)
         return bad('plan-scope');
+    if (p.version === 7) {
+        parseWorkorderV7(p, p.operations.map(o => o.stepId));
+        return p;
+    }
     if (p.version === 6) {
         parseReviewedV6(p, p.operations.map(o => o.stepId));
         return p;
@@ -65,7 +71,7 @@ function planFor(approval, raw) {
     }
     return p;
 }
-export function prepareSyntheticDispatchPermit(approval, planBytes, spec, trust, w, now) {
+export function prepareSyntheticDispatchPermit(approval, planBytes, spec, trust, w, now, catalog) {
     const who = assertLiveIndependentDispatchApproval(approval, trust, now), plan = planFor(approval, planBytes);
     if (Object.keys(spec).sort().join(',') !== 'contextDigest,evidencePolicyDigest,ledgerDirectory,mode,runId' || !['normal', 'fault', 'recovery'].includes(spec.mode) ||
         !isValidAssetId('TestRun', spec.runId) || !sha(spec.contextDigest) || spec.evidencePolicyDigest !== strictEvidenceDigest('reviewed-dispatch-core') ||
@@ -73,7 +79,22 @@ export function prepareSyntheticDispatchPermit(approval, planBytes, spec, trust,
         w.issuedAtMs < approval.issuedAtMs || w.issuedAtMs > now || now >= w.expiresAtMs || w.expiresAtMs > approval.expiresAtMs ||
         !/^[A-Za-z0-9_-]{16,96}$/u.test(w.nonce))
         return bad('permit-scope');
-    const message = { purpose: 'owned-synthetic-browser-dispatch-v1', ...who, issuedAtMs: w.issuedAtMs, expiresAtMs: w.expiresAtMs, nonce: w.nonce,
+    const catalogBinding = (() => {
+        if (catalog === undefined)
+            return {};
+        if (plan.version !== 6 || catalog.approval.issuedAtMs > w.issuedAtMs || catalog.approval.expiresAtMs < w.expiresAtMs)
+            return bad('catalog-window');
+        const reviewer = assertLiveIndependentDispatchApproval(approval, catalog.trust, now);
+        if (reviewer.reviewerId === who.reviewerId || reviewer.reviewerKeyDigest === who.reviewerKeyDigest)
+            return bad('catalog-independence');
+        // 三个上游审核字段已绑定原始计划摘要；其余未知字段不得通过目录检查。
+        const capabilityPlan = Object.fromEntries(Object.entries(plan).filter(([k]) => !['packetId', 'mergeDigest', 'stopConditions'].includes(k)));
+        const receipt = preflightReviewedV6Catalog({ catalogBytes: catalog.catalogBytes, approval: catalog.approval, signature: catalog.signature,
+            fixtureBytes: reviewedFixtureBytes(spec.mode, plan.targetId), mode: spec.mode, plan: capabilityPlan, stepIds: plan.operations.map(x => x.stepId) }, catalog.trust, now);
+        return { catalogReview: { ...reviewer, catalogDigest: receipt.catalogDigest, revision: receipt.revision, fixtureDigest: receipt.fixtureDigest,
+                reviewDigest: dispatchHash(canonicalJson({ approval: catalog.approval, signature: catalog.signature })) } };
+    })();
+    const message = { ...catalogBinding, purpose: 'owned-synthetic-browser-dispatch-v1', ...who, issuedAtMs: w.issuedAtMs, expiresAtMs: w.expiresAtMs, nonce: w.nonce,
         approvalDigest: approval.approvalDigest, planDigest: approval.planDigest, executorDigest: approval.executorDigest, caseId: 'tc-' + plan.caseId,
         caseVersion: plan.caseVersion, roleId: plan.roleId, targetId: plan.targetId, viewportId: plan.viewportId, runId: spec.runId,
         contextDigest: spec.contextDigest, evidencePolicyDigest: spec.evidencePolicyDigest, ledgerDigest: dispatchHash(spec.ledgerDirectory),
@@ -122,7 +143,7 @@ export function isReviewedDispatchResult(v) {
 /** 只能派发随产品交付的固定无网工程资产。不能向真实目标、外部站点或任意脚本签发许可。 */
 export async function runReviewedSyntheticDispatch(input) {
     const raw = Buffer.from(input.planBytes), { approval, registerRun } = input, spec = { ...input.spec }, trust = { ...input.trust }, w = { ...input.window };
-    const { message, signingBytesBase64 } = prepareSyntheticDispatchPermit(approval, raw, spec, trust, w, Date.now());
+    const { message, signingBytesBase64 } = prepareSyntheticDispatchPermit(approval, raw, spec, trust, w, Date.now(), input.catalog);
     const sig = Buffer.from(input.signature, 'base64url');
     if (sig.length !== 64 || sig.toString('base64url') !== input.signature || !verify(null, Buffer.from(signingBytesBase64, 'base64'), explicitScopePublicTrust(trust).key, sig))
         return bad('permit-signature');
@@ -175,6 +196,23 @@ export async function runReviewedSyntheticDispatch(input) {
                 remaining();
                 if (violations || page.url() !== url)
                     return bad('boundary');
+                if ('from' in op) {
+                    if (p.version !== 7)
+                        return bad('navigation-version');
+                    const before = page.getByRole('region', { name: op.from, exact: true }), control = before.getByRole(op.kind === 'choose-tab' ? 'tab' : 'button', { name: op.label, exact: true });
+                    if (await before.count() !== 1 || await control.count() !== 1 || !await control.isVisible() || !await control.isEnabled())
+                        return bad('precondition');
+                    await control.click({ timeout: remaining() });
+                    const a = p.assertions.find(x => x.stepId === op.stepId);
+                    if (!a || violations || page.url() !== url)
+                        return bad('navigation-boundary');
+                    const result = page.getByRole('region', { name: op.to, exact: true }), count = await result.count();
+                    if (count > 1)
+                        return bad('ambiguous-region');
+                    const actual = count === 1 && await result.isVisible();
+                    assertions.push({ ...a, actual, passed: actual === a.expected, observedAt: new Date().toISOString() });
+                    continue;
+                }
                 if (p.version === 6) {
                     const control = page.getByLabel(op.label, { exact: true }), timeout = remaining();
                     if (await control.count() !== 1 || !await control.isVisible() || !await control.isEnabled())
@@ -247,7 +285,7 @@ export async function runReviewedSyntheticDispatch(input) {
             if (violations || page.url() !== url || assertions.length !== p.assertions.length)
                 return bad('incomplete');
             remaining();
-            const result = { runId: spec.runId, mode: spec.mode, caseId: message.caseId, caseVersion: p.caseVersion, planDigest: message.planDigest,
+            const result = { ...(message.catalogReview ? { catalogReviewDigest: dispatchHash(canonicalJson(message.catalogReview)) } : {}), runId: spec.runId, mode: spec.mode, caseId: message.caseId, caseVersion: p.caseVersion, planDigest: message.planDigest,
                 executorDigest: executor.executorDigest, contextDigest: spec.contextDigest, evidencePolicyDigest: spec.evidencePolicyDigest, startedAt: new Date(start).toISOString(),
                 finishedAt: new Date().toISOString(), browserVersion, viewport, assertions, networkRequests: 0, productionTrustEstablished: false };
             results.set(result, dispatchHash(canonicalJson(result)));

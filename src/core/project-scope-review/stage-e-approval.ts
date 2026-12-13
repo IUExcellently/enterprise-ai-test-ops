@@ -34,7 +34,7 @@ export function prepareStageEApproval(preflight:unknown,semantics:unknown,execut
   if(!isLiveDeclarativePreflight(preflight)||!isVerifiedAssertionSemantics(semantics))return fail('live-proof');
   const p=preflight as Record<string,unknown>,s=semantics as Record<string,unknown>;
   const who=authority(trust),window=time(w,now);
-  if((p.planVersion!==2&&p.planVersion!==3&&p.planVersion!==4&&p.planVersion!==5&&p.planVersion!==6)||p.verifiedAtMs!==now||s.verifiedAtMs!==now||s.allMapped!==true||
+  if((p.planVersion!==2&&p.planVersion!==3&&p.planVersion!==4&&p.planVersion!==5&&p.planVersion!==6&&p.planVersion!==7)||p.verifiedAtMs!==now||s.verifiedAtMs!==now||s.allMapped!==true||
     p.planDigest!==s.planDigest||p.mergeDigest!==s.mergeDigest)return fail('binding');
   if(!s.reviewerId||!p.scopeReviewerId||!s.reviewerKeyDigest||!p.scopeReviewerKeyDigest||
     s.reviewerId===p.scopeReviewerId||s.reviewerKeyDigest===p.scopeReviewerKeyDigest||

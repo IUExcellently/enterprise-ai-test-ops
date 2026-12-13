@@ -12,6 +12,12 @@ function admissible(c) {
 }
 export function jointAdmissionDigest(m) { return digestTableBytes(Buffer.from(canonicalJson(m))); }
 function same(a, b) { return canonicalJson(a) === canonicalJson(b); }
+function detailIsValid(d) {
+    const scalar = (v, max) => typeof v === 'string' && v.length <= max && Array.from(v).every(c => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127);
+    return d && Object.keys(d).every(k => ['kind', 'expected', 'actual', 'delta', 'tolerance', 'unit'].includes(k)) &&
+        scalar(d.kind, 64) && scalar(d.expected, 512) && scalar(d.actual, 512) && (d.unit === undefined || scalar(d.unit, 32)) &&
+        (d.delta === undefined || Number.isFinite(d.delta)) && (d.tolerance === undefined || Number.isFinite(d.tolerance) && d.tolerance >= 0);
+}
 /**
  * 仅供受信托管层使用。清单摘要来自托管者而非项目声明；回读器须实际重验原生 Run、账本与证据字节。
  * 不接收工程报告作为回读，不创建、修改、派发运行，也不授予证据采集权限。
@@ -39,9 +45,11 @@ export async function assessNativeJointBatch(admission, independentPin, readVeri
     for (const c of frozen.cases) {
         const batch = { batchId: frozen.batchId, context: frozen.context };
         const r = await readVerifiedNative(structuredClone(c), structuredClone(batch));
+        const casePins = { caseVersion: c.caseVersion, assetDigest: c.assetDigest, planDigest: c.planDigest };
         if (!r) {
             rows.push({ lane: c.lane, caseId: c.caseId, expectedRunId: c.runId, nativeRunId: null, status: 'Not Run',
-                gate: 'blocked', reason: 'native-run-unverified', requiredAssertions: c.requiredAssertions.length, evidenceCount: 0 });
+                gate: 'blocked', reason: 'native-run-unverified', requiredAssertions: c.requiredAssertions.length, evidenceCount: 0,
+                ...casePins, nativeDigest: null, assertions: c.requiredAssertions.map(id => ({ id, status: 'Not Run', evidenceId: null, evidenceDigest: null })) });
             continue;
         }
         if (r.batchId !== batch.batchId || !admissible(r.context) || !same(r.context, batch.context) ||
@@ -50,22 +58,22 @@ export async function assessNativeJointBatch(admission, independentPin, readVeri
             !array(r.evidence) || r.evidence.length > 64 || !array(r.assertions) || r.assertions.length > 64 ||
             (r.nativeGate !== 'passed' && r.nativeGate !== 'blocked'))
             return deny();
-        const local = new Set(), seen = new Set();
+        const local = new Map(), seen = new Map();
         for (const e of r.evidence) {
             if (typeof e.id !== 'string' || !isValidAssetId('Evidence', e.id) || !digest(e.digest) || evidenceIds.has(e.id))
                 return deny();
             evidenceIds.add(e.id);
-            local.add(e.id);
+            local.set(e.id, e.digest);
         }
         let necessaryPass = true, evidenceComplete = true;
         const referenced = new Set();
         for (const a of r.assertions) {
             if (!c.requiredAssertions.includes(a.id) || seen.has(a.id) || !statuses.includes(a.status) ||
-                (a.evidenceId !== null && !local.has(a.evidenceId)))
+                (a.evidenceId !== null && !local.has(a.evidenceId)) || (a.detail !== undefined && (!a.evidenceId || !detailIsValid(a.detail))))
                 return deny();
             if (a.evidenceId !== null)
                 referenced.add(a.evidenceId);
-            seen.add(a.id);
+            seen.set(a.id, a);
             if (a.status !== 'Passed')
                 necessaryPass = false;
             if (a.evidenceId === null)
@@ -77,7 +85,11 @@ export async function assessNativeJointBatch(admission, independentPin, readVeri
         const passed = r.status === 'Passed' && r.nativeGate === 'passed' && complete && necessaryPass;
         const reason = passed ? 'all-required-native-assertions-passed' : !complete ? 'required-assertion-or-evidence-missing' : !necessaryPass ? 'required-assertion-not-passed' : 'native-status-or-gate-blocked';
         rows.push({ lane: c.lane, caseId: c.caseId, expectedRunId: c.runId, nativeRunId: r.runId, status: r.status,
-            gate: passed ? 'passed' : 'blocked', reason, requiredAssertions: c.requiredAssertions.length, evidenceCount: local.size });
+            gate: passed ? 'passed' : 'blocked', reason, requiredAssertions: c.requiredAssertions.length, evidenceCount: local.size,
+            ...casePins, nativeDigest: r.nativeDigest, assertions: c.requiredAssertions.map(id => {
+                const a = seen.get(id), evidenceId = a?.evidenceId ?? null;
+                return { id, status: a?.status ?? 'Not Run', evidenceId, evidenceDigest: evidenceId ? local.get(evidenceId) ?? null : null, ...(a?.detail ? { detail: { ...a.detail } } : {}) };
+            }) });
     }
     const lane = (id) => rows.filter(r => r.lane === id).every(r => r.gate === 'passed') ? 'passed' : 'blocked';
     const business = lane('business'), ui = lane('ui');
