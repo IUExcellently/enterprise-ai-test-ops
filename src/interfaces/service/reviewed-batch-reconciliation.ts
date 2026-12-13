@@ -167,9 +167,8 @@ export async function readSettledPersonnelBusiness(o:Input){
   const message=capsule.message as Message;signed(capsule.signature,o.trust,Buffer.from(canonicalJson(message)));
   const i=message.rows.findIndex(r=>r.expected.runId===o.runId),row=message.rows[i],permit=capsule.permits[i] as Permit|undefined;
   if(hash(message)!==result.notice.reviewDigest||!row||!permit||hash(permit)!==row.permitDigest||
-    permit.message.targetId!=='synthetic-personnel-search'||permit.message.roleId!=='synthetic-guest'||
-    permit.message.viewportId!=='desktop-1280x720')return deny();
-  const receipt=readReviewedDispatchClosure(row.output,row.expected);
+    permit.message.targetId!=='synthetic-personnel-search'||permit.message.roleId!=='synthetic-guest')return deny();
+  const receipt=readReviewedDispatchClosure(row.output,{...row.expected,viewportId:permit.message.viewportId});
   if(receipt.nativeDigest!==result.notice.nativeDigest)return deny();
   return {row,receipt,permit:permit.message,batchId:message.batchId,reviewDigest:hash(message)};
 }

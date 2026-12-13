@@ -1,3 +1,4 @@
+import {canonicalJson} from '../../core/assets/index.js';
 import {generateKeyPairSync,sign,createHash,randomUUID} from 'node:crypto';
 import {mkdtempSync,mkdirSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -6,7 +7,7 @@ import {it,expect,afterEach} from 'vitest';
 import {formalUiTestSample} from '../../core/ui-reference/__fixtures__/formal-ui-input.js';
 import {reviewedFixtureBytes} from '../../adapters/playwright/reviewed-dispatch-assets.js';
 import {digestUiFidelityReference,uiFidelityReviewBytes} from '../../core/ui-reference/fidelity.js';
-import {inspectFormalUiComponents,prepareFormalUiPermit,consumeFormalUiPermit} from './formal-ui-permit.js';
+import {inspectFormalUiComponents,prepareFormalUiPermit,consumeFormalUiPermit,verifyHistoricalFormalUiSignatures} from './formal-ui-permit.js';
 import {collectFormalUiNative} from './formal-ui-native.js';
 const sha=(s:Uint8Array)=>'sha256:'+createHash('sha256').update(s).digest('hex');
 const dirs:string[]=[];afterEach(()=>{while(dirs.length)rmSync(dirs.pop()!,{recursive:true,force:true});});
@@ -22,7 +23,7 @@ function setup(){
  for(const d of [scope.ledgerDirectory,scope.assetsDirectory,scope.runsDirectory])mkdirSync(d,{mode:0o700});
  const trust={runReviewer:'synthetic-engineering-execution',evidenceReviewer:'synthetic-engineering-evidence',runKey:run.publicKey,evidenceKey:evidence.publicKey};
  const raw=prepareFormalUiPermit(entry,scope,trust);
- return {entry,scope,trust,sigs:{run:sign(null,raw.run,run.privateKey).toString('base64'),evidence:sign(null,raw.evidence,evidence.privateKey).toString('base64')}};
+ return {entry,scope,trust,raw,run,evidence,sigs:{run:sign(null,raw.run,run.privateKey).toString('base64'),evidence:sign(null,raw.evidence,evidence.privateKey).toString('base64')}};
 }
 it('原生 UI 缺独立采证许可、签后改变批次、同钥或重放均失败',()=>{
  const {entry,scope,trust,sigs}=setup();
@@ -36,3 +37,18 @@ it.skipIf(process.env.TESTOPS_NATIVE_UI_ENGINEERING!=='1')('第一方 Chromium �
  const {entry,scope,trust,sigs}=setup(),r=await collectFormalUiNative(entry,scope,trust,sigs);
  expect((JSON.parse(r.observed.toString()) as {values:[{actual:number}]}).values[0].actual).toBeGreaterThan(0);
 },45000);
+
+it('旧执行器的历史双签可验，不能再用作现行执行许可',()=>{
+ const {entry,scope,trust,raw,run,evidence}=setup();
+ const plan=JSON.parse(Buffer.from(entry.planBytes).toString()) as {executorDigest:string};
+ plan.executorDigest=sha(Buffer.from('older-executor'));entry.planBytes=Buffer.from(JSON.stringify(plan));
+ entry.trusted={...entry.trusted,executorDigest:plan.executorDigest,planDigest:sha(entry.planBytes)};
+ const old=(k:'run'|'evidence')=>{
+  const signed=JSON.parse(raw[k].toString()) as {payload:{pins:typeof entry.trusted}};
+  signed.payload.pins={...entry.trusted};return sign(null,Buffer.from(canonicalJson(signed)),(k==='run'?run:evidence).privateKey).toString('base64');
+ };
+ const sig={run:old('run'),evidence:old('evidence')};
+ expect(verifyHistoricalFormalUiSignatures(entry,scope,trust,sig).run.length).toBeGreaterThan(0);
+ expect(()=>verifyHistoricalFormalUiSignatures(entry,{...scope,runId:'run-other'},trust,sig)).toThrow();
+ expect(()=>consumeFormalUiPermit(entry,scope,trust,sig)).toThrow();
+});

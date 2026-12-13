@@ -13,7 +13,7 @@ import { isRecomputedExpectationMerge } from '../../core/project-explorer/expect
 import { projectReviewedDispatchResult, reviewedDispatchActor, reviewedDispatchEvidenceName } from '../../core/run/reviewed-dispatch-result.js';
 import { createStrictEvidence, strictEvidenceDigest } from '../../core/strict-evidence/index.js';
 import { loadReviewFile } from './review-bundle.js';
-const viewport = { id: 'desktop-1280x720', width: 1280, height: 720 };
+import { resolveReviewedViewport } from '../../core/project-explorer/reviewed-viewport.js';
 const engine = 'reviewed-dispatch-core';
 const deny = () => { throw Error('reviewed-dispatch-run-boundary'); };
 const hash = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
@@ -79,6 +79,7 @@ export async function runReviewedDispatchInStore(input, runtime) {
     if ([a.runs, a.assets].some(p => within(ledger, p) || within(p, ledger)) ||
         runtime.spec.contextDigest !== a.contextDigest || runtime.spec.evidencePolicyDigest !== a.evidencePolicyDigest)
         return deny();
+    const { width, height } = resolveReviewedViewport(a.plan.viewportId, a.plan.targetId, a.plan.version), viewport = { id: a.plan.viewportId, width, height };
     const runId = runtime.spec.runId, configId = viewport.id, manifestPath = runId + '.json';
     const startedAt = new Date().toISOString();
     const manifest = { schemaVersion: 1, kind: 'TestRun', id: runId, title: a.plan.version === 7 ? '受审工单导航' : a.plan.version === 6 ? '受信有限控件计划' : a.plan.version === 3 ? '受信合成交接方式' : a.plan.version === 5 ? '受信合成人员查询' : '受信合成选择计划', purpose: 'formal', state: 'running',

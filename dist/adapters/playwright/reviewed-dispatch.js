@@ -14,7 +14,9 @@ import { strictEvidenceDigest } from '../../core/strict-evidence/index.js';
 import { explicitScopePublicTrust } from '../../core/project-scope-review/detached.js';
 import { assertLiveIndependentDispatchApproval } from '../../core/project-scope-review/stage-e-approval.js';
 import { courseTarget, oldTarget, reviewedFixtureBytes } from './reviewed-dispatch-assets.js';
-import {} from './dispatch-fixture.js';
+import {} from './reviewed-dispatch-assets.js';
+import { isJointPersonnelMode } from '../../core/ui-reference/personnel-scenario.js';
+import { resolveReviewedViewport } from '../../core/project-explorer/reviewed-viewport.js';
 import { dispatchArgs, dispatchHash, dispatchWrapper, inspectReviewedDispatchExecutor } from './reviewed-dispatch-executor.js';
 export { inspectReviewedDispatchExecutor } from './reviewed-dispatch-executor.js';
 const bad = (why) => { throw Error('reviewed-dispatch-' + why); };
@@ -24,7 +26,7 @@ function planFor(approval, raw) {
         return bad('plan-bytes');
     // 上游已针对相同原始字节重验完整协议，此处再次收窄到执行器实际可以安全派发的一种夹具。
     const p = JSON.parse(Buffer.from(raw).toString('utf8'));
-    if (![3, 4, 5, 6, 7].includes(p.version) || !(p.version === 7 ? p.targetId === workorderTarget : p.version === 6 ? (p.targetId === 'synthetic-room-booking' || p.targetId === personnelTarget || p.targetId === courseTarget) : p.version === 5 ? p.targetId === personnelTarget : p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
+    if (![3, 4, 5, 6, 7].includes(p.version) || !(p.version === 7 ? p.targetId === workorderTarget : p.version === 6 ? (p.targetId === 'synthetic-room-booking' || p.targetId === personnelTarget || p.targetId === courseTarget) : p.version === 5 ? p.targetId === personnelTarget : p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || !resolveReviewedViewport(p.viewportId, p.targetId, p.version) ||
         !isValidAssetId('TestCase', 'tc-' + p.caseId) || !Number.isSafeInteger(p.caseVersion) || p.caseVersion < 1 ||
         !Array.isArray(p.evidence) || p.evidence.length !== 1 || p.evidence[0] !== 'structured-observation' ||
         !Number.isSafeInteger(p.maxDurationMs) || p.maxDurationMs < 1 || p.maxDurationMs > 90000 || !Number.isSafeInteger(p.maxOperations) ||
@@ -73,7 +75,7 @@ function planFor(approval, raw) {
 }
 export function prepareSyntheticDispatchPermit(approval, planBytes, spec, trust, w, now, catalog) {
     const who = assertLiveIndependentDispatchApproval(approval, trust, now), plan = planFor(approval, planBytes);
-    if (Object.keys(spec).sort().join(',') !== 'contextDigest,evidencePolicyDigest,ledgerDirectory,mode,runId' || !['normal', 'fault', 'recovery'].includes(spec.mode) ||
+    if (Object.keys(spec).sort().join(',') !== 'contextDigest,evidencePolicyDigest,ledgerDirectory,mode,runId' || !(isJointPersonnelMode(spec.mode) ? plan.version === 6 && plan.targetId === personnelTarget : ['normal', 'fault', 'recovery'].includes(spec.mode) && plan.viewportId === 'desktop-1280x720') ||
         !isValidAssetId('TestRun', spec.runId) || !sha(spec.contextDigest) || spec.evidencePolicyDigest !== strictEvidenceDigest('reviewed-dispatch-core') ||
         !isAbsolute(spec.ledgerDirectory) || resolve(spec.ledgerDirectory) !== spec.ledgerDirectory || !Number.isSafeInteger(w.issuedAtMs) || !Number.isSafeInteger(w.expiresAtMs) ||
         w.issuedAtMs < approval.issuedAtMs || w.issuedAtMs > now || now >= w.expiresAtMs || w.expiresAtMs > approval.expiresAtMs ||
@@ -147,7 +149,7 @@ export async function runReviewedSyntheticDispatch(input) {
     const sig = Buffer.from(input.signature, 'base64url');
     if (sig.length !== 64 || sig.toString('base64url') !== input.signature || !verify(null, Buffer.from(signingBytesBase64, 'base64'), explicitScopePublicTrust(trust).key, sig))
         return bad('permit-signature');
-    const p = planFor(approval, raw), executor = await inspectReviewedDispatchExecutor(spec.mode, p.targetId);
+    const p = planFor(approval, raw), executor = await inspectReviewedDispatchExecutor(spec.mode, p.targetId, p.viewportId), approvedViewport = resolveReviewedViewport(p.viewportId, p.targetId, p.version);
     if (executor.executorDigest !== message.executorDigest)
         return bad('component-drift');
     const permitDigest = dispatchHash(canonicalJson({ message, sig: input.signature }));
@@ -179,7 +181,7 @@ export async function runReviewedSyntheticDispatch(input) {
             const browserVersion = browser.version();
             if (browserVersion !== executor.manifest.chromeVersion)
                 return bad('browser-version');
-            const context = await browser.newContext({ offline: true, serviceWorkers: 'block', acceptDownloads: false, viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+            const context = await browser.newContext({ offline: true, serviceWorkers: 'block', acceptDownloads: false, viewport: { width: approvedViewport.width, height: approvedViewport.height }, deviceScaleFactor: approvedViewport.dpr });
             let violations = 0;
             await context.route('**/*', r => { violations++; return r.abort(); });
             await context.routeWebSocket('**/*', s => { violations++; return s.close(); });
@@ -189,7 +191,7 @@ export async function runReviewedSyntheticDispatch(input) {
             const url = 'data:text/html;base64,' + reviewedFixtureBytes(spec.mode, p.targetId).toString('base64');
             await page.goto(url, { waitUntil: 'load', timeout: remaining() });
             const viewport = await page.evaluate(() => { const w = globalThis; return { width: w.innerWidth, height: w.innerHeight, dpr: w.devicePixelRatio }; });
-            if (viewport.width !== 1280 || viewport.height !== 720 || viewport.dpr !== 1)
+            if (viewport.width !== approvedViewport.width || viewport.height !== approvedViewport.height || viewport.dpr !== approvedViewport.dpr)
                 return bad('viewport');
             const assertions = [];
             for (const op of p.operations) {

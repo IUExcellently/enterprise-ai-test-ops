@@ -2,6 +2,10 @@ import { createHash, verify } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { canonicalJson, indexAssets, parseAssetBytes } from '../../core/assets/index.js';
+import { FixedPageUnavailable } from '../../adapters/playwright/synthetic-fixed-document.js';
+import { resolveReviewedViewport } from '../../core/project-explorer/reviewed-viewport.js';
+import { reviewedFixtureBytes } from '../../adapters/playwright/reviewed-dispatch-assets.js';
+import { isJointPersonnelMode } from '../../core/ui-reference/personnel-scenario.js';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { assessNativeJointBatch, jointAdmissionDigest } from '../../core/ui-reference/native-joint-gate.js';
 import { renderNativeJointAssessment } from '../../core/ui-reference/native-joint-report.js';
@@ -9,7 +13,7 @@ import { createTableLedger, openTableLedger } from '../../core/table-batch/ledge
 import { inspectReviewedBatchRecovery, readSettledPersonnelBusiness } from './reviewed-batch-reconciliation.js';
 import { loadReviewFile } from '../cli/review-bundle.js';
 import { callReviewedBatchService } from './reviewed-batch-service.js';
-import { assembleFormalUiArtifacts, runFormalUiInStore } from './formal-ui-store.js';
+import { assembleFormalUiArtifacts, runFormalUiInStoreWithAdmission } from './formal-ui-store.js';
 import { jointUiPermitDigest, readJointUiNative } from './native-joint-ui-readback.js';
 const hash = (v) => 'sha256:' + createHash('sha256').update(canonicalJson(v)).digest('hex');
 const deny = () => { throw Error('native-joint-service-denied'); };
@@ -67,6 +71,14 @@ export async function reserveNativeJointLane(scope, authority, head, lane) {
         return deny();
     return { head: next.head, caseId: c.caseId, runId: c.runId, replayAllowed: false };
 }
+/** 仅接受内置人员夹具，原始字节与独立签署目标须一致。旧许可不能扩展到新视口。 */
+function personnelView(p) {
+    if (p.targetId !== 'synthetic-personnel-search' || (!isJointPersonnelMode(p.mode) &&
+        (!['normal', 'fault', 'recovery'].includes(p.mode) || p.viewportId !== 'desktop-1280x720')) ||
+        'sha256:' + createHash('sha256').update(reviewedFixtureBytes(p.mode, p.targetId)).digest('hex') !== p.documentDigest)
+        return deny();
+    return resolveReviewedViewport(p.viewportId, p.targetId, 6);
+}
 async function businessReceipt(s, o) {
     const m = s.admission, c = m.cases[0];
     if (o.batchId !== m.batchId || o.runId !== c.runId)
@@ -83,9 +95,12 @@ async function businessReceipt(s, o) {
     const entries = scan.entries.map(x => ({ path: x.path, digest: 'sha256:' + createHash('sha256').update(x.bytes).digest('hex') })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
     if (hash(entries) !== r.nativeDigest || run?.kind !== 'TestRun' || !run.configurations[0]?.browser?.version)
         return deny();
+    const view = personnelView(permit), cfg = run.configurations[0];
+    if (run.configurations.length !== 1 || cfg.browser?.name !== 'chromium' || cfg.viewport?.width !== view.width || cfg.viewport.height !== view.height)
+        return deny();
     const ctx = { project: m.context.project, application: 'personnel', environment: run.environment.id, buildDigest: permit.documentDigest,
         targetDigest: permit.documentDigest, actorRole: permit.roleId, page: permit.targetId, state: 'directory-ready', browser: 'chromium-' + run.configurations[0].browser.version,
-        width: 1280, height: 720, dpr: 1 };
+        ...view };
     if (canonicalJson(ctx) !== canonicalJson(m.context) || r.assertions.some(a => Date.parse(a.observedAt) < s.notBefore || Date.parse(a.observedAt) > s.expiresAt))
         return deny();
     return { batchId: m.batchId, context: ctx, lane: 'business', caseId: c.caseId, caseVersion: c.caseVersion, assetDigest: c.assetDigest,
@@ -151,7 +166,7 @@ export async function dispatchNativeJointBusiness(scope, authority, head, source
         canonicalJson(row.expected.assertions.map(a => a.id)) !== canonicalJson(b.requiredAssertions) ||
         permit.targetId !== 'synthetic-personnel-search' || m.context.application !== 'personnel' || permit.targetId !== m.context.page ||
         permit.documentDigest !== m.context.targetDigest || permit.documentDigest !== m.context.buildDigest || permit.roleId !== m.context.actorRole ||
-        permit.viewportId !== 'desktop-1280x720' || m.context.width !== 1280 || m.context.height !== 720 || m.context.dpr !== 1 ||
+        canonicalJson(personnelView(permit)) !== canonicalJson({ width: m.context.width, height: m.context.height, dpr: m.context.dpr }) ||
         m.context.environment !== 'trusted-synthetic' || m.context.state !== 'directory-ready')
         return deny();
     const ep = parseAssetBytes(loadReviewFile(endpoint, 2048), 'endpoint.json', 'json');
@@ -177,9 +192,27 @@ export async function dispatchNativeJointUi(scope, authority, head, args) {
         a.assetsDigest !== sc.assetsDigest || a.plan.targetId !== m.context.page || a.plan.roleId !== m.context.actorRole || a.plan.pageState !== m.context.state ||
         canonicalJson(a.plan.assertions.map(v => v.id)) !== canonicalJson(u.requiredAssertions))
         return deny();
-    const reserved = await reserveNativeJointLane(s, authority, head, 'ui'), run = await runFormalUiInStore(...args);
+    // 先确认业务已正常结算；浏览器安全准入失败时不得预留、重放或合并旧记录。
+    const { binding, plan } = await prepared(s, authority), ledger = await openTableLedger(s.ledgerRoot, binding, plan);
+    const prev = (await ledger.read(head)).history.at(-1)?.event;
+    if (prev?.op !== 'finish' || prev.id !== m.cases[0]?.caseId)
+        return deny();
+    let reservedHead;
+    const run = await runFormalUiInStoreWithAdmission(...args, async () => {
+        reservedHead = (await reserveNativeJointLane(s, authority, head, 'ui')).head;
+    }).catch((e) => {
+        if (e instanceof FixedPageUnavailable && !reservedHead)
+            return null;
+        throw e;
+    });
+    if (!run) {
+        await ledger.read(head);
+        return { head, state: 'protected-runtime-blocked', replayAllowed: false };
+    }
+    if (!reservedHead)
+        return deny();
     if (run.status !== 'completed')
-        return { head: reserved.head, state: 'manual-reconciliation-required', replayAllowed: false };
-    const settled = await settleNativeJointLane(s, authority, reserved.head, 'ui', { ui: args });
+        return { head: reservedHead, state: 'manual-reconciliation-required', replayAllowed: false };
+    const settled = await settleNativeJointLane(s, authority, reservedHead, 'ui', { ui: args });
     return { ...settled, state: 'native-settled' };
 }

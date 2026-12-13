@@ -45,7 +45,7 @@ export async function startReviewedBatchService(options:{directory:string;batch:
      !verify(null,Buffer.from(approved.signingBytesBase64,'base64'),explicitScopePublicTrust(trust).key,sig))return deny();
   for(const e of batch.entries){
     const a=assembleReviewedDispatchRun(e.input,e.runtime);
-    const digest=await inspectReviewedDispatchExecutor(e.runtime.spec.mode,(JSON.parse(a.planBytes.toString('utf8')) as {targetId:string}).targetId);
+    const digest=await inspectReviewedDispatchExecutor(e.runtime.spec.mode,a.plan.targetId,a.plan.viewportId);
     if(digest.executorDigest!==e.runtime.approval.executorDigest)return deny();
   }
   // 同一私有账本下每个批号终身只登记一次；中断或启动失败不可通过换服务目录重放。

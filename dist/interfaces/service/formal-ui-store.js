@@ -64,7 +64,11 @@ export function assembleFormalUiArtifacts(input, scope) {
     return { plan, viewport, test, gate, criteria, requirements, snapshots, assetsDigest };
 }
 /** 内部仓内合成入口：只接受真实浏览器采集后返回的结构化数值，不接收调用者提交的观测。 */
-export async function runFormalUiInStore(original, requestedScope, authority, approvedSignatures) {
+export function runFormalUiInStore(input, scope, authority, signatures) {
+    return runFormalUiInStoreWithAdmission(input, scope, authority, signatures);
+}
+/** 仅供受信的联合批次宿主：只有当前同一个受限浏览器已建立空白页才预留 lane。 */
+export async function runFormalUiInStoreWithAdmission(original, requestedScope, authority, approvedSignatures, onAdmitted) {
     // 固化异步边界的输入；公钥对象只读，计划、参考和元数据不引用调用方的可变对象。
     const input = { ...original, planBytes: Buffer.from(original.planBytes), caseBytes: Buffer.from(original.caseBytes),
         original: Buffer.from(original.original), reference: structuredClone(original.reference), trusted: { ...original.trusted } };
@@ -94,7 +98,7 @@ export async function runFormalUiInStore(original, requestedScope, authority, ap
             for (const s of x.snapshots)
                 store.writeNew('snapshot/' + s.leaf, s.bytes.toString('utf8'));
             return Promise.resolve();
-        });
+        }, onAdmitted);
         if (!store || !isCollectedFormalUiNative(observed))
             return denied();
         const current = store;

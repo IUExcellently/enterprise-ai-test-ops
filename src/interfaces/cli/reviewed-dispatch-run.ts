@@ -20,7 +20,7 @@ export type DispatchRunInput={
 };
 type Runtime=Parameters<typeof runReviewedSyntheticDispatch>[0];
 type AssemblyInput=Pick<Runtime,'approval'|'planBytes'>;
-const viewport={id:'desktop-1280x720',width:1280,height:720};
+import {resolveReviewedViewport} from '../../core/project-explorer/reviewed-viewport.js';
 const engine='reviewed-dispatch-core' as const;
 const deny=():never=>{throw Error('reviewed-dispatch-run-boundary');};
 const hash=(bytes:string|Uint8Array)=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
@@ -39,7 +39,7 @@ export function assembleReviewedDispatchRun(input:DispatchRunInput,proof:Assembl
   const planBytes=Buffer.from(proof.planBytes);
   const parsed=parseAssetBytes(planBytes,'dispatch-plan.json','json');
   if(!parsed.ok||hash(planBytes)!==proof.approval.planDigest||proof.approval.mergeDigest!==input.merge.mergeDigest)return deny();
-  const plan=parsed.value as {version:number;caseId:string;caseVersion:number;assertions:DispatchAssertionSpec[];maxDurationMs:number};
+  const plan=parsed.value as {targetId:string;viewportId:string;version:number;caseId:string;caseVersion:number;assertions:DispatchAssertionSpec[];maxDurationMs:number};
   if(![3,4,5,6,7].includes(plan.version)||'tc-'+plan.caseId!==input.merge.caseAssetId||plan.caseVersion!==input.merge.caseDraft.version||
     !Array.isArray(plan.assertions)||!Number.isSafeInteger(plan.maxDurationMs))return deny();
   const scan=scanAssetPath(assets),collection=indexAssets(scan);
@@ -78,6 +78,7 @@ export async function runReviewedDispatchInStore(input:DispatchRunInput,runtime:
   const a=assembleReviewedDispatchRun(input,runtime),ledger=privateDirectory(runtime.spec.ledgerDirectory);
   if([a.runs,a.assets].some(p=>within(ledger,p)||within(p,ledger))||
     runtime.spec.contextDigest!==a.contextDigest||runtime.spec.evidencePolicyDigest!==a.evidencePolicyDigest)return deny();
+  const {width,height}=resolveReviewedViewport(a.plan.viewportId,a.plan.targetId,a.plan.version),viewport={id:a.plan.viewportId,width,height};
   const runId=runtime.spec.runId,configId=viewport.id,manifestPath=runId+'.json';
   const startedAt=new Date().toISOString();
   const manifest:TestRun={schemaVersion:1,kind:'TestRun',id:runId,title:a.plan.version===7?'受审工单导航':a.plan.version===6?'受信有限控件计划':a.plan.version===3?'受信合成交接方式':a.plan.version===5?'受信合成人员查询':'受信合成选择计划',purpose:'formal',state:'running',

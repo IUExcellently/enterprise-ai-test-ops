@@ -66,6 +66,7 @@ const help=[
   '  form-lab <delivery-method|training-format> --synthetic-only [--save]  合成原生选择、联动和校验观测',
   '  browser-lab-start --synthetic-only            前台启动一次性本地浏览器实验服务',
   '  owned-resource-lab --synthetic-only          中介取件四个自有固定回环资源；不启动浏览器',
+  '  synthetic-page-diagnosis --synthetic-only   固定 Chrome 阶段诊断；默认不启动',
   '  owned-browser-handoff --synthetic-only      固定浏览器／中介交接探针；禁止弱隔离回退',
   '  owned-file-policy --synthetic-only           只核验两个自建文件的系统策略，不启动浏览器',
   '  owned-http-lab --synthetic-only              本机自有回环隔离实测；不接受目标地址',
@@ -197,7 +198,7 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
   const semanticOptions=['project','expectations','expectations-digest','expectation-reviewer','expectation-key','plan-file'];
   const preflightOptions=[...semanticOptions,'reviewer','public-key','plan-digest'];
   const stageEOptions=[...preflightOptions,'semantics','semantic-reviewer','semantic-key','e-review','e-reviewer','e-key'];
-  const optionSets:Record<string,readonly string[]>={'browser-capability':[],'owned-http-lab':['synthetic-only'],'owned-resource-lab':['synthetic-only'],'owned-browser-handoff':['synthetic-only'],'owned-file-policy':['synthetic-only'],'form-lab':['synthetic-only','project','save'],'browser-lab-start':['synthetic-only'],'browser-lab-status':[],'qoder-lab-config':['lab-session'],'unified-lab-config':[],route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],'observation-drafts':['project','save'],'interaction-drafts':['project','save'],'target-preview':[],'target-review':[],'target-observation-signing':[],'target-observation-check':['reviewer','public-key'],
+  const optionSets:Record<string,readonly string[]>={'browser-capability':[],'owned-http-lab':['synthetic-only'],'owned-resource-lab':['synthetic-only'],'owned-browser-handoff':['synthetic-only'],'synthetic-page-diagnosis':['synthetic-only'],'owned-file-policy':['synthetic-only'],'form-lab':['synthetic-only','project','save'],'browser-lab-start':['synthetic-only'],'browser-lab-status':[],'qoder-lab-config':['lab-session'],'unified-lab-config':[],route:['inputs'],'state-import':['project','save'],'state-resume':['project'],'state-append':['project','save'],'business-map':['project','save'],'observation-drafts':['project','save'],'interaction-drafts':['project','save'],'target-preview':[],'target-review':[],'target-observation-signing':[],'target-observation-check':['reviewer','public-key'],
     'loopback-lab':['synthetic-only','save','project'],'dynamic-lab':['synthetic-only'],'expectation-prepare':['project','save','packet','step'],'expectation-bind':['project','save','packet','head','reviewer','public-key'],
     'expectation-merge':['project','save','reviewer','public-key','expectations-digest'],
     'assertion-semantics-signing':semanticOptions,'assertion-semantics-check':[...semanticOptions,'reviewer','public-key'],
@@ -217,6 +218,10 @@ export async function runProjectExplore(argv:readonly string[],io:CliIo,signal?:
       const {probeOwnedResourceTransport}=await import('../../adapters/playwright/owned-resource-transport.js');
       const data=await probeOwnedResourceTransport();emit({kind:op,engineeringProbe:true,formalBusinessExecution:false,data});
       if(data.status!=='verified')return ExitCode.Failure;
+    }else if(op==='synthetic-page-diagnosis'&&!one&&!two&&parsed.values['synthetic-only']===true){
+      const {probeSyntheticPageDiagnosis}=await import('../../adapters/playwright/synthetic-page-diagnosis.js');
+      const data=await probeSyntheticPageDiagnosis();
+      emit({kind:op,engineeringProbe:true,formalBusinessExecution:false,data});
     }else if(op==='owned-browser-handoff'&&!one&&!two&&parsed.values['synthetic-only']===true){
       const {probeOwnedBrowserResourceHandoff}=await import('../../adapters/playwright/owned-browser-resource-handoff.js');
       const data=await probeOwnedBrowserResourceHandoff();

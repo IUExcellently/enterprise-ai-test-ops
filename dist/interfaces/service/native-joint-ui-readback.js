@@ -1,26 +1,69 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, opendirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { strictStageHasUnexpected } from '../../adapters/fs-run-store/strict-stage.js';
-import { canonicalJson, indexAssets, parseAssetBytes } from '../../core/assets/index.js';
+import { canonicalJson, indexAssets, isValidAssetId, parseAssetBytes } from '../../core/assets/index.js';
 import { assess } from '../../core/assessment/model.js';
 import { previewFormalUiRecord } from '../../core/ui-reference/formal-record-preview.js';
 import { loadReviewFile } from '../cli/review-bundle.js';
 import { assembleFormalUiArtifacts } from './formal-ui-store.js';
-import { verifyFormalUiSignatures } from './formal-ui-permit.js';
+import { verifyFormalUiSignatures, verifyHistoricalFormalUiSignatures } from './formal-ui-permit.js';
 const deny = () => { throw Error('joint-ui-readback-denied'); };
 const sha = (b) => 'sha256:' + createHash('sha256').update(b).digest('hex');
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
+function assertPrivateDirectory(path) {
+    const d = lstatSync(path);
+    if (!d.isDirectory() || d.uid !== process.getuid?.() || (d.mode & 0o077) !== 0 || realpathSync.native(path) !== path)
+        return deny();
+}
+function oneNativeFile(dir, kind) {
+    assertPrivateDirectory(dir);
+    const opened = opendirSync(dir);
+    try {
+        const e = opened.readSync();
+        if (!e?.isFile() || !e.name.endsWith('.json') || opened.readSync() !== null)
+            return deny();
+        const id = e.name.slice(0, -5);
+        if (!isValidAssetId(kind, id))
+            return deny();
+        return { id, path: join(dir, e.name) };
+    }
+    finally {
+        opened.closeSync();
+    }
+}
+/** 先核对原生、私有目录的有限结构，不读取或哈希未授权附件的内容。 */
+function completedUiFiles(dir, runId, snapshots) {
+    assertPrivateDirectory(dir);
+    const manifest = join(dir, runId + '.json'), plan = join(dir, 'approved-ui-plan.txt');
+    const run = parseAssetBytes(loadReviewFile(manifest, 65536), 'run.json', 'json');
+    if (!run.ok || !run.value || typeof run.value !== 'object' || !('state' in run.value) || run.value.state !== 'completed')
+        return deny();
+    const execution = oneNativeFile(join(dir, 'executions'), 'ExecutionRecord'), evidence = oneNativeFile(join(dir, 'evidence'), 'Evidence');
+    const artifact = join(dir, 'artifacts', execution.id, 'a1', 'ui-metrics.json');
+    const allowed = new Set([manifest, plan, execution.path, evidence.path, artifact, ...snapshots.map(x => join(dir, 'snapshot', x.leaf))]);
+    if (strictStageHasUnexpected(dir, allowed))
+        return deny();
+    for (const f of allowed) {
+        const st = lstatSync(f);
+        if (!st.isFile() || st.uid !== process.getuid?.() || (st.mode & 0o077) !== 0 ||
+            realpathSync.native(f) !== f || st.size > (f === artifact ? 32768 : 65536))
+            return deny();
+    }
+    return { allowed, artifact, plan, executionId: execution.id, evidenceId: evidence.id };
+}
 /** 联合许可同时固定独立运行及采证签署原文与签名；审核公钥随原文摘要一起绑定。 */
+function uiPermitDigest(signed, signatures) {
+    return sha(canonicalJson({ run: sha(signed.run), evidence: sha(signed.evidence), signatures }));
+}
 export function jointUiPermitDigest(args) {
-    const signed = verifyFormalUiSignatures(...args);
-    return sha(canonicalJson({ run: sha(signed.run), evidence: sha(signed.evidence), signatures: args[3] }));
+    return uiPermitDigest(verifyFormalUiSignatures(...args), args[3]);
 }
 /** 不读取任意外部目标；回读固定原生仓，按签署原文和数值逐项重建执行及门禁。 */
 export function readJointUiNative(m, args, uiRuns, pinned, window) {
-    const [input, s] = args, c = m.cases[1], data = verifyFormalUiSignatures(...args), a = assembleFormalUiArtifacts(input, s), p = a.plan;
-    if (jointUiPermitDigest(args) !== pinned || s.runsDirectory !== uiRuns || s.runId !== c.runId || s.batchId !== m.batchId ||
+    const [input, s] = args, c = m.cases[1], data = verifyHistoricalFormalUiSignatures(...args), a = assembleFormalUiArtifacts(input, s), p = a.plan;
+    if (uiPermitDigest(data, args[3]) !== pinned || s.runsDirectory !== uiRuns || s.runId !== c.runId || s.batchId !== m.batchId ||
         s.buildDigest !== p.pins.targetDigest || s.buildDigest !== m.context.buildDigest || s.assetsDigest !== a.assetsDigest || a.test.ref.digest !== c.assetDigest || s.project !== m.context.project || s.application !== m.context.application ||
         p.caseId !== c.caseId || p.caseVersion !== c.caseVersion || p.pins.planDigest !== c.planDigest ||
         !same(c.requiredAssertions, p.assertions.map(x => x.id)))
@@ -44,6 +87,7 @@ export function readJointUiNative(m, args, uiRuns, pinned, window) {
     const mark = used.value, t = Date.parse(String(mark.startedAt));
     if (!Number.isFinite(t) || t < Date.parse(s.notBefore) || t >= Date.parse(s.notAfter) || !same(mark, { runId: s.runId, nonce: s.nonce, runDigest: sha(data.run), evidenceDigest: sha(data.evidence), startedAt: mark.startedAt }))
         return deny();
+    const files = completedUiFiles(dir, s.runId, a.snapshots);
     const scan = scanAssetPath(dir), idx = indexAssets(scan);
     if (!idx.report.ok || scan.issues.length)
         return deny();
@@ -51,7 +95,7 @@ export function readJointUiNative(m, args, uiRuns, pinned, window) {
     const run = only('TestRun'), ev = only('Evidence'), rec = only('ExecutionRecord');
     if (run?.kind !== 'TestRun' || run.state !== 'completed' || run.purpose !== 'formal' || run.id !== s.runId || run.environment.id !== 'trusted-synthetic' ||
         !same(run.plan, [{ testCase: a.test.ref, configurations: [p.viewport] }]) || !same(run.baseline?.qualityGatePolicy, a.gate.ref) || !run.labels?.includes('formal-ui-numeric') ||
-        ev?.kind !== 'Evidence' || rec?.kind !== 'ExecutionRecord' || ev.run.id !== s.runId || ev.execution?.id !== rec.id || ev.attempt !== 1 || ev.type !== 'other' || ev.nature !== 'raw' ||
+        ev?.kind !== 'Evidence' || rec?.kind !== 'ExecutionRecord' || rec.id !== files.executionId || ev.id !== files.evidenceId || ev.run.id !== s.runId || ev.execution?.id !== rec.id || ev.attempt !== 1 || ev.type !== 'other' || ev.nature !== 'raw' ||
         ev.description !== '受信合成 UI 数值观测' || ev.classification !== 'internal' || ev.mediaType !== 'application/json' || rec.run.id !== s.runId || !rec.startedAt || !rec.finishedAt ||
         Date.parse(rec.startedAt) < t || Date.parse(rec.startedAt) < window.notBefore || Date.parse(rec.finishedAt) > Math.min(Date.parse(s.notAfter), window.expiresAt) ||
         ev.location.path !== 'artifacts/' + rec.id + '/a1/ui-metrics.json' || !ev.digest || !ev.size)
@@ -62,9 +106,8 @@ export function readJointUiNative(m, args, uiRuns, pinned, window) {
         return deny();
     const ctx = { project: s.project, application: s.application, environment: run.environment.id, buildDigest: s.buildDigest, targetDigest: p.pins.targetDigest,
         actorRole: String(p.roleId), page: String(p.targetId), state: String(p.pageState), browser: r.browser, width: r.width, height: r.height, dpr: r.dpr };
-    const artifact = join(dir, ev.location.path), plan = join(dir, 'approved-ui-plan.txt');
-    const allowed = new Set([join(dir, s.runId + '.json'), join(dir, 'executions', rec.id + '.json'), join(dir, 'evidence', ev.id + '.json'), artifact, plan, ...a.snapshots.map(x => join(dir, 'snapshot', x.leaf))]);
-    if (!same(ctx, m.context) || strictStageHasUnexpected(dir, allowed) || !loadReviewFile(plan, 65536).equals(input.planBytes) ||
+    const { artifact, plan, allowed } = files;
+    if (!same(ctx, m.context) || artifact !== join(dir, ev.location.path) || !loadReviewFile(plan, 65536).equals(input.planBytes) ||
         a.snapshots.some(x => !loadReviewFile(join(dir, 'snapshot', x.leaf), 65536).equals(x.bytes)))
         return deny();
     const bytes = loadReviewFile(artifact, 32768);

@@ -1,3 +1,4 @@
+import {jointPersonnelModes,type JointPersonnelMode} from '../ui-reference/personnel-scenario.js';
 import {createHash, verify} from 'node:crypto';
 import {canonicalJson} from '../assets/digest.js';
 import {explicitScopePublicTrust} from '../project-scope-review/detached.js';
@@ -20,7 +21,7 @@ function parse(bytes:Uint8Array){
   if(canonicalJson(v)!==text||!keys(v,['version','targetId','revision','fixtureDigests','controls'])||v.version!==1||
     !id(v.targetId)||!v.targetId.startsWith('synthetic-')||!Number.isSafeInteger(v.revision)||Number(v.revision)<1)return fail();
   const pins=record(v.fixtureDigests),controls=record(v.controls),catalog:Record<string,NativeCapability>=Object.create(null) as Record<string,NativeCapability>;
-  if(!keys(pins,['normal','fault','recovery'])||!Object.values(pins).every(digest)||
+  if(!(keys(pins,['normal','fault','recovery'])||v.targetId==='synthetic-personnel-search'&&keys(pins,[...jointPersonnelModes]))||!Object.values(pins).every(digest)||
     Object.keys(controls).length<1||Object.keys(controls).length>64)return fail();
   for(const [label,raw] of Object.entries(controls)){
     if(!literal(label)||['__proto__','constructor','prototype'].includes(label))return fail();
@@ -47,7 +48,7 @@ export function prepareV6CatalogReview(bytes:Uint8Array,approval:Approval){
 }
 /** 独立宿主传入当前选定目录摘要和审核公钥；原始目标字节由宿主提供，不接受 URL、路径或可加载模块。 */
 export function preflightReviewedV6Catalog(input:{
-  catalogBytes:Uint8Array;fixtureBytes:Uint8Array;mode:'normal'|'fault'|'recovery';plan:unknown;stepIds:readonly string[];
+  catalogBytes:Uint8Array;fixtureBytes:Uint8Array;mode:'normal'|'fault'|'recovery'|JointPersonnelMode;plan:unknown;stepIds:readonly string[];
   approval:Approval;signature:string;
 },trust:{catalogDigest:string;reviewerId:string;publicKeyPem:string},now:number){
   const p=record(input.plan),c=parse(input.catalogBytes);
@@ -55,7 +56,7 @@ export function preflightReviewedV6Catalog(input:{
   const allowedFields=['version','targetId','operations','assertions','maxOperations','caseId','caseVersion','roleId','viewportId','evidence','maxDurationMs'];
   if(Object.keys(p).some(k=>!allowedFields.includes(k))||!digest(trust.catalogDigest)||trust.catalogDigest!==payload.catalogDigest||trust.reviewerId!==payload.reviewerId||
     !Number.isSafeInteger(now)||now<payload.issuedAtMs||now>=payload.expiresAtMs||p.targetId!==c.targetId||
-    !['normal','fault','recovery'].includes(input.mode)||input.fixtureBytes.length<1||input.fixtureBytes.length>1048576||
+    !Object.hasOwn(c.pins,input.mode)||input.fixtureBytes.length<1||input.fixtureBytes.length>1048576||
     hash(input.fixtureBytes)!==c.pins[input.mode]||typeof input.signature!=='string'||input.signature.length!==86||
     !/^[A-Za-z0-9_-]+$/u.test(input.signature))return fail();
   const sig=Buffer.from(input.signature,'base64url');

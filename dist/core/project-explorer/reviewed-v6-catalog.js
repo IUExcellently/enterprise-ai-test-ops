@@ -1,3 +1,4 @@
+import { jointPersonnelModes } from '../ui-reference/personnel-scenario.js';
 import { createHash, verify } from 'node:crypto';
 import { canonicalJson } from '../assets/digest.js';
 import { explicitScopePublicTrust } from '../project-scope-review/detached.js';
@@ -21,7 +22,7 @@ function parse(bytes) {
         !id(v.targetId) || !v.targetId.startsWith('synthetic-') || !Number.isSafeInteger(v.revision) || Number(v.revision) < 1)
         return fail();
     const pins = record(v.fixtureDigests), controls = record(v.controls), catalog = Object.create(null);
-    if (!keys(pins, ['normal', 'fault', 'recovery']) || !Object.values(pins).every(digest) ||
+    if (!(keys(pins, ['normal', 'fault', 'recovery']) || v.targetId === 'synthetic-personnel-search' && keys(pins, [...jointPersonnelModes])) || !Object.values(pins).every(digest) ||
         Object.keys(controls).length < 1 || Object.keys(controls).length > 64)
         return fail();
     for (const [label, raw] of Object.entries(controls)) {
@@ -64,7 +65,7 @@ export function preflightReviewedV6Catalog(input, trust, now) {
     const allowedFields = ['version', 'targetId', 'operations', 'assertions', 'maxOperations', 'caseId', 'caseVersion', 'roleId', 'viewportId', 'evidence', 'maxDurationMs'];
     if (Object.keys(p).some(k => !allowedFields.includes(k)) || !digest(trust.catalogDigest) || trust.catalogDigest !== payload.catalogDigest || trust.reviewerId !== payload.reviewerId ||
         !Number.isSafeInteger(now) || now < payload.issuedAtMs || now >= payload.expiresAtMs || p.targetId !== c.targetId ||
-        !['normal', 'fault', 'recovery'].includes(input.mode) || input.fixtureBytes.length < 1 || input.fixtureBytes.length > 1048576 ||
+        !Object.hasOwn(c.pins, input.mode) || input.fixtureBytes.length < 1 || input.fixtureBytes.length > 1048576 ||
         hash(input.fixtureBytes) !== c.pins[input.mode] || typeof input.signature !== 'string' || input.signature.length !== 86 ||
         !/^[A-Za-z0-9_-]+$/u.test(input.signature))
         return fail();

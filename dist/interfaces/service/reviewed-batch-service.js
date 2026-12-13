@@ -59,7 +59,7 @@ export async function startReviewedBatchService(options) {
         return deny();
     for (const e of batch.entries) {
         const a = assembleReviewedDispatchRun(e.input, e.runtime);
-        const digest = await inspectReviewedDispatchExecutor(e.runtime.spec.mode, JSON.parse(a.planBytes.toString('utf8')).targetId);
+        const digest = await inspectReviewedDispatchExecutor(e.runtime.spec.mode, a.plan.targetId, a.plan.viewportId);
         if (digest.executorDigest !== e.runtime.approval.executorDigest)
             return deny();
     }

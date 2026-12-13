@@ -60,7 +60,11 @@ export function assembleFormalUiArtifacts(input:FormalUiInputs,scope:StoreScope)
 }
 
 /** 内部仓内合成入口：只接受真实浏览器采集后返回的结构化数值，不接收调用者提交的观测。 */
-export async function runFormalUiInStore(original:FormalUiInputs,requestedScope:UiRunScope,authority:UiAuthority,approvedSignatures:UiSignatures){
+export function runFormalUiInStore(input:FormalUiInputs,scope:UiRunScope,authority:UiAuthority,signatures:UiSignatures){
+  return runFormalUiInStoreWithAdmission(input,scope,authority,signatures);
+}
+/** 仅供受信的联合批次宿主：只有当前同一个受限浏览器已建立空白页才预留 lane。 */
+export async function runFormalUiInStoreWithAdmission(original:FormalUiInputs,requestedScope:UiRunScope,authority:UiAuthority,approvedSignatures:UiSignatures,onAdmitted?:()=>Promise<void>){
   // 固化异步边界的输入；公钥对象只读，计划、参考和元数据不引用调用方的可变对象。
   const input:FormalUiInputs={...original,planBytes:Buffer.from(original.planBytes),caseBytes:Buffer.from(original.caseBytes),
     original:Buffer.from(original.original),reference:structuredClone(original.reference),trusted:{...original.trusted}};
@@ -87,7 +91,7 @@ export async function runFormalUiInStore(original:FormalUiInputs,requestedScope:
       store.writeNew('approved-ui-plan.txt',planBytes.toString('utf8'));
       for(const s of x.snapshots)store.writeNew('snapshot/'+s.leaf,s.bytes.toString('utf8'));
       return Promise.resolve();
-    });
+    },onAdmitted);
     if(!store||!isCollectedFormalUiNative(observed))return denied();
     const current=store;
     const evidence:Evidence={schemaVersion:1,id:evidenceId,kind:'Evidence',run:{id:runId},execution:{id:executionId},attempt:1,

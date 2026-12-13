@@ -27,8 +27,8 @@ export function inspectFormalUiComponents(){
     executorDigest:hash(canonicalJson(components.map(hash))),evidencePolicyDigest:strictEvidenceDigest('formal-ui-numeric')};
 }
 /** 两个独立审核人分别签原始计划、独立运行身份和具体采证边界；预检本身没有执行能力。 */
-export function prepareFormalUiPermit(input:FormalUiInputs,scope:UiRunScope,trust:UiAuthority){
-  const p=preflightFormalUi(input),pins=inspectFormalUiComponents();
+function permitBytes(input:FormalUiInputs,scope:UiRunScope,trust:UiAuthority,live:boolean){
+  const p=preflightFormalUi(input),pins=live?inspectFormalUiComponents():p.pins;
   if(Object.entries(pins).some(([k,v])=>p.pins[k as keyof typeof pins]!==v))return reject();
   if(![scope.assetsDigest,scope.buildDigest].every(d=>/^sha256:[0-9a-f]{64}$/u.test(d)))return reject();
   const ids=[input.referenceReviewer,trust.runReviewer,trust.evidenceReviewer],keys=[pub(input.referenceKey),pub(trust.runKey),pub(trust.evidenceKey)];
@@ -42,11 +42,15 @@ export function prepareFormalUiPermit(input:FormalUiInputs,scope:UiRunScope,trus
   const payload={version:'formal-ui-permit/v1',scope:{...scope},pins:p.pins,referenceSignature:input.referenceSignature,identities:ids,keys,context:p.context,assertions:p.assertions,policy:formalUiEvidencePolicy,maxDurationMs:p.maxDurationMs};
   return {run:Buffer.from(canonicalJson({purpose:'execute-fixed-ui',payload})),evidence:Buffer.from(canonicalJson({purpose:'collect-numeric-ui',payload}))};
 }
-export function verifyFormalUiSignatures(input:FormalUiInputs,s:UiRunScope,t:UiAuthority,sig:UiSignatures){
-  const data=prepareFormalUiPermit(input,s,t);
+export function prepareFormalUiPermit(input:FormalUiInputs,scope:UiRunScope,trust:UiAuthority){return permitBytes(input,scope,trust,true);}
+function checkSignatures(input:FormalUiInputs,s:UiRunScope,t:UiAuthority,sig:UiSignatures,live:boolean){
+  const data=permitBytes(input,s,t,live);
   if(!(['run','evidence'] as const).every(k=>typeof sig[k]==='string'&&/^[A-Za-z0-9+/]{86}==$/u.test(sig[k])&&verify(null,data[k],k==='run'?t.runKey:t.evidenceKey,Buffer.from(sig[k],'base64'))))return reject();
   return data;
 }
+export function verifyFormalUiSignatures(input:FormalUiInputs,s:UiRunScope,t:UiAuthority,sig:UiSignatures){return checkSignatures(input,s,t,sig,true);}
+/** 只读历史对账：验证原始双签字节，不授予启动、派发或采证权限。 */
+export function verifyHistoricalFormalUiSignatures(input:FormalUiInputs,s:UiRunScope,t:UiAuthority,sig:UiSignatures){return checkSignatures(input,s,t,sig,false);}
 export function consumeFormalUiPermit(input:FormalUiInputs,s:UiRunScope,t:UiAuthority,sig:UiSignatures){
   const data=verifyFormalUiSignatures(input,s,t,sig),now=Date.now();
   if(now<Date.parse(s.notBefore)||now>=Date.parse(s.notAfter))return reject();

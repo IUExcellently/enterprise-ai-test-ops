@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import {expect,it} from 'vitest';
 import {scanAssetPath} from '../../adapters/fs-asset-source/index.js';
 import {inspectReviewedDispatchExecutor,prepareSyntheticDispatchPermit} from '../../adapters/playwright/reviewed-dispatch.js';
+import {resolveReviewedViewport} from '../../core/project-explorer/reviewed-viewport.js';
 import {personnelTarget} from '../../adapters/playwright/personnel-search-fixture.js';
 import {readExplorerArtifact,saveExplorerArtifact} from '../../adapters/project-explorer/storage.js';
 import {assess} from '../../core/assessment/model.js';
@@ -17,7 +18,7 @@ import {readXlsx} from '../../adapters/spreadsheet-xlsx/index.js';
 import {validateReviewedBatchReport} from '../../core/table-batch-results/reviewed-dispatch-report.js';
 import {observePersonnelGraph} from '../mcp/explorer-personnel-session.js';
 import {startReviewedBatchService} from '../service/reviewed-batch-service.js';
-import {buildReviewedPersonnel} from './__fixtures__/reviewed-personnel-approvals.js';
+import {buildReviewedPersonnel,designJointPersonnelGraph} from './__fixtures__/reviewed-personnel-approvals.js';
 import {assembleReviewedDispatchRun} from './reviewed-dispatch-run.js';
 import {prepareReviewedDispatchBatch,type DispatchBatch} from './reviewed-dispatch-batch.js';
 
@@ -41,19 +42,22 @@ it.skipIf(!enabled)(`同一真实探索来源、同一已审资产和 V${version
   const keep=process.env.TESTOPS_REVIEWED_PERSONNEL_KEEP==='1';
   let verified=false;
   try{
+    if(keep&&jointPartial)process.stdout.write(JSON.stringify({kind:'joint-run-directory',dir})+'\n');
     const assetsDirectory=join(dir,'assets'),runsDirectory=join(dir,'runs'),ledgerDirectory=join(dir,'permit'),ledgerRoot=join(dir,'batch');
     for(const p of [assetsDirectory,runsDirectory,ledgerDirectory,ledgerRoot])mkdirSync(p,{mode:0o700});
-    const {frames,graph}=await observePersonnelGraph();
-    expect(frames.map(f=>f.results.length)).toEqual([3,1,0,3]);
+    const modes=jointPartial?['joint-normal'] as const:['normal','fault','recovery'] as const;
+    const viewportId=jointPartial?'desktop':'desktop-1280x720',view=resolveReviewedViewport(viewportId,personnelTarget,version);
+    const journey=jointPartial?null:await observePersonnelGraph();
+    const graph=journey?.graph??designJointPersonnelGraph(viewportId);
+    if(journey)expect(journey.frames.map(f=>f.results.length)).toEqual([3,1,0,3]);
     expect(graph.checkpoint.edges).toHaveLength(3);
-    const artifactId=saveExplorerArtifact(dir,'state-graph',{...graph,source:'owned-offline-personnel-chrome',
-      frames,formal:false,observationTrust:'synthetic-engineering-only'});
+    const artifactId=saveExplorerArtifact(dir,'state-graph',{...graph,source:journey?'owned-offline-personnel-chrome':'engineering-design-not-observed',
+      frames:journey?.frames??[],formal:false,observationTrust:'synthetic-engineering-only'});
     const observed=readExplorerArtifact(dir,artifactId);
-    expect(observed).toMatchObject({id:artifactId,kind:'state-graph',data:{digest:graph.digest,checkpoint:graph.checkpoint,frames}});
-    const modes=['normal','fault','recovery'] as const;
-    const components=await Promise.all(modes.map(mode=>inspectReviewedDispatchExecutor(mode,personnelTarget)));
+    expect(observed).toMatchObject({id:artifactId,kind:'state-graph',data:{digest:graph.digest,checkpoint:graph.checkpoint,frames:journey?.frames??[]}});
+    const components=await Promise.all(modes.map(mode=>inspectReviewedDispatchExecutor(mode,personnelTarget,viewportId)));
     // 审批密钥由独立的工程测试角色临时生成，不是用户或生产审批凭据。
-    const draft=buildReviewedPersonnel(graph.checkpoint,graph.digest,components[0]!.executorDigest,Date.now(),'personnel-search',artifactId,version);
+    const draft=buildReviewedPersonnel(graph.checkpoint,graph.digest,components[0]!.executorDigest,Date.now(),'personnel-search',artifactId,version,viewportId);
     const {planBytes,merge}=draft,gateId=`gate-reviewed-v${version}`;
     const timestamp=new Date(draft.now).toISOString();
     const review={status:'approved',approval:{by:{type:'human',id:'personnel-fixture-asset-review'},at:timestamp,scope:'single'}};
@@ -93,7 +97,7 @@ it.skipIf(!enabled)(`同一真实探索来源、同一已审资产和 V${version
           uiPermitDigest:'sha256:'+'0'.repeat(64),notBefore:now-200,expiresAt:approval.expiresAtMs,
           admission:{version:1,kind:'same-source-joint-admission',batchId:batch.batchId,
             context:{project:'first-party',application:'personnel',environment:'trusted-synthetic',buildDigest:documentDigest,targetDigest:documentDigest,
-              actorRole:'synthetic-guest',page:personnelTarget,state:'directory-ready',browser:'chromium-'+components[i]!.manifest.chromeVersion,width:1280,height:720,dpr:1},
+              actorRole:'synthetic-guest',page:personnelTarget,state:'directory-ready',browser:'chromium-'+components[i]!.manifest.chromeVersion,...view},
             cases:[{lane:'business',caseId:row.expected.casePin.id,caseVersion:row.expected.casePin.version,assetDigest:row.expected.casePin.digest,
                 planDigest:row.expected.planDigest,runId:spec.runId,requiredAssertions:row.expected.assertions.map(a=>a.id)},
               {lane:'ui',caseId:'tc-waiting-for-ui',caseVersion:1,assetDigest:'sha256:'+'1'.repeat(64),planDigest:'sha256:'+'2'.repeat(64),
@@ -132,7 +136,13 @@ it.skipIf(!enabled)(`同一真实探索来源、同一已审资产和 V${version
           expect(partial.assessment.rows[1]).toMatchObject({nativeRunId:null,status:'Not Run'});
           const xlsx=await renderNativeJointService(joint.joint,joint.authority,settled.head,sources,'xlsx');
           expect(readXlsx(xlsx,true).find(s=>s.name==='必要断言')?.rows).toHaveLength(11);
-          if(keep)process.stdout.write(JSON.stringify({kind:'native-joint-partial',runId:spec.runId,gate:partial.assessment.gate,ledgerHead:settled.head})+'\n');
+          for(const format of ['json','html','csv','xlsx'] as const){
+            const rendered=await renderNativeJointService(joint.joint,joint.authority,settled.head,sources,format);
+            if(format==='json')expect(JSON.parse(rendered.toString())).toMatchObject({context:view,gate:partial.assessment.gate,rows:[{nativeRunId:spec.runId},{nativeRunId:null,status:'Not Run'}]});
+            else if(format!=='xlsx'){expect(rendered.toString()).toContain('Not Run');expect(rendered.toString()).toContain(spec.runId);}
+            if(keep)writeFileSync(join(dir,'joint-partial.'+format),rendered,{mode:0o600,flag:'wx'});
+          }
+          if(keep)process.stdout.write(JSON.stringify({kind:'native-joint-partial',runId:spec.runId,view,gate:partial.assessment.gate,ledgerHead:settled.head})+'\n');
         }
         expect(c.assertions).toHaveLength(9);
         expect(c.assertions.filter(x=>x.kind==='item-count').map(x=>x.actual)).toEqual(fault?[3,3,3]:[1,0,3]);
@@ -144,12 +154,14 @@ it.skipIf(!enabled)(`同一真实探索来源、同一已审资产和 V${version
         const native=join(runsDirectory,spec.runId);
         expect(assess(scanAssetPath(native))).toMatchObject({valid:true,gate:{outcome:gate},evidenceInventory:{count:1}});
         if(fault)faultFiles=freeze(native);
+        if(!jointPartial){
         const snapshot=join(dir,mode+'.json'),xlsx=join(dir,mode+'.xlsx');
         expect(await cli('report','--out',snapshot)).toMatchObject({reportDigest:actual.reportDigest});
         await expect(cli('report','--out',snapshot)).rejects.toThrow();
         await exec(process.execPath,[bin,'reviewed-batch-report',snapshot,'--digest',actual.reportDigest,'--format','xlsx','--out',xlsx],{timeout:8000});
         expect(readXlsx(readFileSync(xlsx),true).find(s=>s.name==='逐断言')?.rows).toHaveLength(10);
         await expect(cli('submit')).rejects.toThrow();
+        }
         results.push({runId:spec.runId,caseId:c.caseId,gate,planDigest:approval.planDigest,failed:fault?4:0,
           reportDigest:actual.reportDigest});
       }finally{rmSync(endpoint,{force:true});await received.close();}
@@ -163,5 +175,5 @@ it.skipIf(!enabled)(`同一真实探索来源、同一已审资产和 V${version
     }
     verified=true;
     if(keep)process.stdout.write(JSON.stringify({dir,artifactId,results})+'\n');
-  }finally{if(!keep||!verified)rmSync(dir,{recursive:true,force:true});}
+  }finally{if(!keep||(!verified&&!jointPartial))rmSync(dir,{recursive:true,force:true});}
 },120000);

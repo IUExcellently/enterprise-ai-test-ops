@@ -186,3 +186,8 @@
 ### Alpha.5 原生 UI 接续
 
 本轮已接独立数值许可及原生 RunStore，中止事实保留；先解决受信 Chromium 运行环境，再补两侧同源实际门禁。 见[本轮实证](alpha5-native-ui-joint-checkpoint.md)。
+
+
+### Alpha.5 受保护浏览器接续
+
+建页故障有独立原生沙箱拒绝诊断；没有新可用受保护工作器。优先保留一个合成 UI 原生正向样本的待验范围。 见[平台诊断与本轮实际结果](alpha5-protected-browser-checkpoint.md)。

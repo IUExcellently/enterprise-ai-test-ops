@@ -1,3 +1,5 @@
+import {isJointPersonnelMode,type JointPersonnelMode} from '../../core/ui-reference/personnel-scenario.js';
+import {ownedPersonnelScenarioBytes} from './personnel-joint-fixture.js';
 import {workorderV7Bytes} from './workorder-v7-fixture.js';
 import {createHash} from 'node:crypto';
 import {personnelSearchFixtureBytes,personnelTarget} from './personnel-search-fixture.js';
@@ -28,7 +30,12 @@ const pins:Readonly<Record<string,readonly [string,string]>>={
   'synthetic-room-booking':['1c2c7c469bd84aac1a32126540bef01ecab07639f27dc0438f9e30f88df46d9c','25b47a5c2621cac72b6185ee5fcff4bf15b525107eb8270b888d516c937dd624'],
   'synthetic-loopback-dispatch':['ba9257d9b78808bc7509ca5eb674ea03cd31011d33232b625bc2277b5c26ce0b','b8730ab6d2fbe1654a635637a73b2f0ad0f159a859d8e52f811bb6d29106fb25']
 };
-export function reviewedFixtureBytes(mode:DispatchMode,target:string):Buffer{
+export type ReviewedMode=DispatchMode|JointPersonnelMode;
+export function reviewedFixtureBytes(mode:ReviewedMode,target:string):Buffer{
+  if(isJointPersonnelMode(mode)){
+    if(target!==personnelTarget)throw Error('dispatch-fixture-scope');
+    return ownedPersonnelScenarioBytes(mode);
+  }
   if(!Object.hasOwn(pins,target)||!['normal','fault','recovery'].includes(mode))throw Error('dispatch-fixture-scope');
   const bytes=sourceFixtureBytes(mode,target);
   if(createHash('sha256').update(bytes).digest('hex')!==pins[target]![mode==='fault'?1:0])throw Error('dispatch-fixture-pin');

@@ -23,8 +23,8 @@ export function inspectFormalUiComponents() {
         executorDigest: hash(canonicalJson(components.map(hash))), evidencePolicyDigest: strictEvidenceDigest('formal-ui-numeric') };
 }
 /** 两个独立审核人分别签原始计划、独立运行身份和具体采证边界；预检本身没有执行能力。 */
-export function prepareFormalUiPermit(input, scope, trust) {
-    const p = preflightFormalUi(input), pins = inspectFormalUiComponents();
+function permitBytes(input, scope, trust, live) {
+    const p = preflightFormalUi(input), pins = live ? inspectFormalUiComponents() : p.pins;
     if (Object.entries(pins).some(([k, v]) => p.pins[k] !== v))
         return reject();
     if (![scope.assetsDigest, scope.buildDigest].every(d => /^sha256:[0-9a-f]{64}$/u.test(d)))
@@ -43,12 +43,16 @@ export function prepareFormalUiPermit(input, scope, trust) {
     const payload = { version: 'formal-ui-permit/v1', scope: { ...scope }, pins: p.pins, referenceSignature: input.referenceSignature, identities: ids, keys, context: p.context, assertions: p.assertions, policy: formalUiEvidencePolicy, maxDurationMs: p.maxDurationMs };
     return { run: Buffer.from(canonicalJson({ purpose: 'execute-fixed-ui', payload })), evidence: Buffer.from(canonicalJson({ purpose: 'collect-numeric-ui', payload })) };
 }
-export function verifyFormalUiSignatures(input, s, t, sig) {
-    const data = prepareFormalUiPermit(input, s, t);
+export function prepareFormalUiPermit(input, scope, trust) { return permitBytes(input, scope, trust, true); }
+function checkSignatures(input, s, t, sig, live) {
+    const data = permitBytes(input, s, t, live);
     if (!['run', 'evidence'].every(k => typeof sig[k] === 'string' && /^[A-Za-z0-9+/]{86}==$/u.test(sig[k]) && verify(null, data[k], k === 'run' ? t.runKey : t.evidenceKey, Buffer.from(sig[k], 'base64'))))
         return reject();
     return data;
 }
+export function verifyFormalUiSignatures(input, s, t, sig) { return checkSignatures(input, s, t, sig, true); }
+/** 只读历史对账：验证原始双签字节，不授予启动、派发或采证权限。 */
+export function verifyHistoricalFormalUiSignatures(input, s, t, sig) { return checkSignatures(input, s, t, sig, false); }
 export function consumeFormalUiPermit(input, s, t, sig) {
     const data = verifyFormalUiSignatures(input, s, t, sig), now = Date.now();
     if (now < Date.parse(s.notBefore) || now >= Date.parse(s.notAfter))

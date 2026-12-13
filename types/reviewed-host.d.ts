@@ -32,9 +32,9 @@ export function prepareV6CatalogReview(bytes:Uint8Array,approval:V6CatalogApprov
   signingBytesBase64:string
 };
 export function preflightReviewedV6Catalog(input:{
-  catalogBytes:Uint8Array;fixtureBytes:Uint8Array;mode:'normal'|'fault'|'recovery';plan:unknown;stepIds:readonly string[];
+  catalogBytes:Uint8Array;fixtureBytes:Uint8Array;mode:'normal'|'fault'|'recovery'|'joint-normal'|'joint-business-fault'|'joint-ui-fault'|'joint-double-fault'|'joint-recovery';plan:unknown;stepIds:readonly string[];
   approval:V6CatalogApproval;signature:string
 },trust:PublicTrust&{catalogDigest:string},now:number):{
-  status:'verified-preflight';targetId:string;revision:number;catalogDigest:string;fixtureDigest:string;mode:'normal'|'fault'|'recovery';
+  status:'verified-preflight';targetId:string;revision:number;catalogDigest:string;fixtureDigest:string;mode:'normal'|'fault'|'recovery'|'joint-normal'|'joint-business-fault'|'joint-ui-fault'|'joint-double-fault'|'joint-recovery';
   stepCount:number;executionAuthorized:false;evidenceAuthorized:false
 };

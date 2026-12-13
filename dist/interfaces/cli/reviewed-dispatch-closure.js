@@ -1,3 +1,4 @@
+import { resolveReviewedViewport } from '../../core/project-explorer/reviewed-viewport.js';
 import { validAssertionValue, sameAssertionValue } from '../../core/project-explorer/personnel-v5.js';
 import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
@@ -39,7 +40,7 @@ export function readReviewedDispatchClosure(runsDirectory, expectation) {
     if (!model.valid || !run || runs.length !== 1 || run.id !== runId || run.state !== 'completed' || run.purpose !== 'formal' ||
         run.environment.id !== 'trusted-synthetic' || !run.labels?.includes('reviewed-dispatch-core') || run.plan.length !== 1 ||
         !same(run.plan[0]?.testCase, casePin) || !record || executions.length !== 1 || record.run.id !== runId ||
-        !same(record.testCase, casePin) || run.configurations.length !== 1 || record.configuration !== 'desktop-1280x720' ||
+        !same(record.testCase, casePin) || run.configurations.length !== 1 || record.configuration !== run.configurations[0]?.id ||
         !['Passed', 'Failed'].includes(record.status) || record.attempts.length !== 1 || !attempt || attempt.status !== record.status ||
         !attachment || attachments.length !== 1 || attachment.run.id !== runId || attachment.execution?.id !== record.id ||
         attachment.attempt !== 1 || attachment.description !== reviewedDispatchEvidenceName || attachment.classification !== 'internal' ||
@@ -61,6 +62,9 @@ export function readReviewedDispatchClosure(runsDirectory, expectation) {
     const p = parseAssetBytes(plan, 'plan.json', 'json');
     if (!p.ok || !same(object(p.value).assertions, assertions))
         return fail();
+    const pl = object(p.value), viewport = resolveReviewedViewport(pl.viewportId, pl.targetId, pl.version);
+    if (pl.viewportId !== record.configuration || expectation.viewportId !== undefined && pl.viewportId !== expectation.viewportId)
+        return fail();
     const parsed = parseAssetBytes(bytes, 'observation.json', 'json');
     if (!parsed.ok)
         return fail();
@@ -68,7 +72,7 @@ export function readReviewedDispatchClosure(runsDirectory, expectation) {
     if ((expectation.catalogReviewDigest !== undefined && (!digest(expectation.catalogReviewDigest) || o.catalogReviewDigest !== expectation.catalogReviewDigest)) || !keys(o, 'browserVersion ' + (expectation.catalogReviewDigest ? 'catalogReviewDigest ' : '') + 'contextDigest executionId executorDigest nativeTestCase networkRequests observations planDigest runId scope stageEApprovalDigest version viewport') || o.version !== 1 || o.scope !== 'synthetic-engineering-only' || o.runId !== runId || o.executionId !== record.id ||
         o.planDigest !== planDigest || o.executorDigest !== executorDigest || o.stageEApprovalDigest !== stageEApprovalDigest ||
         o.contextDigest !== contextDigest || !same(o.nativeTestCase, casePin) || o.networkRequests !== 0 ||
-        !same(o.viewport, { width: 1280, height: 720, dpr: 1 }) || !same(vp?.viewport, { width: 1280, height: 720 }) ||
+        !same(o.viewport, viewport) || !same(vp?.viewport, { width: viewport.width, height: viewport.height }) ||
         typeof o.browserVersion !== 'string' || !o.browserVersion || o.browserVersion !== vp?.browser?.version ||
         !Array.isArray(o.observations) || o.observations.length !== assertions.length)
         return fail();

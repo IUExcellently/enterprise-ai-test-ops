@@ -1,5 +1,7 @@
 import {generateKeyPairSync,randomBytes,sign} from 'node:crypto';
 import {canonicalJson} from '../../../core/assets/digest.js';
+import {buildBlackboxGraph} from '../../../core/project-blackbox-graph/index.js';
+import {resolveReviewedViewport} from '../../../core/project-explorer/reviewed-viewport.js';
 import {resumeBlackboxGraph,type BlackboxCheckpoint} from '../../../core/project-blackbox-graph/index.js';
 import {prepareExplorerCases} from '../../../core/project-explorer/index.js';
 import {prepareBusinessExpectation,prepareExpectationReview,verifyExpectationHistory} from '../../../core/project-explorer/business-expectations.js';
@@ -17,16 +19,16 @@ function identity(reviewerId:string){
 }
 const nonce=()=>randomBytes(16).toString('hex');
 /** 仅用于本机合成工程验收；业务规则来自显式设计，不从观察值学习正确答案。 */
-export function buildReviewedPersonnel(checkpoint:BlackboxCheckpoint,graphId:string,executorDigest:string,now=Date.now(),caseId='personnel-search',sourceArtifactId=graphId,version:5|6=5){
+export function buildReviewedPersonnel(checkpoint:BlackboxCheckpoint,graphId:string,executorDigest:string,now=Date.now(),caseId='personnel-search',sourceArtifactId=graphId,version:5|6=5,viewportId='desktop-1280x720'){
   resumeBlackboxGraph(checkpoint,graphId);
-  const targetId='synthetic-personnel-search',roleId='synthetic-guest',viewportId='desktop-1280x720';
+  const targetId='synthetic-personnel-search',roleId='synthetic-guest',{width,height}=resolveReviewedViewport(viewportId,targetId,version);
   const steps=[
     {id:'matching',title:'在空查询输入合成甲',text:'合成甲',fromText:'',kind:'fill-approved' as const,items:['合成甲'],expected:'查询框为合成甲，仅有合成甲，共一人'},
     {id:'no-matches',title:'将合成甲替换为无匹配',text:'无匹配',fromText:'合成甲',kind:'fill-approved' as const,items:[] as string[],expected:'查询框为无匹配，结果为空且人数为零'},
     {id:'restore-list',title:'清空无匹配查询',text:'',fromText:'无匹配',kind:'clear' as const,items:['合成甲','合成乙','合成丙'],expected:'查询框为空，三人按合成甲、合成乙、合成丙排列'}];
   if(checkpoint.targetId!==targetId||checkpoint.edges.length!==3||checkpoint.edges.some((edge,i)=>edge.action!==steps[i]!.kind+'-personnel-query')||
     checkpoint.states.some(state=>state.roleId!==roleId||state.viewportId!==viewportId||!state.controls.includes('personnel-query')||state.routeId!=='personnel-directory'))throw Error('personnel-graph-scope');
-  const preconditions=['使用已批准的包内人员目录；独立空白会话、访客角色、1280×720 CSS 视口，初始查询为空。'];
+  const preconditions=[`使用已批准的包内人员目录；独立空白会话、访客角色、${width}×${height} CSS 视口，初始查询为空。`];
   const grouping={version:1,features:[{moduleId:'personnel',featureId:'search',anchors:[...new Set(checkpoint.edges.map(edge=>edge.from))].map(stateId=>({stateId,controlId:'personnel-query'}))}]};
   const sources=checkpoint.edges.map((edge,i)=>({id:'origin-'+i,kind:'observation',locator:'state:'+edge.from,digest:sourceArtifactId}));
   const draft=prepareExplorerCases(Buffer.from(JSON.stringify({version:1,sourceId:'DOC-1',sources,
@@ -79,4 +81,13 @@ export function buildReviewedPersonnel(checkpoint:BlackboxCheckpoint,graphId:str
   };
   const approval=approveForExecutor(executorDigest);
   return {approveForExecutor,packet,plan,planBytes,merge,scope,receipt,scopeTrust,preflight,semantics,approval,proofs,now};
+}
+
+/** 工程审签用设计夹具，不冒充浏览器探索结果或正式证据。 */
+export function designJointPersonnelGraph(viewportId:string){
+  resolveReviewedViewport(viewportId,'synthetic-personnel-search',6);
+  const facets=[['query-empty','count-three'],['query-match','count-one'],['query-no-match','count-zero'],['query-empty','count-three']];
+  return buildBlackboxGraph({version:1,targetId:'synthetic-personnel-search',maxStates:5,maxSteps:4,
+    observations:facets.map(f=>({routeId:'personnel-directory',roleId:'synthetic-guest',viewportId,regions:['directory'],controls:['personnel-query','personnel-results'],facets:f})),
+    actions:['fill-approved-personnel-query','fill-approved-personnel-query','clear-personnel-query']});
 }

@@ -133,7 +133,8 @@ testops table-core-preflight ./input.json --json
 - `testops project-explore owned-resource-lab --synthetic-only --json`：只验证独立 Node 中介取回自有回环 HTML、CSS、JavaScript、JSON，浏览器不启动，不验证实际 Chrome HTTP。
 - `testops reviewed-batch host-readiness <托管配置> <独立摘要> <独立批次公钥> <批号>`：仅检查受信托管配置是否满足登记前置条件，不启动服务、不派发或授予权限。
 - `testops ui-fidelity-lab static-bundle <私有目录绝对路径> <清单文件> --digest <独立摘要>`：只核对静态资产摘要、路径、数量和容量；不加载或渲染任何原始文件。有限无属性 HTML 可转为惰性参考草案，不自动审核。
-- `ai-testops/ui-reference/formal-preflight` 只核验 UI 参考、用例与数值采集计划。内部原生执行需独立运行及采证许可；本机保留双层防护时建页失败，记录为中止，没有正式指标证据或联合通过。
+- `ai-testops/ui-reference/formal-preflight` 只核验 UI 参考、用例与数值采集计划。内部原生执行需独立运行及采证许可；现在先核验同一受保护工作器能建立空白页面，才消费许可并创建运行。本机保留双层防护时建页失败，既有中止记录不改；未产生正式 UI 指标或联合通过。
+- `testops project-explore synthetic-page-diagnosis --synthetic-only` 提供固定受保护 Chrome 的阶段诊断，默认不启动；只有专用环境开关启用时才探测空白页，不记录网页内容或原始进程日志。
 - `testops project-explore owned-browser-handoff --synthetic-only` 验证向固定合成浏览器交付本机资源，失败不退回弱模式。`owned-file-policy --synthetic-only` 只验证两个人工测试文件的系统读取策略，不证明浏览器隔离。
 - 固定无网合成执行器支持已审核 V6 目录的会议室验证与 V7 工单菜单、Tab 及详情。它不是运行任意页面或生产系统的入口。
 

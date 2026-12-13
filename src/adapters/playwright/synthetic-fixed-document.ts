@@ -1,8 +1,12 @@
 import {chromium,type Page} from 'playwright-core';
 import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+/** 分类仅披露阻塞阶段，不把底层浏览器命令行或诊断日志写入证据。 */
+export class FixedPageUnavailable extends Error{
+  constructor(){super('formal-ui-runtime-page-unavailable');this.name='FixedPageUnavailable';}
+}
 /** 内部离线夹具执行器；不从 CLI 或 MCP 接收页面字节。 */
-export async function withFixedDocument<T>(bytes:Buffer,signal:AbortSignal,use:(page:Page,browserVersion:string,viewport:{width:number;height:number;dpr:number},boundary:()=>void)=>Promise<T>,formal?:{width:number;height:number}){
+export async function withFixedDocument<T>(bytes:Buffer,signal:AbortSignal,use:(page:Page,browserVersion:string,viewport:{width:number;height:number;dpr:number},boundary:()=>void)=>Promise<T>,formal?:{width:number;height:number;beforeNavigate?:(version:string)=>Promise<void>}){
   if(process.platform!=='darwin')throw Error('lab-platform-unavailable');
   const dir=await mkdtemp('/private/tmp/testops-loopback-');
   try{
@@ -14,10 +18,18 @@ export async function withFixedDocument<T>(bytes:Buffer,signal:AbortSignal,use:(
     const abort=()=>{void browser.close().catch(()=>{});};signal.addEventListener('abort',abort,{once:true});
     try{
       signal.throwIfAborted();
-      const ctx=await browser.newContext({offline:true,serviceWorkers:'block',acceptDownloads:false,viewport:formal??{width:1280,height:720},...formal&&{locale:'zh-CN',reducedMotion:'reduce',colorScheme:'light'},deviceScaleFactor:1});
+      const ctx=await browser.newContext({offline:true,serviceWorkers:'block',acceptDownloads:false,viewport:{width:formal?.width??1280,height:formal?.height??720},...formal&&{locale:'zh-CN',reducedMotion:'reduce',colorScheme:'light'},deviceScaleFactor:1});
       let violations=0;await ctx.route('**/*',r=>{violations++;return r.abort();});await ctx.routeWebSocket('**/*',s=>{violations++;return s.close();});
-      const page=await ctx.newPage();page.setDefaultTimeout(2500);
+      const page=await ctx.newPage().catch((error:unknown)=>{if(formal?.beforeNavigate)throw new FixedPageUnavailable();throw error;});page.setDefaultTimeout(2500);
       ctx.on('page',p=>{violations++;void p.close().catch(()=>{});});page.on('download',d=>{violations++;void d.cancel().catch(()=>{});});
+      if(formal?.beforeNavigate){
+        // 只对当前空白页做准入；检查失败前不读取夹具、不消费许可。
+        const blank=()=>{signal.throwIfAborted();if(violations||page.isClosed()||page.url()!=='about:blank'||page.frames().length!==1||ctx.pages().length!==1)throw Error('lab-blank-admission');};
+        blank();
+        const shape=await page.evaluate(()=>{const w=globalThis as unknown as {innerWidth:number;innerHeight:number;devicePixelRatio:number};return [w.innerWidth,w.innerHeight,w.devicePixelRatio];});
+        if(shape[0]!==formal.width||shape[1]!==formal.height||shape[2]!==1)throw Error('lab-viewport-mismatch');
+        blank();await formal.beforeNavigate(browser.version());blank();
+      }
       const url='data:text/html;base64,'+bytes.toString('base64');await page.goto(url,{waitUntil:'load'});
       const browserVersion=browser.version(),viewport=await page.evaluate(()=>{
         const w=globalThis as unknown as {innerWidth:number;innerHeight:number;devicePixelRatio:number};

@@ -1,3 +1,5 @@
+import { isJointPersonnelMode } from '../../core/ui-reference/personnel-scenario.js';
+import { ownedPersonnelScenarioBytes } from './personnel-joint-fixture.js';
 import { workorderV7Bytes } from './workorder-v7-fixture.js';
 import { createHash } from 'node:crypto';
 import { personnelSearchFixtureBytes, personnelTarget } from './personnel-search-fixture.js';
@@ -33,6 +35,11 @@ const pins = {
     'synthetic-loopback-dispatch': ['ba9257d9b78808bc7509ca5eb674ea03cd31011d33232b625bc2277b5c26ce0b', 'b8730ab6d2fbe1654a635637a73b2f0ad0f159a859d8e52f811bb6d29106fb25']
 };
 export function reviewedFixtureBytes(mode, target) {
+    if (isJointPersonnelMode(mode)) {
+        if (target !== personnelTarget)
+            throw Error('dispatch-fixture-scope');
+        return ownedPersonnelScenarioBytes(mode);
+    }
     if (!Object.hasOwn(pins, target) || !['normal', 'fault', 'recovery'].includes(mode))
         throw Error('dispatch-fixture-scope');
     const bytes = sourceFixtureBytes(mode, target);
