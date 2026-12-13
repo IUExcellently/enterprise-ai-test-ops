@@ -593,7 +593,70 @@ it('状态图、双步骤独立签署、草稿合并、D 回执及计划原字�
     expect(()=>call(p,[...args,'--plan-digest',planDigest(plan)])).toThrow();
     expect(()=>call(p,[...args,'--plan-digest',planDigest(changed)])).toThrow();
     write(p,'plan.json',plan);
+    const planV2={...plan,version:2,maxOperations:3,assertions:[
+      {id:'first-visible',stepId:'first',kind:'visible',label:'导航详情',expected:true},
+      {id:'first-required',stepId:'first',kind:'required',label:'导航详情',expected:true},
+      {id:'second-visible',stepId:'second',kind:'visible',label:'设置详情',expected:true}]};
+    write(p,'plan.json',planV2);
+    expect(call(p,[...args,'--plan-digest',planDigest(planV2)])).toMatchObject({data:{planVersion:2,
+      assertionCount:3,executionAuthorized:false}});
+    const mapping={version:1,steps:['first','second'].map(stepId=>({stepId,expectationId:'expected-'+stepId,
+      uncovered:[],assertions:planV2.assertions.filter(a=>a.stepId===stepId).map(a=>({id:a.id,kind:a.kind,
+        label:a.label,expected:a.expected,rationale:a.kind==='required'?'核对必填约束':'核对详情可见'}))}))};
+    const semanticReviewer='semantic-reviewer',semanticKey=generateKeyPairSync('ed25519');
+    writeFileSync(join(p,'semantic.pem'),semanticKey.publicKey.export({type:'spki',format:'pem'}));
+    write(p,'sem-material.json',{mapping,reviewerId:semanticReviewer,issuedAtMs:time-1000,expiresAtMs:time+120000,nonce:'d'.repeat(32)});
+    const shared=['--expectations','merge.json','--expectations-digest',reorderedDigest,'--expectation-reviewer',reviewerId,
+      '--expectation-key','reviewer.pem','--plan-file','plan.json'];
+    const semantic=call(p,['assertion-semantics-signing',packetId,'sem-material.json',...shared]).data as
+      {message:Record<string,unknown>;signingBytesBase64:string};
+    const receipt={...semantic.message,signature:sign(null,Buffer.from(semantic.signingBytesBase64,'base64'),
+      semanticKey.privateKey).toString('base64url')};
+    write(p,'sem-receipt.json',{mapping,receipt});
+    const semArgs=['assertion-semantics-check',packetId,'sem-receipt.json',...shared,
+      '--reviewer',semanticReviewer,'--public-key','semantic.pem'];
+    expect(call(p,semArgs)).toMatchObject({executed:false,authorization:'not-granted',productionTrustEstablished:false});
+    const eKey=generateKeyPairSync('ed25519'),eReviewer='stage-e-reviewer';
+    writeFileSync(join(p,'stage-e.pem'),eKey.publicKey.export({type:'spki',format:'pem'}));
+    const eWindow={executorDigest:sha,issuedAtMs:time-1000,expiresAtMs:time+90000,nonce:'e'.repeat(32)};
+    write(p,'e-review.json',eWindow);
+    const eOptions=[...args.slice(1),'--plan-digest',planDigest(planV2),'--semantics','sem-receipt.json',
+      '--semantic-reviewer',semanticReviewer,'--semantic-key','semantic.pem','--e-review','e-review.json',
+      '--e-reviewer',eReviewer,'--e-key','stage-e.pem'];
+    const eMaterial=call(p,['stage-e-signing',...eOptions]).data as {signingBytesBase64:string};
+    write(p,'e-review.json',{...eWindow,signature:sign(null,Buffer.from(eMaterial.signingBytesBase64,'base64'),
+      eKey.privateKey).toString('base64url')});
+    expect(call(p,['stage-e-check',...eOptions])).toMatchObject({executed:false,authorization:'not-granted',executorBytesVerified:false,
+      data:{purpose:'project-stage-e-review-only-v1',executionAuthorized:false,evidenceAuthorized:false,productionTrustEstablished:false}});
+    expect(()=>call(p,['stage-e-check',...eOptions.map(x=>x==='stage-e.pem'?'semantic.pem':x)])).toThrow();
+    write(p,'plan.json',{...planV2,assertions:planV2.assertions.filter(a=>a.id!=='first-required')});
+    expect(()=>call(p,semArgs)).toThrow();
+    write(p,'plan.json',plan);
     const incompleteDigest=mergeFile([manifest[0]]);
     expect(()=>call(p,[...args.map(arg=>arg===reorderedDigest?incompleteDigest:arg),'--plan-digest',planDigest(plan)])).toThrow();
   }finally{rmSync(p,{recursive:true,force:true});}
-},45000);
+},60000);
+
+it('合成回环入口拒绝任意访问参数，不设置结果保存模式',()=>{
+  const p=fixture();
+  try{
+    expect(()=>call(p,['loopback-lab'])).toThrow();
+    expect(()=>call(p,['loopback-lab','https://example.test/','--synthetic-only'])).toThrow();
+    expect(()=>call(p,['loopback-lab','--synthetic-only','--public-key','unapproved.pem'])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')(
+  '固定合成 HTTP 在适配器真正发生，Chrome 仍不联网',()=>{
+    const p=fixture();
+    try{
+      const sample=call(p,['loopback-lab','--synthetic-only','--save']);
+      expect(sample).toMatchObject({kind:'loopback-lab',authorization:'not-granted',
+        executed:false,data:{httpRequests:1,browserNetworkRequests:0,closed:true,formalPassed:0,executionAuthorized:false}});
+      const data=sample.data as {graph:{checkpoint:{states:{stateId:string}[]}}};
+      write(p,'group.json',{version:1,features:[{moduleId:'dispatch',featureId:'field-visibility',
+        anchors:[{stateId:data.graph.checkpoint.states[0]?.stateId,controlId:'dispatch-method'}]}]});
+      expect(call(p,['interaction-drafts',text(sample.artifactId),'group.json'])).toMatchObject({data:{
+        mappedEdges:1,passed:0,features:[{candidates:[{expected:'unknown',source:{action:'choose-option',
+          change:{addedControls:['delivery-place'],addedFacets:['field-required','field-visible']}}}]}]}});
+    }finally{rmSync(p,{recursive:true,force:true});}
+  },30000);

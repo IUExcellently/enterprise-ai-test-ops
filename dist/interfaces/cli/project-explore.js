@@ -1,3 +1,6 @@
+import { prepareStageEApproval, verifyStageEApproval } from '../../core/project-scope-review/stage-e-approval.js';
+import { prepareAssertionSemantics, verifyAssertionSemantics } from '../../core/project-explorer/assertion-semantics.js';
+import { runSyntheticLoopbackObservation } from '../../adapters/playwright/synthetic-loopback-observation.js';
 import { mergeBusinessExpectations } from '../../core/project-explorer/expectation-merge.js';
 import { inspectDeclarativePreflight } from '../../core/project-scope-review/declarative-preflight.js';
 import { prepareTargetObservationApproval, verifyTargetObservationApproval } from '../../core/project-explorer/target-observation-approval.js';
@@ -49,9 +52,13 @@ const help = [
     '  expectation-prepare <状态图摘要> <材料JSON> [--packet <草案摘要> --step <步骤ID>] [--save]  绑定观察及原始推断，生成待审预期',
     '  expectation-signing <预期摘要> <材料JSON>          生成独立审签字节，不签名',
     '  expectation-merge <草案摘要> <合并JSON> --expectations-digest <独立摘要> --reviewer <ID> --public-key <PEM> [--save]   多步复验与非执行草案合并',
+    '  assertion-semantics-signing <草案摘要> <语义签署JSON>   --expectations <合并JSON> --expectations-digest <摘要> --expectation-reviewer <ID> --expectation-key <PEM> --plan-file <文件>',
+    '  assertion-semantics-check <草案摘要> <语义回执JSON>   同签署选项，另需 --reviewer <ID> --public-key <PEM>',
+    '  stage-e-signing|stage-e-check <范围摘要> <D回执JSON>   另需语义回执、独立 E 公钥及计划材料；不运行',
     '  stage-e-preflight <范围摘要> <D回执JSON> --reviewer <ID> --public-key <PEM> --expectations <合并JSON> --expectations-digest <独立摘要> --expectation-reviewer <ID> --expectation-key <PEM> --plan-file <文件> --plan-digest <摘要>   离线语义预检',
     '  expectation-bind <预期摘要> <历史JSON> --packet <草案摘要> --head <摘要> --reviewer <ID> --public-key <PEM> [--save]   核验并投影单步骤草案',
     '  expectation-check <预期摘要> <历史JSON> --reviewer <ID> --public-key <PEM> [--head <摘要>]   独立验签，无执行授权',
+    '  loopback-lab --synthetic-only [--save]         一次固定合成 HTTP 取件和独立浏览器观察',
     '  dynamic-lab <workshop|dispatch> --synthetic-only   真实 Chrome 验证合成表单事件',
     '  form-lab <delivery-method|training-format> --synthetic-only [--save]  合成原生选择、联动和校验观测',
     '  browser-lab-start --synthetic-only            前台启动一次性本地浏览器实验服务',
@@ -189,7 +196,9 @@ export async function runProjectExplore(argv, io, signal) {
                 'synthetic-only': { type: 'boolean' }, 'lab-session': { type: 'string' },
                 help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' }, project: { type: 'string' }, save: { type: 'boolean' },
                 'plan-file': { type: 'string' }, 'plan-digest': { type: 'string' }, expectations: { type: 'string' }, 'expectations-digest': { type: 'string' },
-                'expectation-reviewer': { type: 'string' }, 'expectation-key': { type: 'string' }, 'script-file': { type: 'string' }, 'mcp-proposal': { type: 'string' }, archive: { type: 'string' },
+                'expectation-reviewer': { type: 'string' }, 'expectation-key': { type: 'string' },
+                semantics: { type: 'string' }, 'semantic-reviewer': { type: 'string' }, 'semantic-key': { type: 'string' },
+                'e-review': { type: 'string' }, 'e-reviewer': { type: 'string' }, 'e-key': { type: 'string' }, 'script-file': { type: 'string' }, 'mcp-proposal': { type: 'string' }, archive: { type: 'string' },
                 inputs: { type: 'string' }, head: { type: 'string' }, packet: { type: 'string' }, step: { type: 'string' }, reviewer: { type: 'string' }, 'public-key': { type: 'string' }, plan: { type: 'string' }, basis: { type: 'string' }, defensive: { type: 'string' }, openapi: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' },
             } });
     }
@@ -206,10 +215,14 @@ export async function runProjectExplore(argv, io, signal) {
         io.stderr(help);
         return ExitCode.Usage;
     }
+    const semanticOptions = ['project', 'expectations', 'expectations-digest', 'expectation-reviewer', 'expectation-key', 'plan-file'];
+    const preflightOptions = [...semanticOptions, 'reviewer', 'public-key', 'plan-digest'];
+    const stageEOptions = [...preflightOptions, 'semantics', 'semantic-reviewer', 'semantic-key', 'e-review', 'e-reviewer', 'e-key'];
     const optionSets = { 'form-lab': ['synthetic-only', 'project', 'save'], 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [], 'target-review': [], 'target-observation-signing': [], 'target-observation-check': ['reviewer', 'public-key'],
-        'dynamic-lab': ['synthetic-only'], 'expectation-prepare': ['project', 'save', 'packet', 'step'], 'expectation-bind': ['project', 'save', 'packet', 'head', 'reviewer', 'public-key'],
+        'loopback-lab': ['synthetic-only', 'save', 'project'], 'dynamic-lab': ['synthetic-only'], 'expectation-prepare': ['project', 'save', 'packet', 'step'], 'expectation-bind': ['project', 'save', 'packet', 'head', 'reviewer', 'public-key'],
         'expectation-merge': ['project', 'save', 'reviewer', 'public-key', 'expectations-digest'],
-        'stage-e-preflight': ['project', 'reviewer', 'public-key', 'expectations', 'expectations-digest', 'expectation-reviewer', 'expectation-key', 'plan-file', 'plan-digest'], 'expectation-signing': ['project'], 'expectation-check': ['project', 'reviewer', 'public-key', 'head'],
+        'assertion-semantics-signing': semanticOptions, 'assertion-semantics-check': [...semanticOptions, 'reviewer', 'public-key'],
+        'stage-e-preflight': preflightOptions, 'stage-e-signing': stageEOptions, 'stage-e-check': stageEOptions, 'expectation-signing': ['project'], 'expectation-check': ['project', 'reviewer', 'public-key', 'head'],
         'chrome-bridge-preflight': ['mcp-proposal', 'archive'], 'scope-check-files': ['project', 'reviewer', 'public-key', 'plan', 'plan-file', 'script-file'], index: ['project', 'save'], delta: ['project'], prepare: ['project', 'save', 'basis', 'defensive'],
         'blackbox-plan': ['project', 'save'], 'page-import': ['project', 'save'], 'api-plan': ['project', 'save', 'openapi'], scope: ['project', 'save'], 'scope-signing': ['project'], 'scope-check': ['project', 'reviewer', 'public-key'],
         'scope-handoff': ['project', 'reviewer', 'public-key', 'plan'], show: ['project'],
@@ -224,7 +237,22 @@ export async function runProjectExplore(argv, io, signal) {
         emit({ kind, data, ...(save ? { artifactId: saveExplorerArtifact(projectDir, kind, data) } : {}) });
     };
     try {
-        if (op === 'dynamic-lab' && one && !two && !save && parsed.values['synthetic-only'] === true && (one === 'workshop' || one === 'dispatch')) {
+        if (op === 'loopback-lab' && !one && !two && parsed.values['synthetic-only'] === true) {
+            const sample = await runSyntheticLoopbackObservation(signal);
+            const { innerWidth, innerHeight } = sample.viewport;
+            const graph = buildBlackboxGraph({ version: 1, targetId: 'synthetic-loopback-dispatch', maxStates: 2, maxSteps: 1,
+                observations: sample.observations.map(x => ({ routeId: 'dispatch', roleId: 'synthetic-guest',
+                    viewportId: 'desktop-' + innerWidth + 'x' + innerHeight, regions: ['form'],
+                    controls: x.isVisible ? ['dispatch-method', 'delivery-place'] : ['dispatch-method'],
+                    facets: [x.isVisible ? 'field-visible' : 'field-hidden', x.required ? 'field-required' : 'field-optional'] })),
+                actions: ['choose-option-dispatch-method'] });
+            const origin = { observationTrust: 'synthetic-engineering-only', formal: false, source: sample.source,
+                browserVersion: sample.browserVersion, viewport: sample.viewport, documentDigest: sample.documentDigest,
+                sessionId: sample.sessionId, observations: sample.observations, transitions: sample.transitions };
+            const artifactId = save ? saveExplorerArtifact(project, 'state-graph', { ...graph, ...origin }) : undefined;
+            emit({ kind: op, data: { ...sample, graph }, ...(artifactId ? { artifactId } : {}) });
+        }
+        else if (op === 'dynamic-lab' && one && !two && !save && parsed.values['synthetic-only'] === true && (one === 'workshop' || one === 'dispatch')) {
             const result = await runSyntheticDynamicLab(one, signal);
             emit({ kind: op, data: result });
             if (result.stop !== 'complete')
@@ -254,7 +282,26 @@ export async function runProjectExplore(argv, io, signal) {
             const packet = stored(project, one, 'packet');
             output('merged-assertion-draft', recomputeMerge(project, packet, two, str(parsed.values['expectations-digest']), parsed.values.reviewer, parsed.values['public-key'], Date.now()));
         }
-        else if (op === 'stage-e-preflight' && one && two) {
+        else if ((op === 'assertion-semantics-signing' || op === 'assertion-semantics-check') && one && two) {
+            const p = parsed.values, now = Date.now(), packet = stored(project, one, 'packet');
+            const merge = recomputeMerge(project, packet, str(p.expectations), str(p['expectations-digest']), str(p['expectation-reviewer']), str(p['expectation-key']), now);
+            const bytes = loadReviewFile(str(p['plan-file']), 64 * 1024);
+            const m = asRecord(bytesToJson(loadReviewFile(two, 128 * 1024)));
+            if (op === 'assertion-semantics-signing') {
+                if (Object.keys(m).sort().join(',') !== 'expiresAtMs,issuedAtMs,mapping,nonce,reviewerId' ||
+                    typeof m.issuedAtMs !== 'number' || typeof m.expiresAtMs !== 'number')
+                    return fail();
+                emit({ kind: op, data: prepareAssertionSemantics(merge, bytes, m.mapping, str(m.reviewerId), m.issuedAtMs, m.expiresAtMs, str(m.nonce)) });
+            }
+            else {
+                if (Object.keys(m).sort().join(',') !== 'mapping,receipt')
+                    return fail();
+                const trust = { reviewerId: str(p.reviewer), publicKeyPem: loadReviewFile(str(p['public-key']), 1024).toString('utf8') };
+                emit({ kind: op, trust: 'operator-supplied-key', productionTrustEstablished: false,
+                    data: verifyAssertionSemantics(merge, bytes, m.mapping, m.receipt, trust, now) });
+            }
+        }
+        else if ((op === 'stage-e-preflight' || op === 'stage-e-signing' || op === 'stage-e-check') && one && two) {
             const scope = stored(project, one, 'scope').data;
             const p = parsed.values;
             const now = Date.now();
@@ -262,8 +309,31 @@ export async function runProjectExplore(argv, io, signal) {
             const packet = stored(project, scope.packetDigest, 'packet');
             // 只能现场重验原始签名；磁盘中保存的合并视图不是信任凭据。
             const merge = recomputeMerge(project, packet, str(p.expectations), str(p['expectations-digest']), str(p['expectation-reviewer']), str(p['expectation-key']), now);
-            emit({ kind: op, trust: 'operator-supplied-keys', productionTrustEstablished: false,
-                data: inspectDeclarativePreflight(scope, loadReviewFile(two, 4096), trust, loadReviewFile(str(p['plan-file']), 128 * 1024), str(p['plan-digest']), merge, now) });
+            const planBytes = loadReviewFile(str(p['plan-file']), 64 * 1024);
+            const preflight = inspectDeclarativePreflight(scope, loadReviewFile(two, 4096), trust, planBytes, str(p['plan-digest']), merge, now);
+            if (op === 'stage-e-preflight') {
+                emit({ kind: op, trust: 'operator-supplied-keys', productionTrustEstablished: false, data: preflight });
+            }
+            else {
+                const material = asRecord(bytesToJson(loadReviewFile(str(p.semantics), 128 * 1024)));
+                const e = asRecord(bytesToJson(loadReviewFile(str(p['e-review']), 8192)));
+                const expectedKeys = op === 'stage-e-check' ? 'executorDigest,expiresAtMs,issuedAtMs,nonce,signature' : 'executorDigest,expiresAtMs,issuedAtMs,nonce';
+                if (Object.keys(material).sort().join(',') !== 'mapping,receipt' || Object.keys(e).sort().join(',') !== expectedKeys ||
+                    typeof e.issuedAtMs !== 'number' || typeof e.expiresAtMs !== 'number')
+                    return fail();
+                const semTrust = { reviewerId: str(p['semantic-reviewer']), publicKeyPem: loadReviewFile(str(p['semantic-key']), 1024).toString('utf8') };
+                const eTrust = { reviewerId: str(p['e-reviewer']), publicKeyPem: loadReviewFile(str(p['e-key']), 1024).toString('utf8') };
+                // 不以标称不同角色代替真正不同的独立公钥。
+                const fingerprints = [trust, explicitScopePublicTrust(semTrust), explicitScopePublicTrust(eTrust)]
+                    .map(x => x.key.export({ format: 'der', type: 'spki' }).toString('base64'));
+                if (new Set(fingerprints).size !== fingerprints.length)
+                    return fail('stage-e-reviewer-keys-not-independent');
+                const sem = verifyAssertionSemantics(merge, planBytes, material.mapping, material.receipt, semTrust, now);
+                const window = { issuedAtMs: e.issuedAtMs, expiresAtMs: e.expiresAtMs, nonce: str(e.nonce) }, executorDigest = str(e.executorDigest);
+                const data = op === 'stage-e-signing' ? prepareStageEApproval(preflight, sem, executorDigest, eTrust, window, now) :
+                    verifyStageEApproval(preflight, sem, executorDigest, eTrust, window, str(e.signature), now);
+                emit({ kind: op, trust: 'operator-supplied-keys', productionTrustEstablished: false, executorBytesVerified: false, data });
+            }
         }
         else if (op === 'expectation-bind' && one && two && parsed.values.packet && parsed.values.head && parsed.values.reviewer && parsed.values['public-key']) {
             const asset = stored(project, one, 'business-expectation').data;
