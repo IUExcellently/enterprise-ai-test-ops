@@ -491,3 +491,109 @@ it('已验签预期只投影到原定草案和步骤，不改变另一断言或�
     expect(()=>call(p,[...bind,'--head',head])).toThrow();
   }finally{rmSync(p,{recursive:true,force:true});}
 },30000);
+
+it('只读观察签署材料可离线跨进程复验，不启用网络、执行或采证',()=>{
+  const p=fixture();
+  try{
+    const time=Date.now(), reviewerId='observation-reviewer', policy={maxPages:2,maxStates:4,maxOperations:8};
+    const input={version:1,target:{version:1,entry:'https://observation.example.test/entry',assetOrigins:[],apiOrigins:[],
+      maxRequests:3,maxResponseBytes:2048},projectId:'catalog',sessionId:'session-1',roleId:'guest',
+      validFrom:new Date(time-10000).toISOString(),validUntil:new Date(time+120000).toISOString(),
+      maxTotalBytes:8192,maxDurationMs:20000};
+    write(p,'review.json',input);
+    write(p,'signer.json',{policy,reviewerId,issuedAtMs:time-1000,expiresAtMs:time+90000,nonce:'a'.repeat(32)});
+    const material=call(p,['target-observation-signing','review.json','signer.json']).data as {message:Record<string,unknown>;signingBytesBase64:string};
+    const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+    writeFileSync(join(p,'reviewer.pem'),publicKey.export({type:'spki',format:'pem'}));
+    const signature=sign(null,Buffer.from(material.signingBytesBase64,'base64'),privateKey).toString('base64url');
+    const receipt={...material.message,signature};
+    write(p,'receipt.json',{policy,receipt});
+    const args=['target-observation-check','review.json','receipt.json','--reviewer',reviewerId,'--public-key','reviewer.pem'];
+    expect(call(p,args)).toMatchObject({executed:false,authorization:'not-granted',data:{status:'blocked-no-transport',
+      reviewStatus:'verified-observation-scope',executionAuthorized:false,evidenceAuthorized:false,networkRequests:0,grantConsumed:false}});
+    write(p,'receipt.json',{policy:{...policy,maxPages:3},receipt});
+    expect(()=>call(p,args)).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
+
+it('状态图、双步骤独立签署、草稿合并、D 回执及计划原字节离线贯通；不运行',()=>{
+  const p=fixture();
+  try{
+    const common={routeId:'menu',roleId:'reader',viewportId:'pc',regions:['main'],controls:['c-1','c-2']};
+    write(p,'observations.json',{version:1,targetId:'synthetic-demo',maxStates:4,maxSteps:4,
+      observations:[{...common,facets:['initial']},{...common,facets:['first']},{...common,facets:['second']}],
+      actions:['expand-disclosure-c-1','expand-disclosure-c-2']});
+    const graph=call(p,['state-import','observations.json','--save']);
+    const graphId=text(graph.artifactId),{checkpoint}=graph.data as {checkpoint:{states:{stateId:string}[]}};
+    const a=checkpoint.states[0]?.stateId,b=checkpoint.states[1]?.stateId;
+    const inference=['显示导航详情','显示设置详情'];
+    write(p,'draft.json',{version:1,sourceId:'DOC-21',sources:[
+      {id:'first-state',kind:'observation',locator:'state:'+a,digest:graphId},
+      {id:'second-state',kind:'observation',locator:'state:'+b,digest:graphId}],
+      features:[{id:'menu',module:'navigation',title:'目录',sourceIds:['first-state','second-state']}],
+      claims:[{id:'first-claim',featureId:'menu',subject:'导航',statement:inference[0],sourceId:'first-state'},
+        {id:'second-claim',featureId:'menu',subject:'设置',statement:inference[1],sourceId:'second-state'}],
+      cases:[{id:'case-menu',featureId:'menu',title:'展开两级详情',testType:'ui',category:'functional',priority:'high',
+        roleIds:['reader'],viewportIds:['pc'],steps:[{id:'first',action:'展开导航',claimId:'first-claim'},
+          {id:'second',action:'展开设置',claimId:'second-claim'}]}]});
+    const packetId=text(call(p,['prepare','draft.json','--basis',graphId,'--save']).artifactId);
+    const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+    const scopeKey=generateKeyPairSync('ed25519');
+    writeFileSync(join(p,'reviewer.pem'),publicKey.export({type:'spki',format:'pem'}));
+    writeFileSync(join(p,'scope.pem'),scopeKey.publicKey.export({type:'spki',format:'pem'}));
+    const time=Date.now(), reviewerId='expected-reviewer';
+    const manifest=['first','second'].map((step,i)=>{
+      write(p,'material.json',{grouping:{version:1,features:[{moduleId:'navigation',featureId:'menu',
+        anchors:[{stateId:a,controlId:'c-1'},{stateId:b,controlId:'c-2'}]}]},
+        input:{expectationId:'expected-'+step,projectId:'synthetic',caseId:'case-menu',moduleId:'navigation',featureId:'menu',
+          edgeIndex:i,inference:inference[i]}});
+      const pre=call(p,['expectation-prepare',graphId,'material.json','--packet',packetId,'--step',step,'--save']);
+      const expectationArtifactId=text(pre.artifactId),decision={action:'confirm',text:inference[i],sourceRef:'human-review'};
+      write(p,'expect-signer.json',{history:[],decision,reviewerId,issuedAtMs:time-1000,expiresAtMs:time+180000,nonce:String(i+1).repeat(32)});
+      const signed=call(p,['expectation-signing',expectationArtifactId,'expect-signer.json']).data as {message:Record<string,unknown>;signingBytesBase64:string};
+      const signature=sign(null,Buffer.from(signed.signingBytesBase64,'base64'),privateKey).toString('base64url');
+      const history=[{decision,receipt:{...signed.message,signature}}];
+      write(p,'history.json',history);
+      const {headDigest}=call(p,['expectation-check',expectationArtifactId,'history.json','--reviewer',reviewerId,
+        '--public-key','reviewer.pem']).data as {headDigest:string};
+      return {expectationArtifactId,head:headDigest,history};
+    });
+    const mergeFile=(items:unknown[])=>{
+      write(p,'merge.json',{version:1,items});
+      return 'sha256:'+createHash('sha256').update(readFileSync(join(p,'merge.json'))).digest('hex');
+    };
+    const manifestDigest=mergeFile(manifest);
+    const mergeArgs=['expectation-merge',packetId,'merge.json','--reviewer',reviewerId,'--public-key','reviewer.pem'];
+    const merged=call(p,[...mergeArgs,'--expectations-digest',manifestDigest,'--save']);
+    expect(merged).toMatchObject({kind:'merged-assertion-draft',authorization:'not-granted',executed:false,
+      data:{missingStepIds:[],caseDraft:{review:{status:'draft'},version:2,steps:[{id:'first',expected:inference[0]},{id:'second',expected:inference[1]}]}}});
+    const {mergeDigest}=merged.data as {mergeDigest:string};
+    const reorderedDigest=mergeFile([manifest[1],manifest[0],manifest[0]]);
+    expect(()=>call(p,[...mergeArgs,'--expectations-digest',manifestDigest])).toThrow();
+    expect(call(p,[...mergeArgs,'--expectations-digest',reorderedDigest])).toMatchObject({data:{mergeDigest}});
+    const stopConditions=['uncertain-state'];
+    write(p,'scope.json',{includedCases:['case-menu'],excludedCases:[],roles:['reader'],targets:['synthetic-demo'],operations:['assert'],
+      forbiddenOperations:['send'],stopConditions,evidence:[],maxOperations:4,maxDurationMs:5000});
+    const scopeId=text(call(p,['scope',packetId,'scope.json','--save']).artifactId);
+    write(p,'scope-signer.json',{reviewerId:'scope-reviewer',issuedAtMs:time-1000,expiresAtMs:time+180000,nonce:'c'.repeat(32)});
+    const signedScope=call(p,['scope-signing',scopeId,'scope-signer.json']).data as {message:Record<string,unknown>;signingBytesBase64:string};
+    write(p,'scope-receipt.json',{...signedScope.message,
+      signature:sign(null,Buffer.from(signedScope.signingBytesBase64,'base64'),scopeKey.privateKey).toString('base64url')});
+    const plan={version:1,packetId,mergeDigest,caseId:'case-menu',caseVersion:2,roleId:'reader',targetId:'synthetic-demo',
+      viewportId:'pc',maxDurationMs:1500,maxOperations:2,evidence:[],stopConditions,
+      assertions:['first','second'].map(stepId=>({stepId,kind:'visible',locator:{by:'test-id',value:stepId},expected:true}))};
+    const args=['stage-e-preflight',scopeId,'scope-receipt.json','--reviewer','scope-reviewer','--public-key','scope.pem',
+      '--expectations','merge.json','--expectations-digest',reorderedDigest,'--expectation-reviewer',reviewerId,'--expectation-key','reviewer.pem','--plan-file','plan.json'];
+    const planDigest=(v:unknown)=>'sha256:'+createHash('sha256').update(JSON.stringify(v)).digest('hex');
+    write(p,'plan.json',plan);
+    expect(call(p,[...args,'--plan-digest',planDigest(plan)])).toMatchObject({kind:'stage-e-preflight',authorization:'not-granted',
+      executed:false,productionTrustEstablished:false,data:{executionAuthorized:false}});
+    const changed={...plan,viewportId:'mobile'};
+    write(p,'plan.json',changed);
+    expect(()=>call(p,[...args,'--plan-digest',planDigest(plan)])).toThrow();
+    expect(()=>call(p,[...args,'--plan-digest',planDigest(changed)])).toThrow();
+    write(p,'plan.json',plan);
+    const incompleteDigest=mergeFile([manifest[0]]);
+    expect(()=>call(p,[...args.map(arg=>arg===reorderedDigest?incompleteDigest:arg),'--plan-digest',planDigest(plan)])).toThrow();
+  }finally{rmSync(p,{recursive:true,force:true});}
+},45000);

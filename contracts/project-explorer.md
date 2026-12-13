@@ -142,3 +142,8 @@ Qoder CLI 1.0.46 的工程预验：空白 HOME、项目级 Skill 安装、隔离
 3. 独立审核人签署，并从独立渠道取得其公钥及当前版本链头。用 `expectation-bind <预期摘要> <历史.json> --packet <草案摘要> --head <独立链头> --reviewer <ID> --public-key <PEM> [--save]` 重新验签并生成 `assertion-draft-view`。
 
 投影只替换这一步的预期，原始草案和观察不变，其他步骤不自动确认。它是带来源的独立草案视图，不会修改或登记正式用例，不能作为执行输入。保存的是当时的核验快照；回读不重新验签，不保证签名现在仍有效。CLI 无法验证操作者如何取得公钥和链头，也不建立生产信任根。
+
+### 三主线的离线接口
+- A：`target-observation-signing <目标审核JSON> <签署材料JSON>`。沿用 `target-review` 的原始输入；签署材料含 `policy`（`maxPages/maxStates/maxOperations`）、`reviewerId/issuedAtMs/expiresAtMs/nonce`。`target-observation-check <目标审核JSON> <回执材料JSON> --reviewer <ID> --public-key <PEM>` 核对 `{policy,receipt}`，仅公开结构观察。签名时段须在目标提议窗口内且不超过 15 分钟。回执未消费，连接仍关闭。
+- B：`expectation-merge <草案摘要> <合并JSON> --expectations-digest <独立摘要> --reviewer <ID> --public-key <PEM> [--save]`。清单为 `{version:1,items:[{expectationArtifactId,head,history}]}`，公钥与含链头清单的 SHA-256 原始字节摘要从独立审核方获取，并通过 CLI 单独输入；不能对不受信清单即时自算后当作认可。当前 CLI 每批用一把预期审核公钥；多步骤只合并同一原稿、用例和基础版本。精确重复不增覆盖，各条来源保留；同一步无法区分的冲突需人工解决。结果仍是独立草案，保留未确认的步骤。
+- C：`stage-e-preflight <范围摘要> <D回执JSON> --reviewer <ID> --public-key <PEM> --expectations <合并JSON> --expectations-digest <独立摘要> --expectation-reviewer <ID> --expectation-key <PEM> --plan-file <文件> --plan-digest <摘要>`。从原包及原回执现场重验 B，不消费保存的草案视图；从另一独立公钥复核 D，检查实际计划文件的 `sha256:` 原始字节摘要。仅识别单个用例的有界可见性声明，语义是否等同于业务文本仍需人工复核，没有执行器或证据路径。范围回执、合并摘要、计划摘要都不能替代 E 审批或正式运行授权。
