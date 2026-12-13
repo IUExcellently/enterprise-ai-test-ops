@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {constants,closeSync,fstatSync,lstatSync,openSync,readSync,realpathSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 import {canonicalJson} from '../../core/assets/digest.js';
+import {compileStaticStyleTask} from '../../core/ui-reference/static-style-task.js';
 import {compileStaticUiContent} from '../../core/ui-reference/static-content.js';
 
 const deny=():never=>{throw Error('static-reference-bundle-rejected');};
@@ -47,6 +48,7 @@ export function inspectStaticReferenceBundle(root:string,manifestBytes:Buffer,ex
     return {name:f.name,size:f.size,kind:f.kind,digest:f.digest};
   });
   if(!files.some(f=>f.name===m.entry&&f.kind==='html'))return deny();
+  const sheets=new Map<string,Buffer>();
   let entryBytes:Buffer|undefined;
   const seen=new Set<string>();
   for(const f of files){
@@ -64,13 +66,14 @@ export function inspectStaticReferenceBundle(root:string,manifestBytes:Buffer,ex
         pathAfter.ino!==after.ino||pathAfter.dev!==after.dev||dirAfter.ino!==dir.ino||dirAfter.dev!==dir.dev||
         realpathSync.native(root)!==root||canonicalJson(privateParents(root,f.name,uid))!==canonicalJson(parents)||hash(bytes)!==f.digest)return deny();
       seen.add(before.dev+':'+before.ino);
+      if(f.kind==='css'&&bytes.length<=8192)sheets.set(f.name,bytes);
       if(f.name===m.entry)entryBytes=bytes;
     }finally{closeSync(fd);}
   }
   if(!entryBytes)return deny();
   return {revision:m.revision,manifestDigest:expectedManifestDigest,files,totalBytes:total,entry:m.entry as string,
     // 只有显式受限的无属性、无链接纯文本片段才重新编译；原件字节永不返回给浏览器。
-    safeDraft:compilePlainFragment(entryBytes),rawRenderingAuthorized:false as const,evidenceAuthorized:false as const};
+    safeDraft:compilePlainFragment(entryBytes)??compileStaticStyleTask(m.entry as string,entryBytes,sheets),rawRenderingAuthorized:false as const,evidenceAuthorized:false as const};
 }
 function compilePlainFragment(bytes:Buffer){
   if(bytes.length>32768)return null;

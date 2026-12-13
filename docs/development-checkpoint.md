@@ -1,5 +1,7 @@
 # AI TestOps 开发接续点
 
+五主线本轮验证边界、消费者入口及 24 项接续情况见 `docs/alpha5-product-runtime-checkpoint.md`。
+
 - 2026-12-13 六主线依据本地 `14cd384` 接续。最新消费者入口、验证级别、待验条件见[六主线接续记录](alpha5-six-track-checkpoint.md)。不得把它当作真实业务执行授权。
 
 先读 AGENTS.md，运行 `git status -sb`、`git log -1 --oneline` 和 `openspec-cn list --json`。本页不授予真实执行、访问或发布权限。

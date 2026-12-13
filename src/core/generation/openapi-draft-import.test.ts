@@ -22,3 +22,16 @@ describe('离线 OpenAPI 契约到原生待审资产',()=>{
     expect(()=>importOpenApiDrafts(Buffer.from(JSON.stringify(bad)),'json','fixture-a',when)).toThrow();
   });
 });
+
+it('导入认证组合与媒体结构，但不输出凭证示例、错误引用或空授权',()=>{
+  const scheme={type:'http',scheme:'bearer',description:'PRIVATE_EXAMPLE'};
+  const body={content:{'application/json':{schema:{type:'object',properties:{title:{type:'string'}}},example:'PRIVATE_EXAMPLE'}}};
+  const source={openapi:'3.1.0',info:{version:'1'},components:{securitySchemes:{access:scheme}},
+    security:[{access:[]}],paths:{'/demo':{post:{requestBody:body,responses:{'201':body}}}}};
+  const read=()=>importOpenApiDrafts(Buffer.from(JSON.stringify(source)),'json','demo',when);
+  expect(read()).toMatchObject({securitySchemes:[{type:'http',scheme:'bearer'}],operations:[{executionAuthorized:false,
+    securityRequirements:[[{scheme:'access',scopes:[]}]], requestMedia:[{mediaType:'application/json',propertyNames:['title']}],
+    responseMedia:[{status:'201'}]}]});
+  expect(JSON.stringify(read())).not.toContain('PRIVATE_EXAMPLE');
+  Object.assign(source,{security:[{missing:[]}]});expect(read).toThrow();
+});

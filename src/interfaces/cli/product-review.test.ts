@@ -50,6 +50,35 @@ describe('六主线只读消费者入口', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it('固定任务实际回传资源结果，不创建正式记录', async () => {
+    const result=await invoke(['product-review','resource-task','--json']);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.out)).toMatchObject({observations:{count:3,total:10},formalReady:false,nativeRun:null});
+  });
+
+  it('API 工程入口拒绝任意目标和缺失合成开关', async () => {
+    expect((await invoke(['product-review','api-lab','https://example.invalid','normal','--synthetic-only'])).code).toBe(2);
+    expect((await invoke(['product-review','api-lab','rooms','normal'])).code).toBe(2);
+  });
+
+  it('CSV 行号与防御草案通过消费者入口保留，不授予访问或执行', async () => {
+    const dir=mkdtempSync(join(tmpdir(),'testops-product-drafts-'));
+    try {
+      const csv=join(dir,'dataset.csv'), inventory=join(dir,'inventory.json');
+      writeFileSync(csv,'id,quantity\nminimum,0\nmaximum,5\n');
+      const dataset=await invoke(['product-review','api-dataset',csv,'--format','csv','--json']);
+      expect(dataset.code).toBe(0);
+      expect(JSON.parse(dataset.out)).toMatchObject({executionAuthorized:false,rows:[{sourceRow:2,quantity:0},{sourceRow:3,quantity:5}]});
+      const pin='sha256:'+'a'.repeat(64);
+      writeFileSync(inventory,JSON.stringify({version:1,sourceDigest:pin,inventoryDigest:pin,
+        surfaces:[{surface:'logging',present:true}],facts:[]}));
+      const defensive=await invoke(['product-review','defensive-cases',inventory,'--json']);
+      expect(defensive.code).toBe(0);
+      expect(JSON.parse(defensive.out)).toMatchObject({executionStatus:'Not Run',executionAuthorized:false,
+        cases:[{testType:'manual',review:{status:'draft'}}]});
+    } finally {rmSync(dir,{recursive:true,force:true});}
+  });
+
   it('防御样本缺失不算通过，拒绝软链接且不回显数据', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'testops-product-review-'));
     try {

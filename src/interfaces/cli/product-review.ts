@@ -10,19 +10,23 @@ import { readReviewFile } from './review-bundle.js';
 
 const help = [
   '用法：',
+  '  testops product-review api-lab <workorders|rooms> <normal|fault|recovery> --synthetic-only [--json]',
+  '  testops product-review resource-task [--json]',
+  '  testops product-review defensive-cases <离线资料.json> [--json]',
+  '  testops product-review api-dataset <合成表格> --format csv|xlsx [--sheet <工作表>] [--json]',
   '  testops product-review worker [--probe] [--json]',
   '  testops product-review openapi <接口文档> --format json|yaml --source <标识> [--json]',
   '  testops product-review defensive-design <离线资料.json> [--json]',
   '  testops product-review uat-preview <人工验收材料.json> [--json]',
   '  testops product-review defensive-samples <合成样本.json> [--json]',
-  '只读工程入口，不调度正式运行、不授予权限、不联网。--probe 仅启动随包的诊断子进程。',
+  '工程入口不调度正式运行、不授予权限。仅 api-lab 自建固定回环服务并只发出 GET，其余入口不联网。',
 ].join('\n') + '\n';
 
 export function runProductReview(argv: readonly string[], io: CliIo, signal?: AbortSignal): ExitCode | Promise<ExitCode> {
   let args;
   try {
     args = parseArgs({ args: [...argv], allowPositionals: true, strict: true,
-      options: { format: { type: 'string' }, source: { type: 'string' }, probe: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+      options: { 'synthetic-only': { type: 'boolean' }, sheet: { type: 'string' }, format: { type: 'string' }, source: { type: 'string' }, probe: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
   } catch {
     io.stderr(help);
     return ExitCode.Usage;
@@ -34,9 +38,72 @@ export function runProductReview(argv: readonly string[], io: CliIo, signal?: Ab
   const [command, input] = args.positionals;
   const emit = (data: object) => io.stdout(JSON.stringify(data, null, args.values.json ? undefined : 2) + '\n');
   const usesDocument = args.values.format !== undefined || args.values.source !== undefined;
-  if (usesDocument && command !== 'openapi' || args.values.probe && command !== 'worker') {
+  if ((args.values.source !== undefined && command !== 'openapi') ||
+      (usesDocument && command !== 'openapi' && command !== 'api-dataset') ||
+      (args.values.sheet !== undefined && command !== 'api-dataset') ||
+      (args.values.probe && command !== 'worker') ||
+      (args.values['synthetic-only'] && command !== 'api-lab')) {
     io.stderr(help);
     return ExitCode.Usage;
+  }
+  if (command === 'api-lab') {
+    const mode=args.positionals[2];
+    if (!args.values['synthetic-only'] || args.positionals.length!==3 ||
+        (input!=='workorders' && input!=='rooms') ||
+        (mode!=='normal' && mode!=='fault' && mode!=='recovery')) {
+      io.stderr(help);
+      return ExitCode.Usage;
+    }
+    return import('../../adapters/http-api/owned-read-workflow.js').then(async ({runOwnedReadWorkflow}) => {
+      try {
+        const result=await runOwnedReadWorkflow(input,mode,signal);
+        emit({...result,qualityGate:'not-assessed'});
+        return result.results.every(x=>x.status==='Passed') ? ExitCode.Success : ExitCode.Failure;
+      } catch {
+        emit({outcome:'engineering-run-failed',formalRunId:null,qualityGate:'not-assessed'});
+        return ExitCode.Failure;
+      }
+    });
+  }
+  if (command === 'resource-task' && args.positionals.length === 1) {
+    return import('../../adapters/browser-worker/resource-task.js').then(async ({runFixedResourceTask}) => {
+      try {
+        const result = await runFixedResourceTask(signal);
+        emit({...result, scope: 'fixed-engineering-only'});
+        return ExitCode.Success;
+      } catch {
+        emit({outcome: 'resource-task-failed', formalReady: false});
+        return ExitCode.Failure;
+      }
+    });
+  }
+  if (command === 'defensive-cases' && input && args.positionals.length === 2) {
+    return import('../../core/defensive-review/native-case-drafts.js').then(({buildDefensiveCaseDrafts}) => {
+      try {
+        emit(buildDefensiveCaseDrafts(readReviewFile(input, 16384), new Date().toISOString()));
+        return ExitCode.Success;
+      } catch {
+        emit({outcome:'invalid-input', formalExecution:'not-run', formalEvidence:false});
+        return ExitCode.Failure;
+      }
+    });
+  }
+  if (command === 'api-dataset' && input && args.positionals.length === 2) {
+    const {format,sheet} = args.values;
+    if (format !== 'csv' && format !== 'xlsx' || (format === 'csv' && sheet !== undefined)
+      || (format === 'xlsx' && (!sheet || sheet.length>128))) {
+      io.stderr(help);
+      return ExitCode.Usage;
+    }
+    return import('../../adapters/spreadsheet-xlsx/api-table-dataset.js').then(({readApiDataset}) => {
+      try {
+        emit(readApiDataset(readReviewFile(input,4*1024*1024),format,sheet));
+        return ExitCode.Success;
+      } catch {
+        emit({outcome:'invalid-or-unavailable-dataset', executionAuthorized:false});
+        return ExitCode.Failure;
+      }
+    });
   }
   if (command === 'openapi' && input && args.positionals.length === 2) {
     const { format, source } = args.values;

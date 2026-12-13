@@ -9,3 +9,8 @@
 ## 2. 验证与接续
 
 - [x] 2.1 执行 npm run verify、openspec-cn validate --strict，记录 verification.md；更新路线图和 CHANGELOG。
+
+## 3. 实际处理器和结果读回
+
+- [x] 3.1 固定可信非浏览器任务的跨进程执行、限额和资源校验；非正式工作器结果不得进入正式 RunStore。
+- [ ] 3.2 独立浏览器工作器满足实际空白 Page 及强制隔离后，建立受信原生接线，不复用历史许可。

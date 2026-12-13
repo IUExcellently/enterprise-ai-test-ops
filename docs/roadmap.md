@@ -1,5 +1,7 @@
 # 产品路线图
 
+五主线本轮验证边界、消费者入口及 24 项接续情况见 `docs/alpha5-product-runtime-checkpoint.md`。
+
 本路线图由 OpenSpec 驱动。表格中的"状态"必须与 OpenSpec 实际状态一致，由 `npm run check:governance` 检查：`in-progress` 表示 `openspec/changes/<name>/` 存在，`archived` 表示已归档，`planned` 表示尚未创建。
 
 只有状态为 `archived` 且验证记录齐全的 Change 才代表已交付的能力。

@@ -85,6 +85,57 @@ export function importOpenApiDrafts(bytes, format, sourceId, importedAt) {
         }
         return row;
     }
+    // 仅投影结构，示例、秘密和认证端点不输出。
+    function media(container) {
+        if (container === undefined)
+            return [];
+        const content = obj(container);
+        if (Object.keys(content).length > 16)
+            fail();
+        return Object.entries(content).map(([type, value]) => {
+            if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type) || type.length > 100)
+                fail();
+            const entry = obj(value), schema = entry.schema === undefined ? {} : deref(entry.schema);
+            return { mediaType: type, schemaDigest: schema && digest(JSON.stringify(schema)), schemaType: ['object', 'array', 'boolean', 'string', 'integer', 'number', 'null'].includes(String(schema.type)) ? String(schema.type) : null,
+                propertyNames: schema.properties === undefined ? [] : Object.keys(obj(schema.properties)).slice(0, 128).map(id),
+                projectionOnly: true };
+        });
+    }
+    function servers(raw) {
+        if (!Array.isArray(raw) || raw.length > 16)
+            fail();
+        return raw.map(v => {
+            const value = obj(v).url;
+            if (typeof value !== 'string' || value.length > 512 || /[?#@\\]/.test(value) || value.startsWith('//'))
+                fail();
+            if (/[{}]/.test(value))
+                return { sourceDigest: digest(value), kind: 'template-needs-review', executionAuthorized: false };
+            const relative = value.startsWith('/');
+            if (!relative && !/^https?:\/\//.test(value))
+                fail();
+            const url = new URL(value, 'https://synthetic.invalid');
+            if (!/^\/(?:[A-Za-z0-9_./~-]*)$/.test(url.pathname) || url.username || url.password)
+                fail();
+            return { kind: relative ? 'relative' : 'absolute', origin: relative ? null : url.origin, basePath: url.pathname, executionAuthorized: false };
+        });
+    }
+    const definitions = obj(obj(root.components ?? {}).securitySchemes ?? {});
+    const schemes = Object.entries(definitions).map(([key, raw]) => {
+        const row = deref(raw), name = id(key), type = id(row.type);
+        return { name, type, scheme: type === 'http' ? id(row.scheme) : null,
+            location: type === 'apiKey' ? id(row.in) : null, parameter: type === 'apiKey' ? id(row.name) : null,
+            flows: type === 'oauth2' ? Object.keys(obj(row.flows)).map(id) : [], secretIncluded: false };
+    });
+    function security(raw) {
+        if (!Array.isArray(raw) || raw.length > 32)
+            fail();
+        return raw.map(group => Object.entries(obj(group)).map(([key, scopes]) => {
+            if (!Object.hasOwn(definitions, key) || !Array.isArray(scopes) || scopes.length > 64 ||
+                scopes.some(v => typeof v !== 'string' || !/^[-A-Za-z0-9_.:]{1,80}$/.test(v)))
+                fail();
+            return { scheme: id(key), scopes: scopes };
+        }));
+    }
     const validate = createSchemaValidator();
     const operations = [];
     const seen = new Set();
@@ -138,10 +189,13 @@ export function importOpenApiDrafts(bytes, format, sourceId, importedAt) {
             const parameterList = [...parameters.values()];
             if (parameterList.some(p => p.minimum !== null && p.maximum !== null && p.minimum > p.maximum))
                 fail();
-            operations.push({ operationId, method: method.toUpperCase(), path, locator, statuses, parameters: parameterList, designDrafts: designFor(parameterList), testCase: tc, expectedSource: 'document', executionAuthorized: false });
+            const body = op.requestBody === undefined ? null : deref(op.requestBody);
+            const requestMedia = media(body?.content);
+            const responseMedia = statuses.map(status => ({ status, media: media(deref(obj(op.responses)[status]).content) }));
+            operations.push({ servers: servers(op.servers ?? item.servers ?? root.servers ?? []), requestMedia, responseMedia, securityRequirements: security(op.security ?? root.security ?? []), operationId, method: method.toUpperCase(), path, locator, statuses, parameters: parameterList, designDrafts: designFor(parameterList), testCase: tc, expectedSource: 'document', executionAuthorized: false });
         }
     }
     if (!operations.length)
         fail();
-    return { kind: 'OpenApiDraftImport', sourceId, sourceDigest, sourceBytes: bytes.byteLength, openapi: root.openapi, apiVersion, importedAt, operations, executionAuthorized: false };
+    return { kind: 'OpenApiDraftImport', sourceId, sourceDigest, sourceBytes: bytes.byteLength, securitySchemes: schemes, openapi: root.openapi, apiVersion, importedAt, operations, executionAuthorized: false };
 }

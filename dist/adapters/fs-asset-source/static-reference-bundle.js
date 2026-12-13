@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { canonicalJson } from '../../core/assets/digest.js';
+import { compileStaticStyleTask } from '../../core/ui-reference/static-style-task.js';
 import { compileStaticUiContent } from '../../core/ui-reference/static-content.js';
 const deny = () => { throw Error('static-reference-bundle-rejected'); };
 const hash = (v) => 'sha256:' + createHash('sha256').update(v).digest('hex');
@@ -56,6 +57,7 @@ export function inspectStaticReferenceBundle(root, manifestBytes, expectedManife
     });
     if (!files.some(f => f.name === m.entry && f.kind === 'html'))
         return deny();
+    const sheets = new Map();
     let entryBytes;
     const seen = new Set();
     for (const f of files) {
@@ -82,6 +84,8 @@ export function inspectStaticReferenceBundle(root, manifestBytes, expectedManife
                 realpathSync.native(root) !== root || canonicalJson(privateParents(root, f.name, uid)) !== canonicalJson(parents) || hash(bytes) !== f.digest)
                 return deny();
             seen.add(before.dev + ':' + before.ino);
+            if (f.kind === 'css' && bytes.length <= 8192)
+                sheets.set(f.name, bytes);
             if (f.name === m.entry)
                 entryBytes = bytes;
         }
@@ -93,7 +97,7 @@ export function inspectStaticReferenceBundle(root, manifestBytes, expectedManife
         return deny();
     return { revision: m.revision, manifestDigest: expectedManifestDigest, files, totalBytes: total, entry: m.entry,
         // 只有显式受限的无属性、无链接纯文本片段才重新编译；原件字节永不返回给浏览器。
-        safeDraft: compilePlainFragment(entryBytes), rawRenderingAuthorized: false, evidenceAuthorized: false };
+        safeDraft: compilePlainFragment(entryBytes) ?? compileStaticStyleTask(m.entry, entryBytes, sheets), rawRenderingAuthorized: false, evidenceAuthorized: false };
 }
 function compilePlainFragment(bytes) {
     if (bytes.length > 32768)

@@ -14,13 +14,16 @@ AI 原生、可独立运行的企业级自动化测试基础设施。AI 负责�
 
 ```bash
 testops product-review worker --probe --json
+testops product-review resource-task --json
+testops product-review api-lab rooms normal --synthetic-only --json
+testops product-review api-dataset ./dataset.csv --format csv --json
 testops product-review openapi ./openapi.yaml --format yaml --source demo --json
 testops product-review defensive-design ./inventory.json --json
 testops product-review uat-preview ./uat.json --json
 testops regression-impact <base完整提交> <target完整提交> ./mapping.json --json
 ```
 
-这些入口只诊断、导入待审草案或读回材料。工作器诊断子进程不启动浏览器，不是受保护 Linux 工作器验收；OpenAPI 导入不联网、不触发 API 测试；安全样本只做离线核对；UAT 草案不表示用户签收。正式 UI 联合组合仍为 **0/15**。同一候选的工程与正式运行情况见源码仓库内的 `docs/alpha5-six-track-checkpoint.md`。
+这些入口只诊断、导入待审草案或读回材料。工作器诊断子进程不启动浏览器，不是受保护 Linux 工作器验收；OpenAPI 导入不联网、不触发 API 测试；安全样本只做离线核对；UAT 草案不表示用户签收。正式 UI 联合组合仍为 **0/15**。当轮工程验证及正式运行边界见源码仓库的 `docs/alpha5-product-runtime-checkpoint.md`。api-lab 只使用自建固定回环服务、仅 GET，不会分发正式任务或生成证据。
 
 ## 第一次安装：把这段话交给你的 AI
 

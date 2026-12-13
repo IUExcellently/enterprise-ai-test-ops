@@ -1,5 +1,6 @@
 import { canonicalJson, parseAssetBytes } from '../assets/index.js';
 import { digestTableBytes } from '../table-intake/review.js';
+import { projectFigmaDesignValues } from './figma-properties.js';
 import { prepareOfflineFigmaNodes } from './figma-offline.js';
 import { digestUiFidelityReference } from './fidelity.js';
 const safe = (x) => typeof x === 'string' && x.length > 0 && x.length <= 128 && !Array.from(x).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
@@ -33,22 +34,24 @@ export function proposeOfflineNodeMappings(bytes, pin, scope) {
     const root = read(read(read(read(doc.value).nodes)[pin.nodeId]).document);
     const supported = new Set(draft.nodes.map(n => n.nodeId));
     const converted = [];
-    function walk(n) {
+    const designValues = [];
+    function walk(n, parentId) {
         if (typeof n.id !== 'string' || !supported.has(n.id))
             return;
         const name = safe(n.name) ? n.name : null, componentId = typeof n.componentId === 'string' && /^\d{1,12}:\d{1,12}$/u.test(n.componentId) ? n.componentId : null;
         const candidates = elements.filter(e => e.accessibleName === name).map(e => e.id).sort();
         const aliasFields = isObj(n.boundVariables) ? Object.keys(n.boundVariables).sort() : [];
         const solidFill = !aliasFields.includes('fills') && Array.isArray(n.fills) && n.fills.length === 1 ? rgb(n.fills[0]) : null;
+        designValues.push({ nodeId: n.id, parentId, properties: projectFigmaDesignValues(n) });
         converted.push({ nodeId: n.id, name, componentId, layoutIntent: n.layoutMode === 'HORIZONTAL' ? 'row' : n.layoutMode === 'VERTICAL' ? 'column' : n.layoutMode === 'GRID' ? 'grid' : null,
             solidFill, aliasFields, candidates, status: candidates.length > 1 ? 'ambiguous' : candidates.length ? 'candidate' : 'unmapped', needsReview: true });
         if (Array.isArray(n.children))
             for (const child of n.children)
-                walk(read(child));
+                walk(read(child), n.id);
     }
-    walk(root);
+    walk(root, null);
     const contextDigest = hash({ page: scope.page, state: scope.state, renderDigest: scope.renderDigest, elements: [...elements].sort((a, b) => a.id < b.id ? -1 : 1) });
-    return { version: 1, source: pin, contextDigest, mappingDigest: hash([pin, contextDigest, converted]), converted, approved: false, formalGate: false };
+    return { version: 1, source: pin, contextDigest, mappingDigest: hash([pin, contextDigest, converted]), converted, designValues, designValuesDigest: hash([pin, contextDigest, designValues]), approved: false, formalGate: false };
 }
 /** 将人工选定的候选写入新的待签参考（不是审核签名）；沿用原参考签署与比较，不回写原资产。 */
 export function selectOfflineMappingDraft(input) {

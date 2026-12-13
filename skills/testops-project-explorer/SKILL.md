@@ -75,3 +75,9 @@ V3 合成计划按原生用例顺序表达操作和必要断言，现有 D 范�
 - `testops product-review defensive-design <文件> --json` 仅产出人工防护审查卡；`defensive-samples` 仅复核指定的离线合成样本。两者都不是自动探测或正式安全运行。未发现、未执行与未覆盖应分别记录。
 - 在获准仓库根目录用 `testops regression-impact` 对两份完整提交和人工维护的映射生成建议；未知影响保留人工确认，不自动触发回归或关闭缺陷。
 - `testops product-review uat-preview <文件> --json` 只检查验收材料。SIT 通过、UAT 草案、独立人工签收和发布决策不能互相代替。
+
+### Alpha.5 工程入口和正式停止点
+
+- `testops product-review api-dataset` 只读固定合成表格并保留源行。它不运行文件指定的接口或数据。实际自建合成 GET 工程对照仅使用 `product-review api-lab workorders|rooms normal|fault|recovery --synthetic-only` 的单一固定排列，不接受域名、凭证或自定义路径。输出工程结果，不是正式门禁。
+- `product-review defensive-cases` 从已授权清单导出原生待审手工用例，不做目标探测。不把离线结果与真实证据混用。
+- `regression-source` 通过两个已授权提交及显式源码清单生成待审建议。动态或未知依赖必须保留，不能据此自动派发或关闭缺陷。
