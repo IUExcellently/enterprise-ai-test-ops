@@ -1,0 +1,7 @@
+{
+  "id": "sample-catalog-read",
+  "steps": [
+    {"id": "list", "operation": "list", "needs": [], "argument": null, "expectStatus": 200, "assertions": [{"pointer": "/featured", "equals": "sample"}]},
+    {"id": "detail", "operation": "detail", "needs": ["list"], "argument": {"from": "list", "pointer": "/featured"}, "expectStatus": 200, "assertions": [{"pointer": "/available", "equals": true}]}
+  ]
+}

@@ -58,6 +58,29 @@ export function inspectWorkerHost() {
         reason: candidate ? 'external-isolation-unverified' : 'unsupported-host',
         runtime: 'isolated-browser', operations: ['status', 'cancel', 'submit'] };
 }
+// 工程处理器与 stdio 诊断共用同一字段、会话挑战和预算校验。
+export function decodeWorkerControl(bytes, session, challenge) {
+    if (bytes.length > 2048)
+        throw new Error('控制帧超限');
+    const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        throw new Error('控制帧格式错误');
+    const m = value;
+    const base = ['protocol', 'session', 'challenge', 'action'];
+    if (m.protocol !== v || m.session !== session || m.challenge !== challenge)
+        throw new Error('工作器身份或挑战不匹配');
+    if (m.action === 'submit') {
+        if (!fields(m, [...base, 'task', 'plan', 'permit', 'policy', 'target', 'timeoutMs']) ||
+            typeof m.task !== 'string' || !token.test(m.task) ||
+            !['plan', 'permit', 'policy'].every(k => typeof m[k] === 'string' && digest.test(m[k])) ||
+            m.target !== 'synthetic-personnel-search' || !Number.isSafeInteger(m.timeoutMs) ||
+            Number(m.timeoutMs) <= 0 || Number(m.timeoutMs) > 30_000)
+            throw new Error('任务范围或预算无效');
+    }
+    else if (!fields(m, base) || (m.action !== 'status' && m.action !== 'cancel'))
+        throw new Error('未识别的工作器操作');
+    return m;
+}
 export function createWorkerSession(now = Date.now) {
     const session = randomBytes(16).toString('hex');
     const challenge = randomBytes(16).toString('hex');
@@ -71,28 +94,12 @@ export function createWorkerSession(now = Date.now) {
             state = 'expired';
         if (state !== 'ready')
             throw new Error('工作器会话已结束');
-        if (bytes.length > 2048)
-            throw new Error('控制帧超限');
-        const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-        if (!value || typeof value !== 'object' || Array.isArray(value))
-            throw new Error('控制帧格式错误');
-        const m = value;
-        const base = ['protocol', 'session', 'challenge', 'action'];
-        if (m.protocol !== v || m.session !== session || m.challenge !== challenge)
-            throw new Error('工作器身份或挑战不匹配');
+        const m = decodeWorkerControl(bytes, session, challenge);
         if (m.action === 'submit') {
-            if (!fields(m, [...base, 'task', 'plan', 'permit', 'policy', 'target', 'timeoutMs']) ||
-                typeof m.task !== 'string' || !token.test(m.task) ||
-                !['plan', 'permit', 'policy'].every(k => typeof m[k] === 'string' && digest.test(m[k])) ||
-                m.target !== 'synthetic-personnel-search' || !Number.isSafeInteger(m.timeoutMs) ||
-                Number(m.timeoutMs) <= 0 || Number(m.timeoutMs) > 30_000)
-                throw new Error('任务范围或预算无效');
             // 即使所有摘要格式正确，也不能替代独立受信环境验证。
             state = 'blocked';
         }
         else {
-            if (!fields(m, base) || (m.action !== 'status' && m.action !== 'cancel'))
-                throw new Error('未识别的工作器操作');
             if (m.action === 'cancel')
                 state = 'cancelled';
         }

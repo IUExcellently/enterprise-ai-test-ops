@@ -1,5 +1,7 @@
 # 集中外部验收台账（暂缓，不阻断开发）
 
+独立合成 HTTP 与缓存防御已完成运行适配和正式接线，正式执行仍须另行批准；浏览器工作器已有宿主派发及采集实现，未实证隔离。详见 [本轮接续记录](alpha5-independent-http-checkpoint.md)。
+
 第三课程业务已由数据登记进入正式本机只读 HTTP；验收及边界见源码仓库 `docs/alpha5-registered-catalog-checkpoint.md`。
 
 固定正式只读 API 矩阵已完成 6/6；边界和本轮结果见 `docs/alpha5-formal-api-matrix-checkpoint.md`。

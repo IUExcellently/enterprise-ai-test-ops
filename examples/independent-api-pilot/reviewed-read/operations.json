@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "sample-catalog",
+  "operations": [
+    {
+      "id": "list",
+      "input": null,
+      "fields": {"/featured": {"values": ["sample"]}},
+      "routes": [{"argument": null, "path": "/synthetic/catalog"}]
+    },
+    {
+      "id": "detail",
+      "input": {"values": ["sample"]},
+      "fields": {"/available": {"values": [true, false]}},
+      "routes": [{"argument": "sample", "path": "/synthetic/items/sample"}]
+    }
+  ]
+}

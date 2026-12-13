@@ -56,18 +56,9 @@ export function inspectWorkerHost() {
     runtime: 'isolated-browser', operations: ['status', 'cancel', 'submit'] };
 }
 
-export function createWorkerSession(now: () => number = Date.now) {
-  const session = randomBytes(16).toString('hex');
-  const challenge = randomBytes(16).toString('hex');
-  const deadline = now() + 30_000;
-  let state: State = 'ready';
-  let remaining = 16;
-  const response = () => ({ protocol: v, session, state, formalReady: false as const, consumedPermit: false as const,
-    nativeRun: null, evidenceCount: 0 as const, cleanup: 'nothing-started' });
-  function exchange(bytes: Buffer) {
-    if (state === 'ready' && (now() >= deadline || remaining-- <= 0)) state = 'expired';
-    if (state !== 'ready') throw new Error('工作器会话已结束');
-    if (bytes.length > 2048) throw new Error('控制帧超限');
+// 工程处理器与 stdio 诊断共用同一字段、会话挑战和预算校验。
+export function decodeWorkerControl(bytes:Buffer,session:string,challenge:string){
+  if (bytes.length > 2048) throw new Error('控制帧超限');
     const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('控制帧格式错误');
     const m = value as Record<string, unknown>;
@@ -79,10 +70,26 @@ export function createWorkerSession(now: () => number = Date.now) {
           !['plan', 'permit', 'policy'].every(k => typeof m[k] === 'string' && digest.test(m[k])) ||
           m.target !== 'synthetic-personnel-search' || !Number.isSafeInteger(m.timeoutMs) ||
           Number(m.timeoutMs) <= 0 || Number(m.timeoutMs) > 30_000) throw new Error('任务范围或预算无效');
+    } else if (!fields(m,base)||(m.action!=='status'&&m.action!=='cancel')) throw new Error('未识别的工作器操作');
+    return m;
+}
+
+export function createWorkerSession(now: () => number = Date.now) {
+  const session = randomBytes(16).toString('hex');
+  const challenge = randomBytes(16).toString('hex');
+  const deadline = now() + 30_000;
+  let state: State = 'ready';
+  let remaining = 16;
+  const response = () => ({ protocol: v, session, state, formalReady: false as const, consumedPermit: false as const,
+    nativeRun: null, evidenceCount: 0 as const, cleanup: 'nothing-started' });
+  function exchange(bytes: Buffer) {
+    if (state === 'ready' && (now() >= deadline || remaining-- <= 0)) state = 'expired';
+    if (state !== 'ready') throw new Error('工作器会话已结束');
+    const m = decodeWorkerControl(bytes,session,challenge);
+    if (m.action === 'submit') {
       // 即使所有摘要格式正确，也不能替代独立受信环境验证。
       state = 'blocked';
     } else {
-      if (!fields(m, base) || (m.action !== 'status' && m.action !== 'cancel')) throw new Error('未识别的工作器操作');
       if (m.action === 'cancel') state = 'cancelled';
     }
     return response();
