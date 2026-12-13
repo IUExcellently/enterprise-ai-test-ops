@@ -5,7 +5,7 @@ import { scanAssetPath } from '../../adapters/fs-asset-source/index.js';
 import { assess } from '../../core/assessment/model.js';
 import { withTableBatchSession } from '../../adapters/fs-run-store/table-batch-session.js';
 import { prepareSyntheticDispatchPermit } from '../../adapters/playwright/reviewed-dispatch.js';
-import { canonicalJson, indexAssets, parseAssetBytes } from '../../core/assets/index.js';
+import { canonicalJson, indexAssets, isValidAssetId, parseAssetBytes } from '../../core/assets/index.js';
 import { explicitScopePublicTrust } from '../../core/project-scope-review/detached.js';
 import { assertLiveIndependentDispatchApproval } from '../../core/project-scope-review/stage-e-approval.js';
 import { createTableBatch, inspectTableBatch } from '../../core/table-batch/index.js';
@@ -66,11 +66,21 @@ export function prepareReviewedDispatchBatch(batch, root, trust, now = Date.now(
             permitDigest: hash({ message: permit.message, signature: runtime.signature }), policy: a.evidencePolicyDigest, gatePin: a.gate.pin,
             output: a.runs, ledger: spec.ledgerDirectory, mode: spec.mode };
     });
+    const omitted = batch.excluded ?? [], uniqueCases = new Set(rows.map(r => r.id));
+    if (!Array.isArray(omitted) || omitted.length + rows.length > 16)
+        return deny('excluded-scope');
+    const excluded = omitted.map((ref) => {
+        if (!ref || Object.keys(ref).sort().join(',') !== 'digest,id,version' || !isValidAssetId('TestCase', ref.id) ||
+            !Number.isSafeInteger(ref.version) || ref.version < 1 || ref.version > 1e8 || !/^sha256:[a-f0-9]{64}$/u.test(ref.digest) || uniqueCases.has(ref.id))
+            return deny('excluded-scope');
+        uniqueCases.add(ref.id);
+        return { id: ref.id, version: ref.version, digest: ref.digest };
+    });
     if (batch.maxUnits > rows.reduce((n, r) => n + r.units, 0))
         deny('units');
     const message = { purpose: 'owned-reviewed-serial-batch-v1', batchId: batch.batchId, root, reviewerId: trust.reviewerId,
         keyDigest: digestTableBytes(explicitScopePublicTrust(trust).key.export({ format: 'der', type: 'spki' })),
-        deadlineMs: batch.deadlineMs, maxCases: batch.maxCases, maxUnits: batch.maxUnits, rows };
+        deadlineMs: batch.deadlineMs, maxCases: batch.maxCases, maxUnits: batch.maxUnits, rows, ...(excluded.length ? { excluded } : {}) };
     const plan = { reviewDigest: hash(message), maxCases: batch.maxCases, maxUnits: batch.maxUnits,
         cases: rows.map(({ id, dependsOn, units }) => ({ id, dependsOn, units })) };
     createTableBatch(plan);
@@ -80,7 +90,7 @@ export function prepareReviewedDispatchBatch(batch, root, trust, now = Date.now(
 export async function superviseReviewedDispatchBatch(batch, root, signature, trust, mode, expectedHead) {
     if (mode !== 'create' && mode !== 'resume' || mode === 'resume' && !expectedHead || mode === 'create' && expectedHead !== undefined)
         deny('head-required');
-    const request = { ...batch, entries: batch.entries.map(e => ({ ...e, input: { ...e.input }, dependsOn: [...e.dependsOn], runtime: { ...e.runtime,
+    const request = { ...batch, ...(batch.excluded ? { excluded: batch.excluded.map(x => ({ ...x })) } : {}), entries: batch.entries.map(e => ({ ...e, input: { ...e.input }, dependsOn: [...e.dependsOn], runtime: { ...e.runtime,
                 spec: { ...e.runtime.spec }, window: { ...e.runtime.window }, trust: { ...e.runtime.trust }, planBytes: Buffer.from(e.runtime.planBytes) } })) };
     trust = { ...trust };
     const { message, plan, signingBytesBase64 } = prepareReviewedDispatchBatch(request, root, trust);
@@ -173,7 +183,10 @@ export async function superviseReviewedDispatchBatch(batch, root, signature, tru
                     expectations: merge.bindings.filter(b => b.stepId === q.stepId).map(b => b.expectationId + '@' + b.revision).join('；') })) };
         });
         const report = validateReviewedBatchReport({ version: 1, kind: 'reviewed-synthetic-batch-report', batchId: binding.batchId,
-            ledgerHead: view.head, gate, budget: view.budget, cases });
+            ledgerHead: view.head, gate, budget: view.budget, cases: [...cases, ...(message.excluded ?? []).map(pin => ({
+                    caseId: pin.id, caseVersion: pin.version, assetDigest: pin.digest, planDigest: null, status: 'Skipped', reason: 'explicit-excluded',
+                    reservedRunId: null, runId: null, caseGate: null, evidenceId: null, evidenceDigest: null, candidateIds: [], browser: null, viewport: null, assertions: [],
+                }))] });
         return { head: view.head, rows: view.rows, history: view.history, budget: view.budget, interruption: view.interruption,
             gate, report, reportDigest: encodeReviewedBatchReport(report).digest, productionTrustEstablished: false };
     });

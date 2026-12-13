@@ -11,7 +11,7 @@ import {courseTarget} from '../../adapters/playwright/reviewed-dispatch-assets.j
 import {runBoundedOptionSession,type SessionFrame} from '../../adapters/playwright/synthetic-bounded-option.js';
 import {buildBlackboxGraph} from '../../core/project-blackbox-graph/index.js';
 import {saveExplorerArtifact} from '../../adapters/project-explorer/storage.js';
-import {createAssetId} from '../../core/assets/index.js';
+import {contentDigest,createAssetId} from '../../core/assets/index.js';
 import {observeAndSaveSyntheticLoopback} from './project-explore-loopback.js';
 import {assembleReviewedDispatchRun} from './reviewed-dispatch-run.js';
 import {prepareReviewedDispatchBatch,superviseReviewedDispatchBatch,type DispatchBatch} from './reviewed-dispatch-batch.js';
@@ -69,11 +69,16 @@ it.skipIf(!enabled)('四个已审合成原生用例：正常、故障、依赖�
       const signature=permit.sign(prepareSyntheticDispatchPermit(approval,planBytes,spec,permit.trust,window,now));
       return {input,dependsOn:i===2?['tc-dispatch-fault']:[],runtime:{approval,planBytes,spec,window,signature,trust:permit.trust}};
     });
-    const batch:DispatchBatch={batchId:'dispatch-batch',entries,maxCases:4,maxUnits:22,deadlineMs:now+90000};
+    const excludedAsset={...entries[0]!.input.merge.caseDraft,id:'tc-reviewed-out-of-scope'};
+    const excludedFile=join(dir,'excluded-draft.json'),excludedBytes=JSON.stringify(excludedAsset)+'\n';
+    writeFileSync(excludedFile,excludedBytes,{mode:0o600,flag:'wx'});
+    const batch:DispatchBatch={batchId:'dispatch-batch',entries,maxCases:4,maxUnits:22,deadlineMs:now+90000,
+      excluded:[{id:excludedAsset.id,version:excludedAsset.version,digest:contentDigest(excludedAsset)}]};
     expect(()=>prepareReviewedDispatchBatch(batch,root,permit.trust)).toThrow();
     const signed=batchSigner.sign(prepareReviewedDispatchBatch(batch,root,batchSigner.trust));
     await expect(superviseReviewedDispatchBatch({...batch,maxUnits:21},root,signed,batchSigner.trust,'create')).rejects.toThrow('signature');
     expect(readdirSync(root)).toHaveLength(0);expect(readdirSync(runs)).toHaveLength(0);
+    await expect(superviseReviewedDispatchBatch({...batch,excluded:[]},root,signed,batchSigner.trust,'create')).rejects.toThrow('signature');
     const view=await superviseReviewedDispatchBatch(batch,root,signed,batchSigner.trust,'create');
     expect(view.rows.map(v=>v.state)).toEqual(['passed','failed','dependency-blocked','passed']);
     expect(view.gate).toBe('blocked');
@@ -87,7 +92,7 @@ it.skipIf(!enabled)('四个已审合成原生用例：正常、故障、依赖�
     const exportFile=join(dir,'batch-projection.json'),source=encodeReviewedBatchReport(view.report);
     expect(source.digest).toBe(view.reportDigest);
     expect(resumed.reportDigest).toBe(view.reportDigest);
-    expect(view.report.cases.map(c=>[c.status,c.assertions.length])).toEqual([['Passed',4],['Failed',4],['Blocked',0],['Passed',3]]);
+    expect(view.report.cases.map(c=>[c.status,c.assertions.length])).toEqual([['Passed',4],['Failed',4],['Blocked',0],['Passed',3],['Skipped',0]]);
     writeFileSync(exportFile,source.bytes,{mode:0o600,flag:'wx'});
     const io={stdout:(_:string)=>{},stderr:(_:string)=>{}};
     for(const format of ['csv','html','xlsx']){
@@ -95,6 +100,9 @@ it.skipIf(!enabled)('四个已审合成原生用例：正常、故障、依赖�
     }
     expect(readFileSync(join(dir,'report.html'),'utf8')).toContain('必要断言失败');
     expect(readFileSync(join(dir,'report.csv'),'utf8')).toContain('依赖用例失败');
+    expect(readFileSync(join(dir,'report.csv'),'utf8')).toContain('已审范围显式排除');
+    expect(readFileSync(excludedFile,'utf8')).toBe(excludedBytes);
+    expect(view.report.cases[4]).toMatchObject({caseId:'tc-reviewed-out-of-scope',runId:null,reservedRunId:null,evidenceId:null});
     const book=readXlsx(readFileSync(join(dir,'report.xlsx')),true);
     expect(book.map(s=>s.name)).toEqual(['批次概览','用例与门禁','逐断言']);
     expect(book[2]?.rows).toHaveLength(12);

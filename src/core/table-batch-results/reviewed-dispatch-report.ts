@@ -7,7 +7,7 @@ export type ReviewedBatchReport={
   version:1;kind:'reviewed-synthetic-batch-report';batchId:string;ledgerHead:string;gate:'passed'|'blocked';
   budget:{consumedCases:number;remainingCases:number;consumedUnits:number;remainingUnits:number};
   cases:readonly {
-    caseId:string;caseVersion:number;planDigest:string;status:TestStatus;reason:string;
+    caseId:string;caseVersion:number;planDigest:string|null;assetDigest?:string;status:TestStatus;reason:string;
     reservedRunId:string|null;runId:string|null;caseGate:'passed'|'blocked'|null;
     evidenceId:string|null;evidenceDigest:string|null;candidateIds:readonly string[];
     browser:string|null;viewport:string|null;
@@ -38,15 +38,18 @@ export function validateReviewedBatchReport(value:unknown):ReviewedBatchReport{
     (m.gate!=='passed'&&m.gate!=='blocked')||!Object.values(budget).every(x=>bounded(x,2048))||
     !Array.isArray(m.cases)||m.cases.length<1||m.cases.length>16)return deny();
   const cases=new Set<string>(),runs=new Set<string>();
-  let reserved=0;
+  let reserved=0,eligible=0;
   for(const item of m.cases){
-    const c=exact(item,'assertions browser candidateIds caseGate caseId caseVersion evidenceDigest evidenceId planDigest reason reservedRunId runId status viewport');
+    const exclusion=object(item).reason==='explicit-excluded';
+    const fields='assertions browser candidateIds caseGate caseId caseVersion evidenceDigest evidenceId planDigest reason reservedRunId runId status viewport';
+    const c=exact(item,exclusion?'assertions assetDigest'+fields.slice('assertions'.length):fields);
     if(!id(c.caseId,'TestCase')||cases.has(c.caseId)||!bounded(c.caseVersion,1e8)||c.caseVersion===0||
-      !digest(c.planDigest)||!fullStatuses.includes(String(c.status))||!text(c.reason,128)||
+      (exclusion?c.planDigest!==null||!digest(c.assetDigest)||c.status!=='Skipped'||c.reservedRunId!==null||c.runId!==null:!digest(c.planDigest))||
+      !fullStatuses.includes(String(c.status))||!text(c.reason,128)||
       (c.reservedRunId!==null&&(!id(c.reservedRunId,'TestRun')||runs.has(c.reservedRunId)))||
       !Array.isArray(c.assertions)||c.assertions.length>64||!Array.isArray(c.candidateIds)||c.candidateIds.length>32||
       c.candidateIds.some(x=>!text(x,128)))return deny();
-    cases.add(c.caseId);
+    cases.add(c.caseId);if(!exclusion)eligible++;
     if(id(c.reservedRunId,'TestRun')){runs.add(c.reservedRunId);reserved++;}
     if(c.runId===null){
       if(c.assertions.length||c.evidenceId!==null||c.evidenceDigest!==null||c.caseGate!==null||c.candidateIds.length||
@@ -66,24 +69,25 @@ export function validateReviewedBatchReport(value:unknown):ReviewedBatchReport{
     const all=c.assertions.every(a=>object(a).passed===true);
     if(c.status!==(all?'Passed':'Failed')||c.caseGate!==(all?'passed':'blocked'))return deny();
   }
-  if(budget.consumedCases!==reserved||m.gate!==(m.cases.every(c=>object(c).status==='Passed')?'passed':'blocked'))return deny();
+  if(!eligible||budget.consumedCases!==reserved||m.gate!==(m.cases.every(c=>object(c).status==='Passed'||object(c).reason==='explicit-excluded')?'passed':'blocked'))return deny();
   return m as ReviewedBatchReport;
 }
 const labels:Record<string,string>={
-  'dependency-blocked':'依赖用例失败','budget-blocked':'批次预算不足','stopped':'因安全异常，后续未运行',
+  'explicit-excluded':'已审范围显式排除','dependency-blocked':'依赖用例失败','budget-blocked':'批次预算不足','stopped':'因安全异常，后续未运行',
   'indeterminate':'结果未核实，禁止重跑','safety-stop':'因安全异常暂停','pending':'未派发',
   'running':'已预留，结果未核实','failed':'必要断言失败','passed':'必要断言全部通过',
 };
 export function reviewedBatchReportTables(value:ReviewedBatchReport){
   const m=validateReviewedBatchReport(value);
   const overview=[
-    ['批次','账本链头','门禁','已消费用例','剩余用例预算','已消费单位','剩余单位预算'],
-    [m.batchId,m.ledgerHead,m.gate,m.budget.consumedCases,m.budget.remainingCases,m.budget.consumedUnits,m.budget.remainingUnits],
+    ['批次','账本链头','门禁','已消费用例','剩余用例预算','已消费单位','剩余单位预算','总用例','已批准纳入','显式排除'],
+    [m.batchId,m.ledgerHead,m.gate,m.budget.consumedCases,m.budget.remainingCases,m.budget.consumedUnits,m.budget.remainingUnits,m.cases.length,
+      m.cases.filter(c=>c.reason!=='explicit-excluded').length,m.cases.filter(c=>c.reason==='explicit-excluded').length],
   ];
   const cases=[
-    ['用例','版本','状态','原因','预留 Run','已确认 Run','用例门禁','候选缺陷','浏览器','视口','计划摘要','证据','证据摘要'],
+    ['用例','版本','状态','原因','预留 Run','已确认 Run','用例门禁','候选缺陷','浏览器','视口','计划或排除资产摘要','证据','证据摘要'],
     ...m.cases.map(c=>[c.caseId,c.caseVersion,c.status,labels[c.reason]??c.reason,c.reservedRunId??'',c.runId??'',c.caseGate??'',
-      c.candidateIds.join('；'),c.browser??'',c.viewport??'',c.planDigest,c.evidenceId??'',c.evidenceDigest??'']),
+      c.candidateIds.join('；'),c.browser??'',c.viewport??'',c.planDigest??c.assetDigest??'',c.evidenceId??'',c.evidenceDigest??'']),
   ];
   const assertions=[
     ['用例','版本','Run','步骤','操作','预期版本','断言','类型','预期值','实际值','断言状态','观测时间','证据'],
@@ -99,7 +103,7 @@ export function renderReviewedBatchReport(m:ReviewedBatchReport,format:ReviewedB
   const sheets=[{name:'批次概览',rows:overview},{name:'用例与门禁',rows:cases},{name:'逐断言',rows:assertions}];
   if(format==='xlsx')return writeResultWorkbookSheets(sheets);
   if(format==='csv'){
-    const head=['批次','批次门禁','用例','版本','状态','原因','预留 Run','已确认 Run','用例门禁','候选缺陷','浏览器','视口','计划摘要','证据','证据摘要',
+    const head=['批次','批次门禁','用例','版本','状态','原因','预留 Run','已确认 Run','用例门禁','候选缺陷','浏览器','视口','计划或排除资产摘要','证据','证据摘要',
       '步骤','操作','预期版本','断言','类型','预期值','实际值','断言状态','观测时间'];
     const rows=cases.slice(1).flatMap(c=>{
       const details=assertions.slice(1).filter(a=>a[0]===c[0]);

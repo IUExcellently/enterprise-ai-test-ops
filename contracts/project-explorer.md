@@ -162,3 +162,5 @@ V3 增加 `operations`，每步为 `{stepId, kind:'select-option', label, fromOp
 `project-explore browser-capability` 不接受 URL、用户配置或采集策略；只报告组件与已知阻断。V3 签署入口返回逐步审核视图，签署字节不变；审核视图没有任何运行权。固定合成批次使用内部受信监督器，不向普通宿主开放凭签名自行派发。
 
 V4 保留有序原生选择，增加布尔 `enabled` 断言；旧 V3 不能使用该新断言。固定合成 MCP 可显式启用 `--synthetic-session-only`，使用当前票据执行最多三步。报告转换入口只接符合契约的可信本地投影和独立摘要，转换成功不构成门禁放行或执行批准。
+
+合成人员候选模式显式使用 `--synthetic-personnel-only`，只允许从当前职能观测中选择已登记固定检索或清空；不支持任意输入。普通 CLI `reviewed-runtime` 只接托管方预登记的本机可信合成任务。只有已有私有连接凭据且托管方持独立批准，才可提交；连接凭据不能增加任务或签批。只读 `inspect` 不清锁、不授予恢复和重放。

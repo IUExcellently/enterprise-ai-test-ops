@@ -1,3 +1,4 @@
+import type {PersonnelFrame} from '../../adapters/playwright/synthetic-personnel-session.js';
 import type {SessionFrame} from '../../adapters/playwright/synthetic-bounded-option.js';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -119,5 +120,27 @@ it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!==
     expect(d).toMatchObject({generation:3,remaining:0,ticket:null,networkRequests:0,formal:false,executedTest:false,transitions:[
       {from:a.observationId,to:b.observationId},{from:b.observationId,to:c.observationId},{from:c.observationId} ]});
     expect(await choose(c.ticket!)).toMatchObject({result:{isError:true,content:[{text:'lab-budget-exhausted'}]}});
+  }finally{await mcp.close();}
+},40000);
+
+it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('构建后 stdio 人员候选：真实分支检索、失效、回退与预算耗尽',async()=>{
+  const mcp=wire('--synthetic-personnel-only');
+  try{
+    await mcp.start();
+    const list=await mcp.call('tools/list');
+    expect((list.result as {tools:{name:string}[]}).tools.map(t=>t.name)).toEqual(['observe_personnel','choose_personnel_candidate']);
+    const call=(name:string,args:object={})=>mcp.call('tools/call',{name,arguments:args});
+    const frame=(r:Record<string,unknown>)=>JSON.parse((r.result as {content:[{text:string}]}).content[0].text) as PersonnelFrame;
+    let current=frame(await call('observe_personnel'));
+    const ticket=current.candidates.find(c=>c.label==='无匹配')!.ticket;
+    expect(await call('choose_personnel_candidate',{...ticket,value:'任意输入'})).toMatchObject({result:{isError:true}});
+    const counts=[current.results.length];
+    for(const label of ['无匹配','清空查询','合成甲','清空查询']){
+      current=frame(await call('choose_personnel_candidate',current.candidates.find(c=>c.label===label)!.ticket));
+      counts.push(current.results.length);
+    }
+    expect(counts).toEqual([3,0,3,1,3]);
+    expect(current).toMatchObject({networkRequests:0,remaining:0,formal:false});
+    expect(await call('choose_personnel_candidate',ticket)).toMatchObject({result:{isError:true}});
   }finally{await mcp.close();}
 },40000);

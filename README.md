@@ -123,6 +123,9 @@ testops table-core-preflight ./input.json --json
 
 ## 项目探索与黑盒待审（Alpha.5 开发）
 
+由受信托管方以前台方式预注册固定合成任务后，安装包消费者可用 `testops reviewed-runtime health|submit|status <托管方提供的私有接入凭据.json>` 查询与提交。普通 CLI 不启动服务、不创建审批身份、不装后台服务，只支持同机同 UID 工程合成环境。若提交结果未知，不重发；由操作者独立核对原生 Run、许可账本和受理记录。
+
+
 已有受信合成批次投影可用 `testops reviewed-batch-report <快照.json> --digest <独立摘要> --format html|csv|xlsx` 转换，其中 XLSX 需要 `--out <新文件>`。这不是运行入口，不重开账本，不签名。批次内部派发仍需要受信宿主。
 
 

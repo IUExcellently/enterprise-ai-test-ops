@@ -45,6 +45,7 @@ const HELP_TEXT = (ctx) => [
     '  gate <run-dir> [--json]     对运行快照执行质量门禁',
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
     '  task-snapshot prepare|resume [--json]   建立或只读恢复待审核任务',
+    '  reviewed-runtime        查询或提交托管方已登记的本机合成任务',
     '  reviewed-batch-report    核对并导出已固定的合成批次投影，不执行',
     '  project-explore <操作>   只读索引、黑盒预审、生成用例与范围草案',
     '  review-bundle review.json [--json]   只读生成审核绑定摘要（不批准、不执行）',
@@ -98,6 +99,8 @@ export function runCli(argv, ctx, io, signal) {
         return runEvidenceRetention(argv.slice(1), io);
     if (argv[0] === 'task-snapshot')
         return runTaskSnapshot(argv.slice(1), io);
+    if (argv[0] === 'reviewed-runtime')
+        return import('./reviewed-runtime.js').then(m => m.runReviewedRuntime(argv.slice(1), io));
     if (argv[0] === 'reviewed-batch-report')
         return import('./reviewed-batch-report.js').then(m => m.runReviewedBatchReport(argv.slice(1), io));
     if (argv[0] === 'project-explore')
