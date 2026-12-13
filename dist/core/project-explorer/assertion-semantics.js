@@ -78,7 +78,18 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
     const message = { kind: 'assertion-semantics-review-v1', reviewerId, issuedAtMs, expiresAtMs, nonce, mergeDigest: merge.mergeDigest,
         packetId: merge.packetId, baseCaseDigest: merge.baseCaseDigest, caseId: merge.caseAssetId, caseVersion: merge.caseDraft.version,
         roleId: merge.roleId, targetId: merge.targetId, viewportId: merge.viewportId, planDigest: sha(planBytes), steps, missingStepIds: [...merge.missingStepIds], allMapped };
-    return { message, signingBytesBase64: Buffer.from(canonicalJson(message)).toString('base64') };
+    // 按原生步骤排列，不按映射行排列；此视图只解释签署原件，不写入历史回执或冒充运行观测。
+    const reviewView = ordered ? { kind: 'ordered-step-review-view', planDigest: message.planDigest,
+        caseId: message.caseId, caseVersion: message.caseVersion, executionAuthorized: false,
+        steps: operations.map((op, i) => {
+            const rows = steps.filter(s => s.stepId === op.stepId);
+            return { position: i + 1, stepId: op.stepId,
+                precondition: { kind: 'selected-option', label: op.label, expected: op.fromOption },
+                action: { kind: op.kind, label: op.label, option: op.option },
+                requirements: rows.map(row => ({ expectationId: row.expectationId, revision: row.revision, expected: row.expected,
+                    assertions: row.assertions.map(a => ({ ...a })), uncovered: [...row.uncovered] })) };
+        }) } : undefined;
+    return { message, signingBytesBase64: Buffer.from(canonicalJson(message)).toString('base64'), ...(reviewView ? { reviewView } : {}) };
 }
 export function verifyAssertionSemantics(merge, planBytes, mapping, receipt, trust, now) {
     if (!isRecomputedExpectationMerge(merge) || merge.verifiedAtMs !== now || !Number.isSafeInteger(now))

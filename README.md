@@ -123,6 +123,8 @@ testops table-core-preflight ./input.json --json
 
 ## 项目探索与黑盒待审（Alpha.5 开发）
 
+`testops project-explore browser-capability --json` 只读核对本机合成浏览器组件，不启动 Chrome、不联网；组件可读也不改变浏览器直连和生产运行的阻断。
+
 固定合成路线另有两个隔离的工程切片：独立 stdio MCP 只选择当前观察到的原生选项；有序 V3 计划能将两步选择和四项必要断言交给内部 Playwright Core。该运行必须核对实际构件并消费独立合成许可，结果使用原生 RunStore、逐断言证据和门禁。普通 CLI 不开放该运行，也不能用于任意 URL。Chrome 对此合成应用不发 HTTP 请求；真实域名、生产账户、外部模型和真实业务验收仍未开放。
 
 

@@ -17,7 +17,7 @@ function identity(reviewerId:string){
 }
 const nonce=()=>randomBytes(16).toString('hex');
 /** 工程测试专用签名者。两步设计均引用同一个真实可见转换，不虚构第二个探索动作。 */
-export function buildReviewedDispatch(checkpoint:BlackboxCheckpoint,graphId:string,executorDigest:string,now=Date.now()){
+export function buildReviewedDispatch(checkpoint:BlackboxCheckpoint,graphId:string,executorDigest:string,now=Date.now(),caseId="dispatch-choice"){
   const edge=checkpoint.edges[0],first=checkpoint.states.find(s=>s.stateId===edge?.from),last=checkpoint.states.find(s=>s.stateId===edge?.to);
   if(!edge||!first||!last||checkpoint.edges.length!==1||checkpoint.targetId!=='synthetic-loopback-dispatch'||
     edge.action!=='choose-option-dispatch-method'||!first.controls.includes('dispatch-method')||!first.facets.includes('field-hidden')||
@@ -25,7 +25,7 @@ export function buildReviewedDispatch(checkpoint:BlackboxCheckpoint,graphId:stri
   const roleId=first.roleId,viewportId=first.viewportId,targetId=checkpoint.targetId;
   const steps=[{id:'pickup',title:'选择自取',expected:'配送地点隐藏且非必填',flag:false,option:'自取'},
     {id:'delivery',title:'选择配送',expected:'配送地点显示且必填',flag:true,option:'配送'}];
-  const caseId='dispatch-choice',grouping={version:1,features:[{moduleId:'dispatch',featureId:'mode',anchors:[{stateId:first.stateId,controlId:'dispatch-method'}]}]};
+  const grouping={version:1,features:[{moduleId:'dispatch',featureId:'mode',anchors:[{stateId:first.stateId,controlId:'dispatch-method'}]}]};
   const draft=prepareExplorerCases(Buffer.from(JSON.stringify({version:1,sourceId:'DOC-1',
     sources:[{id:'origin',kind:'observation',locator:'state:'+first.stateId,digest:graphId}],
     features:[{id:'mode',module:'dispatch',title:'交接方式联动',sourceIds:['origin']}],

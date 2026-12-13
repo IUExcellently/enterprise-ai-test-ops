@@ -19,18 +19,28 @@ export function parseOrderedOperations(plan:unknown,stepIds:readonly string[]):O
   if(!Array.isArray(p.assertions)||p.assertions.length>64||typeof p.maxOperations!=='number'||!Number.isSafeInteger(p.maxOperations)||
     p.maxOperations<p.operations.length+p.assertions.length)return fail('budget');
   const covered=new Set<string>(),seenIds=new Set<string>();
+  const predicates=new Map<string,boolean>();
+  // 可访问名称匹配忽略连续空白；不能用同一控件的等价标签制造两项覆盖。
+  const controlKey=(label:string)=>label.replace(/ +/gu,' ');
   let last=-1;
   for(const raw of p.assertions){
     const a=record(raw);
     const index=typeof a.stepId==='string'?stepIds.indexOf(a.stepId):-1;
     if(index<0||index<last||typeof a.id!=='string'||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u.test(a.id))||seenIds.has(a.id)||
       !['visible','required'].includes(String(a.kind))||typeof a.expected!=='boolean')return fail('assertion');
-    name(a.label);seenIds.add(a.id);covered.add(stepIds[index]!);last=index;
+    const predicate=JSON.stringify([a.stepId,controlKey(name(a.label)),a.kind]);
+    if(predicates.has(predicate))return fail(predicates.get(predicate)===a.expected?'duplicate-predicate':'conflicting-predicate');
+    predicates.set(predicate,a.expected);seenIds.add(a.id);covered.add(stepIds[index]!);last=index;
   }
   if(covered.size!==stepIds.length)return fail('missing-assertion');
+  // 本版不能表达别的动作暗中改写选中值。前置与同一控件最近一次显式选择对不上时，回到待审。
+  const selected=new Map<string,string>();
   return p.operations.map((value,i)=>{
     const raw=record(value),keys=['stepId','kind','label','fromOption','option'];
     if(Object.keys(raw).length!==keys.length||keys.some(k=>!Object.hasOwn(raw,k))||raw.kind!=='select-option'||raw.stepId!==stepIds[i])return fail('operation');
-    return {stepId:stepIds[i]!,kind:'select-option',label:name(raw.label),fromOption:name(raw.fromOption),option:name(raw.option)};
+    const label=name(raw.label),key=controlKey(label),fromOption=name(raw.fromOption),option=name(raw.option);
+    if(selected.has(key)&&selected.get(key)!==fromOption)return fail('discontinuous-selection');
+    selected.set(key,option);
+    return {stepId:stepIds[i]!,kind:'select-option',label,fromOption,option};
   });
 }

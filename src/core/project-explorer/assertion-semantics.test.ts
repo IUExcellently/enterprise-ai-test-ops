@@ -95,3 +95,19 @@ it('V3 独立签名展示业务动作、顺序、选中前置及参数；V2 原�
   ])expect(()=>prepare(m,pack(broken),mapping,trust.reviewerId,100,130,'a'.repeat(32))).toThrow();
   expect(verifyMapping(m,bytes,mapping,signed(),trust,120).steps[0]).not.toHaveProperty('operation');
 });
+it('V3 逐步视图保留人工缺口与前置；倒排映射不会颠倒业务顺序，不改变签署协议',()=>{
+  const operations=m.caseDraft.steps.map(s=>({stepId:s.id,kind:'select-option',label:'交接方式',fromOption:'自取',option:'自取'}));
+  const raw=Buffer.from(JSON.stringify({...plan,version:3,operations,maxOperations:operations.length+assertions.length}));
+  const map=structuredClone(mapping);
+  map.steps.reverse();
+  map.steps.find(x=>x.stepId==='second')!.uncovered.push('人工确认文本语义');
+  const prep=prepare(m,raw,map,trust.reviewerId,100,130,'a'.repeat(32));
+  expect(prep.reviewView?.steps.map(s=>s.stepId)).toEqual(['first','second','third']);
+  expect(prep.reviewView?.steps[1]).toMatchObject({position:2,precondition:{kind:'selected-option',label:'交接方式',expected:'自取'},
+    action:{kind:'select-option',label:'交接方式',option:'自取'},requirements:[{expectationId:'exp-second',uncovered:['人工确认文本语义'],
+      assertions:[{kind:'visible'},{kind:'required'}]}]});
+  expect(prep.reviewView?.planDigest).toBe(prep.message.planDigest);
+  expect(prep.message.allMapped).toBe(false);
+  expect(prep.message).not.toHaveProperty('reviewView');
+  expect(prepare(m,bytes,mapping,trust.reviewerId,100,130,'a'.repeat(32))).not.toHaveProperty('reviewView');
+});

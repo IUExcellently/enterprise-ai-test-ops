@@ -20,6 +20,16 @@ const call=(root:string,args:string[])=>JSON.parse(execFileSync(process.execPath
 const text=(x:unknown)=>typeof x==='string'?x:'';
 const sha='sha256:'+'b'.repeat(64);
 const write=(root:string,file:string,value:unknown)=>writeFileSync(join(root,file),JSON.stringify(value));
+it('真实 CLI 探测本机组件但不开放浏览器直连或接受目标',()=>{
+  const p=fixture();
+  try{
+    expect(call(p,['browser-capability'])).toMatchObject({kind:'browser-capability',authorization:'not-granted',executed:false,
+      data:{directHttp:{status:'blocked'},browserStarted:false,networkRequests:0,executionAuthorized:false}});
+    expect(()=>call(p,['browser-capability','http://127.0.0.1:9/'])).toThrow();
+    expect(()=>call(p,['browser-capability','--save'])).toThrow();
+    expect(readdirSync(p)).toEqual([]);
+  }finally{rmSync(p,{recursive:true,force:true});}
+},20000);
 it('真实 CLI 按源码索引，不记录命令内容；落盘后跨进程增量并拒绝篡改',()=>{
   const p=fixture();
   try{

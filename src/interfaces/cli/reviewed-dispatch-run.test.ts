@@ -1,4 +1,4 @@
-import {generateKeyPairSync,randomBytes,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomBytes,sign} from 'node:crypto';
 import {cpSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,6 +10,7 @@ import {assess} from '../../core/assessment/model.js';
 import {createAssetId} from '../../core/assets/index.js';
 import {resumeBlackboxGraph} from '../../core/project-blackbox-graph/index.js';
 import {observeAndSaveSyntheticLoopback} from './project-explore-loopback.js';
+import {readReviewedDispatchClosure,type ReviewedDispatchClosureExpectation} from './reviewed-dispatch-closure.js';
 import {assembleReviewedDispatchRun,runReviewedDispatchInStore} from './reviewed-dispatch-run.js';
 import {buildReviewedDispatch} from './__fixtures__/reviewed-dispatch-approvals.js';
 
@@ -63,7 +64,14 @@ it.skipIf(!enabled)('由同一真实 A 图、原生用例和计划贯通正常�
       expect(readFileSync(file)).toEqual(frozen);
       expect(completed.assessment.valid).toBe(true);
       expect(completed.report).toContain(completed.runId);
-      output.push({completed,file,frozen});
+      const expectation:ReviewedDispatchClosureExpectation={runId:completed.runId,casePin:completed.record.testCase,
+        assertions:initial.plan.assertions,contextDigest,planDigest:approval.planDigest,executorDigest:approval.executorDigest,
+        stageEApprovalDigest:approval.approvalDigest};
+      const readback=readReviewedDispatchClosure(runsDirectory,expectation);
+      expect(readback).toMatchObject({outcome:mode==='fault'?'failed':'passed',gate:mode==='fault'?'blocked':'passed'});
+      expect(readback.assertions).toHaveLength(4);
+      expect(()=>readReviewedDispatchClosure(runsDirectory,{...expectation,stageEApprovalDigest:'sha256:'+'0'.repeat(64)})).toThrow();
+      output.push({completed,file,frozen,expectation});
     }
     expect(readdirSync(runsDirectory)).toHaveLength(3);
     expect(output.map(x=>x.completed.record.status)).toEqual(['Passed','Failed','Passed']);
@@ -81,13 +89,26 @@ it.skipIf(!enabled)('由同一真实 A 图、原生用例和计划贯通正常�
     expect(observed.observations).toHaveLength(4);
     expect(observed).toMatchObject({networkRequests:0,viewport:{width:1280,height:720,dpr:1}});
     // 仅移除本次临时合成副本中的证据，证明现有门禁不会把缺证当通过。
-    const recovery=output[2]!.completed;
-    const incomplete=join(dir,'deliberately-incomplete-' + recovery.runId);
+    const recovery=output[2]!.completed, recoveryExpectation=output[2]!.expectation;
+    const copyRoot=join(dir,'incomplete-synthetic');
+    mkdirSync(copyRoot,{mode:0o700});
+    const incomplete=join(copyRoot,recovery.runId);
     cpSync(recovery.dir,incomplete,{recursive:true,errorOnExist:true,force:false});
     try{
       const [leaf]=readdirSync(join(incomplete,'evidence'));
-      rmSync(join(incomplete,'evidence',leaf!));
+      const entry=join(incomplete,'evidence',leaf!);
+      const ev=JSON.parse(readFileSync(entry,'utf8')) as {location:{path:string};digest:string;size:number};
+      const evidenceFile=join(incomplete,ev.location.path);
+      const raw=JSON.parse(readFileSync(evidenceFile,'utf8')) as {observations:{actual:boolean;passed:boolean}[]};
+      raw.observations[0]!.actual=!raw.observations[0]!.actual;
+      raw.observations[0]!.passed=false;
+      const modified=Buffer.from(JSON.stringify(raw));
+      writeFileSync(evidenceFile,modified);
+      writeFileSync(entry,JSON.stringify({...ev,digest:'sha256:'+createHash('sha256').update(modified).digest('hex'),size:modified.length}));
+      expect(()=>readReviewedDispatchClosure(copyRoot,recoveryExpectation)).toThrow();
+      rmSync(entry);
       expect(assess(scanAssetPath(incomplete)).gate.outcome).toBe('blocked');
+      expect(()=>readReviewedDispatchClosure(copyRoot,recoveryExpectation)).toThrow();
     }finally{rmSync(incomplete,{recursive:true,force:true});}
     if(process.env.TESTOPS_REVIEWED_DISPATCH_KEEP==='1'){
       for(const {completed} of output)writeFileSync(join(completed.dir,'report.html'),completed.report,{mode:0o600,flag:'wx'});
