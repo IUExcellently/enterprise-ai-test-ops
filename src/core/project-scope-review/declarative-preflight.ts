@@ -1,0 +1,66 @@
+import {isRecomputedExpectationMerge} from '../project-explorer/expectation-merge.js';
+import {canonicalJson} from '../assets/digest.js';
+import {parseAssetBytes} from '../assets/parse.js';
+import {digestTableBytes} from '../table-intake/review.js';
+import {prepareProjectScope,verifyProjectScopeReview,type ProjectScopeTrust} from './index.js';
+
+function fail(reason:string):never {throw Error('declarative-preflight-'+reason);}
+function object(v:unknown,keys?:string):Record<string,unknown>{
+  if(!v||typeof v!=='object'||Array.isArray(v))return fail('shape');
+  if(keys&&Object.keys(v).sort().join(' ')!==keys.split(' ').sort().join(' '))return fail('shape');
+  // 比较键数与逐键存在性；键名中的空格不能冒充两个合法键。
+  if(keys&&!keys.split(' ').every(k=>Object.hasOwn(v,k)))return fail('shape');
+  return v as Record<string,unknown>;
+}
+function list(v:unknown):unknown[]{return Array.isArray(v)&&v.length<=64?v:fail('list');}
+function identifier(v:unknown){return typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u.test(v)?v:fail('identifier');}
+function within(v:unknown,max:number){return typeof v==='number'&&Number.isSafeInteger(v)&&v>0&&v<=max?v:fail('budget');}
+function hash(v:unknown){return digestTableBytes(Buffer.from(canonicalJson(v)));}
+
+/** merge 仅允许调用方在同一进程通过原始资产、回执和独立链头重建；自报摘要不构成来源认证。 */
+export function inspectDeclarativePreflight(prepared:ReturnType<typeof prepareProjectScope>,scopeReceipt:Uint8Array,
+  trust:ProjectScopeTrust,actualPlan:Uint8Array,expectedPlanDigest:string,merge:unknown,now:number){
+  const review=verifyProjectScopeReview(prepared,scopeReceipt,trust,now);
+  const scope=prepareProjectScope(prepared.packetDigest,prepared.knownCaseIds,prepared.scope).scope;
+  if(!(actualPlan instanceof Uint8Array)||!actualPlan.byteLength||actualPlan.byteLength>65536)return fail('plan-bytes');
+  const bytes=Buffer.from(actualPlan);
+  if(digestTableBytes(bytes)!==expectedPlanDigest)return fail('plan-bytes');
+  const parsed=parseAssetBytes(bytes,'declarative-plan.json','json');
+  if(!parsed.ok)return fail('plan-json');
+  const p=object(parsed.value,'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
+  if(!isRecomputedExpectationMerge(merge))return fail('merge-provenance');
+  const {verifiedAtMs,mergeDigest,...body}=object(merge);
+  if(verifiedAtMs!==now||mergeDigest!==hash(body)||p.mergeDigest!==mergeDigest||body.kind!=='merged-assertion-draft'||
+    body.reviewStatus!=='draft-only'||list(body.missingStepIds).length)return fail('merge');
+  const caseId=identifier(p.caseId),roleId=identifier(p.roleId),targetId=identifier(p.targetId),viewportId=identifier(p.viewportId);
+  const draft=object(body.caseDraft);
+  if(p.version!==1||p.packetId!==prepared.packetDigest||p.packetId!==body.packetId||body.caseAssetId!=='tc-'+caseId||
+    draft.id!==body.caseAssetId||typeof body.baseVersion!=='number'||!Number.isSafeInteger(body.baseVersion)||body.baseVersion<1||
+    draft.version!==body.baseVersion+1||p.caseVersion!==draft.version)return fail('case');
+  if(!scope.includedCases.includes(caseId)||!scope.roles.includes(roleId)||!scope.targets.includes(targetId)||
+    !scope.operations.includes('assert')||scope.forbiddenOperations.includes('assert')||
+    [scope.moduleIds,scope.pageIds,scope.priorities,scope.testTypes,scope.accountRefs,scope.apiRefs].some(f=>f.length)||
+    (scope.devices.length&&!scope.devices.includes(viewportId)))return fail('scope');
+  if(list(p.evidence).length||canonicalJson(list(p.stopConditions).map(identifier).sort())!==canonicalJson(scope.stopConditions))return fail('boundaries');
+  const budget=within(p.maxOperations,scope.maxOperations);within(p.maxDurationMs,scope.maxDurationMs);
+  const assertions=list(p.assertions),steps=list(draft.steps),bindings=list(body.bindings).map(b=>object(b));
+  if(!steps.length||steps.length!==assertions.length||new Set(bindings.map(b=>b.stepId)).size!==steps.length||steps.length>budget)return fail('coverage');
+  const visited=new Set<string>();
+  for(const [i,s] of steps.entries()){
+    const step=object(s),a=object(assertions[i],'stepId kind locator expected'),id=identifier(a.stepId);
+    const bound=bindings.filter(b=>b.stepId===id);
+    if(id!==step.id||visited.has(id)||!bound.length)return fail('coverage');
+    visited.add(id);
+    for(const b of bound){
+    const o=object(b.originalObservation);
+    if(b.stepAction!==step.action||b.expected!==step.expected||typeof step.expected!=='string'||!step.expected.trim()||
+      o.roleId!==roleId||o.targetId!==targetId||o.viewportId!==viewportId)return fail('binding');
+    }
+    const l=object(a.locator,'by value');
+    if(a.kind!=='visible'||a.expected!==true||l.by!=='test-id'||typeof l.value!=='string'||!(/^[a-z][a-z0-9-]{0,63}$/u.test(l.value)))return fail('assertion');
+  }
+  const binding={scopeDigest:review.scopeDigest,scopeReceiptDigest:review.receiptDigest,packetId:prepared.packetDigest,mergeDigest,planDigest:expectedPlanDigest};
+  return {...binding,preflightDigest:hash(binding),caseId,caseVersion:p.caseVersion,assertionCount:visited.size,stage:'E-preflight-only',
+    admission:'review-required',businessAssertionEquivalence:'requires-independent-review',locatorVerification:'not-observed',
+    independentStageEApproval:'not-granted',executionAuthorization:'not-granted',executionAuthorized:false,evidenceAuthorization:'not-granted',networkRequests:0,executed:false};
+}
