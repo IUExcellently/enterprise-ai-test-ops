@@ -9,6 +9,8 @@ import { readReviewFile } from './review-bundle.js';
 const help = [
     '用法：',
     '  testops product-review api-lab <workorders|rooms> <normal|fault|recovery> --synthetic-only [--json]',
+    '  testops product-review web-graph <合成语义快照.json> [--json]',
+    '  testops product-review cache-policy <合成配置.json> [--json]',
     '  testops product-review web-draft <合成语义快照.json> [--json]',
     '  testops product-review asset-policy <本地锁文件.json> <防御配置声明.json> [--json]',
     '  testops product-review resource-task [--json]',
@@ -64,6 +66,35 @@ export function runProductReview(argv, io, signal) {
             }
             catch {
                 emit({ outcome: 'engineering-run-failed', formalRunId: null, qualityGate: 'not-assessed' });
+                return ExitCode.Failure;
+            }
+        });
+    }
+    if (command === 'web-graph' && input && args.positionals.length === 2) {
+        return import('../../core/project-explorer/observed-transition-graph.js').then(({ buildObservedTransitionGraph }) => {
+            try {
+                emit(buildObservedTransitionGraph(readReviewFile(input, 65536)));
+                return ExitCode.Success;
+            }
+            catch {
+                emit({ outcome: 'invalid-observations', executionAuthorized: false });
+                return ExitCode.Failure;
+            }
+        });
+    }
+    if (command === 'cache-policy' && input && args.positionals.length === 2) {
+        return import('../../core/defensive-review/cache-policy.js').then(({ evaluateDefensiveCachePolicy }) => {
+            try {
+                const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readReviewFile(input, 4096)));
+                if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).sort().join(' ') !== 'cacheControl classification')
+                    throw Error('invalid-policy-input');
+                const value = raw;
+                const result = evaluateDefensiveCachePolicy(value.classification, value.cacheControl);
+                emit(result);
+                return result.verdict === 'conforms' ? ExitCode.Success : ExitCode.Failure;
+            }
+            catch {
+                emit({ outcome: 'invalid-policy-input', formalEvidence: false });
                 return ExitCode.Failure;
             }
         });

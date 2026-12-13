@@ -1,18 +1,14 @@
 import {createHash} from 'node:crypto';
 import {closeSync,fsyncSync,openSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {scanAssetPath} from '../../adapters/fs-asset-source/index.js';
-import {assess} from '../../core/assessment/model.js';
+import {readNativeApiClosure} from './native-api-readback.js';
 import type {UiAuthority,UiSignatures} from './formal-ui-permit.js';
 import {executeNativeOwnedApi,prepareNativeOwnedApi,verifyNativeOwnedApi,type NativeOwnedApiScope} from './native-owned-api.js';
 import {startRegisteredLocalRuntime} from './reviewed-runtime.js';
 
 function readActualResult(dir:string, scope:NativeOwnedApiScope) {
-  const a=assess(scanAssetPath(dir));
-  if(!a.valid||a.run.id!==scope.runId||a.run.state!=='completed'||a.rows.length!==1)throw Error('native-api-closure-rejected');
-  const row=a.rows[0];
-  if(!row||row.caseId!==scope.caseId||row.evidence.length!==1||row.evidence[0]?.type!=='other'||
-     !((row.status==='Passed'&&a.gate.outcome==='passed')||(row.status==='Failed'&&a.gate.outcome==='blocked')))throw Error('native-api-closure-rejected');
+  const {assessment:a,row}=readNativeApiClosure(dir,scope.runId,scope.caseId);
+  if(!((row.status==='Passed'&&a.gate.outcome==='passed')||(row.status==='Failed'&&a.gate.outcome==='blocked')))throw Error('native-api-closure-rejected');
   return {state:'completed' as const,runId:scope.runId,gate:a.gate.outcome,status:row.status};
 }
 

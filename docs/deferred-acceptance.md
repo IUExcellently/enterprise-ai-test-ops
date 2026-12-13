@@ -1,5 +1,7 @@
 # 集中外部验收台账（暂缓，不阻断开发）
 
+固定正式只读 API 矩阵已完成 6/6；边界和本轮结果见 `docs/alpha5-formal-api-matrix-checkpoint.md`。
+
 首次已安装消费者合成只读 API 正式运行和 63 项接续见源码仓库 `docs/alpha5-native-api-consumer-checkpoint.md`。
 
 五主线本轮验证边界、消费者入口及 24 项接续情况见 `docs/alpha5-product-runtime-checkpoint.md`。
