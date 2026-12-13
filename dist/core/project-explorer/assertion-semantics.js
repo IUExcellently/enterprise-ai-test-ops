@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { parseOrderedOperations } from './declarative-operations.js';
+import { acceptsBooleanPredicate, parseOrderedOperations } from './declarative-operations.js';
 import { canonicalJson } from '../assets/digest.js';
 import { parseAssetBytes } from '../assets/parse.js';
 import { isRecomputedExpectationMerge } from './expectation-merge.js';
@@ -33,7 +33,8 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
     const parsed = parseAssetBytes(planBytes, 'plan.json', 'json');
     if (!parsed.ok)
         return fail('plan-json');
-    const ordered = parsed.value?.version === 3;
+    const version = parsed.value?.version;
+    const ordered = version === 3 || version === 4;
     const p = obj(parsed.value, (ordered ? 'operations ' : '') + 'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
     if ((p.version !== 2 && !ordered) || p.packetId !== merge.packetId || p.mergeDigest !== merge.mergeDigest || !id(p.caseId) || 'tc-' + String(p.caseId) !== merge.caseAssetId ||
         p.caseVersion !== merge.caseDraft.version || p.roleId !== merge.roleId || p.targetId !== merge.targetId || p.viewportId !== merge.viewportId ||
@@ -43,7 +44,7 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
     const items = new Map();
     for (const raw of p.assertions) {
         const a = obj(raw, 'id stepId kind label expected');
-        if (!id(a.id) || !id(a.stepId) || !['visible', 'required'].includes(String(a.kind)) || !desc(a.label, 120) || typeof a.expected !== 'boolean' || items.has(String(a.id)))
+        if (!id(a.id) || !id(a.stepId) || !acceptsBooleanPredicate(p.version, a.kind) || !desc(a.label, 120) || typeof a.expected !== 'boolean' || items.has(String(a.id)))
             return fail('plan-assertion');
         items.set(String(a.id), a);
     }

@@ -18,19 +18,20 @@ function identity(reviewerId:string){
 const nonce=()=>randomBytes(16).toString('hex');
 /** 工程测试专用签名者。两步设计均引用同一个真实可见转换，不虚构第二个探索动作。 */
 export function buildReviewedDispatch(checkpoint:BlackboxCheckpoint,graphId:string,executorDigest:string,now=Date.now(),caseId="dispatch-choice"){
+  const course=checkpoint.targetId==='synthetic-training-session',method=course?'training-method':'dispatch-method',selector=course?'参加方式':'交接方式',field=course?'座位号':'配送地点';
   const edge=checkpoint.edges[0],first=checkpoint.states.find(s=>s.stateId===edge?.from),last=checkpoint.states.find(s=>s.stateId===edge?.to);
-  if(!edge||!first||!last||checkpoint.edges.length!==1||checkpoint.targetId!=='synthetic-loopback-dispatch'||
-    edge.action!=='choose-option-dispatch-method'||!first.controls.includes('dispatch-method')||!first.facets.includes('field-hidden')||
+  if(!edge||!first||!last||checkpoint.edges.length!==1||(!course&&checkpoint.targetId!=='synthetic-loopback-dispatch')||
+    edge.action!=='choose-option-'+method||!first.controls.includes(method)||!first.facets.includes('field-hidden')||
     !first.facets.includes('field-optional')||!last.facets.includes('field-visible')||!last.facets.includes('field-required'))throw Error('dispatch-fixture-graph');
   const roleId=first.roleId,viewportId=first.viewportId,targetId=checkpoint.targetId;
-  const steps=[{id:'pickup',title:'选择自取',expected:'配送地点隐藏且非必填',flag:false,option:'自取'},
+  const steps=course?[{id:'onsite',title:'选择到场',expected:'座位号显示、必填且可用',flag:true,option:'到场'}]:[{id:'pickup',title:'选择自取',expected:'配送地点隐藏且非必填',flag:false,option:'自取'},
     {id:'delivery',title:'选择配送',expected:'配送地点显示且必填',flag:true,option:'配送'}];
-  const grouping={version:1,features:[{moduleId:'dispatch',featureId:'mode',anchors:[{stateId:first.stateId,controlId:'dispatch-method'}]}]};
+  const grouping={version:1,features:[{moduleId:'dispatch',featureId:'mode',anchors:[{stateId:first.stateId,controlId:method}]}]};
   const draft=prepareExplorerCases(Buffer.from(JSON.stringify({version:1,sourceId:'DOC-1',
     sources:[{id:'origin',kind:'observation',locator:'state:'+first.stateId,digest:graphId}],
-    features:[{id:'mode',module:'dispatch',title:'交接方式联动',sourceIds:['origin']}],
+    features:[{id:'mode',module:'dispatch',title:selector+'联动',sourceIds:['origin']}],
     claims:steps.map(s=>({id:'check-'+s.id,featureId:'mode',subject:s.title,statement:s.expected,sourceId:'origin'})),
-    cases:[{id:caseId,featureId:'mode',title:'交接方式联动',testType:'ui',category:'functional',priority:'high',roleIds:[roleId],viewportIds:[viewportId],
+    cases:[{id:caseId,featureId:'mode',title:selector+'联动',testType:'ui',category:'functional',priority:'high',roleIds:[roleId],viewportIds:[viewportId],
       steps:steps.map(s=>({id:s.id,action:s.title,claimId:'check-'+s.id}))}]})),new Date(now).toISOString());
   const data={packet:draft.packet,basis:{kind:'state-graph',id:graphId},assets:draft.entries.map(e=>({path:e.path,value:JSON.parse(Buffer.from(e.bytes).toString()) as unknown}))};
   const packet={id:digestTableBytes(Buffer.from(canonicalJson({version:1,kind:'packet',data})+'\n')),data};
@@ -45,16 +46,17 @@ export function buildReviewedDispatch(checkpoint:BlackboxCheckpoint,graphId:stri
     return {asset,history,trust:reviewer.principal,head};
   });
   const merge=mergeBusinessExpectations(packet,proofs,now);
-  const assertions=steps.flatMap(s=>(['visible','required'] as const).map(kind=>({id:s.id+'-'+kind,stepId:s.id,kind,label:'配送地点',expected:s.flag})));
-  const plan={version:3,packetId:packet.id,caseId,caseVersion:merge.caseDraft.version,mergeDigest:merge.mergeDigest,roleId,targetId,viewportId,
-    maxOperations:6,maxDurationMs:90000,evidence:['structured-observation'],stopConditions:['before-write'],
-    operations:steps.map(s=>({stepId:s.id,kind:'select-option' as const,label:'交接方式',fromOption:'自取',option:s.option})),assertions};
+  const assertions=steps.flatMap(s=>(course?['visible','required','enabled'] as const:['visible','required'] as const).map(kind=>({id:s.id+'-'+kind,stepId:s.id,kind,label:field,expected:s.flag})));
+  const budget=steps.length+assertions.length;
+  const plan={version:course?4:3,packetId:packet.id,caseId,caseVersion:merge.caseDraft.version,mergeDigest:merge.mergeDigest,roleId,targetId,viewportId,
+    maxOperations:budget,maxDurationMs:90000,evidence:['structured-observation'],stopConditions:['before-write'],
+    operations:steps.map(s=>({stepId:s.id,kind:'select-option' as const,label:selector,fromOption:course?'远程':'自取',option:s.option})),assertions};
   const planBytes=Buffer.from(JSON.stringify(plan)),map={version:1,steps:merge.bindings.map(bound=>({stepId:bound.stepId,expectationId:bound.expectationId,
-    uncovered:[],assertions:assertions.filter(a=>a.stepId===bound.stepId).map(({stepId:_stepId,...a})=>({...a,rationale:a.kind==='visible'?'独立检查可见性':'独立检查必填属性'}))}))};
+    uncovered:[],assertions:assertions.filter(a=>a.stepId===bound.stepId).map(({stepId:_stepId,...a})=>({...a,rationale:a.kind==='visible'?'独立检查可见性':a.kind==='enabled'?'独立检查可用性':'独立检查必填属性'}))}))};
   const sb=prepareAssertionSemantics(merge,planBytes,map,b.principal.reviewerId,now,now+90000,nonce());
   const semantics=verifyAssertionSemantics(merge,planBytes,map,{...sb.message,signature:b.attest(sb.message)},b.principal,now);
   const scope=prepareProjectScope(packet.id,[caseId],{includedCases:[caseId],excludedCases:[],roles:[roleId],targets:[targetId],devices:[viewportId],
-    operations:['assert','select'],forbiddenOperations:[],stopConditions:plan.stopConditions,evidence:plan.evidence,maxOperations:6,maxDurationMs:90000});
+    operations:['assert','select'],forbiddenOperations:[],stopConditions:plan.stopConditions,evidence:plan.evidence,maxOperations:budget,maxDurationMs:90000});
   const ds=projectScopeReviewMessage(scope,d.principal.reviewerId,now,now+90000,nonce());
   const receipt=Buffer.from(JSON.stringify({...ds,signature:d.attest(ds)})),scopeTrust={key:d.key,reviewerId:d.principal.reviewerId};
   const preflight=inspectDeclarativePreflight(scope,receipt,scopeTrust,planBytes,digestTableBytes(planBytes),merge,now);

@@ -1,3 +1,4 @@
+import type {SessionFrame} from '../../adapters/playwright/synthetic-bounded-option.js';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -94,3 +95,29 @@ it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!==
     expect(await tool('choose_observed_option',ticket)).toMatchObject({result:{isError:true}});
   }finally{await mcp.close();}
 },30000);
+
+it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('独立 stdio 在固定内存页面连续选择、回退；旧票据、超预算及任意地址均拒绝',async()=>{
+  const mcp=wire('--synthetic-session-only');
+  try{
+    await mcp.start();
+    const tool=(name:string,args:object={})=>mcp.call('tools/call',{name,arguments:args});
+    const frame=(r:Record<string,unknown>)=>JSON.parse((r.result as {content:[{text:string}]}).content[0].text) as SessionFrame;
+    expect(await tool('observe_option',{url:'https://example.invalid'})).toMatchObject({result:{isError:true}});
+    const a=frame(await tool('observe_option'));
+    expect(a).toMatchObject({generation:0,remaining:3,selectedLabel:'自取',visible:false,transitions:[]});
+    const choose=(t:object)=>tool('choose_observed_option',t);
+    expect(await choose({...a.ticket,sessionId:'other'})).toMatchObject({result:{isError:true}});
+    const [one,duplicate]=await Promise.all([choose(a.ticket!),choose(a.ticket!)]);
+    expect(duplicate).toMatchObject({result:{isError:true}});
+    const b=frame(one);
+    expect(b).toMatchObject({generation:1,remaining:2,visible:true,required:true,selectedLabel:'配送'});
+    const c=frame(await choose(b.ticket!));
+    expect(c).toMatchObject({stateId:a.stateId,generation:2,visible:false,required:false,selectedLabel:'自取'});
+    expect(c.observationId).not.toBe(a.observationId);
+    expect(await choose(a.ticket!)).toMatchObject({result:{isError:true}});
+    const d=frame(await choose(c.ticket!));
+    expect(d).toMatchObject({generation:3,remaining:0,ticket:null,networkRequests:0,formal:false,executedTest:false,transitions:[
+      {from:a.observationId,to:b.observationId},{from:b.observationId,to:c.observationId},{from:c.observationId} ]});
+    expect(await choose(c.ticket!)).toMatchObject({result:{isError:true,content:[{text:'lab-budget-exhausted'}]}});
+  }finally{await mcp.close();}
+},40000);

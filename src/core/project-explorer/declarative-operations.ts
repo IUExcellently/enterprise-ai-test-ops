@@ -1,7 +1,11 @@
-/** V3 操作只接受原生选择框及选项的公开标签；字段绝不解释为选择器或脚本。 */
+/** V3/V4 操作只接受原生选择框及选项的公开标签；字段绝不解释为选择器或脚本。 */
 export type OrderedSelectOperation = {
   stepId:string;kind:'select-option';label:string;fromOption:string;option:string;
 };
+/** 仅显式 V4 可检查启用态；不得借用新版谓词解释已签署的旧计划。 */
+export function acceptsBooleanPredicate(version:unknown,kind:unknown):boolean{
+  return kind==='visible'||kind==='required'||(version===4&&kind==='enabled');
+}
 function fail(reason:string):never{throw Error('declarative-operations-'+reason);}
 function record(value:unknown):Record<string,unknown>{
   if(value===null||typeof value!=='object'||Array.isArray(value))return fail('shape');
@@ -14,7 +18,7 @@ function name(value:unknown):string{
 /** 原生草案原顺序是权威；一个步骤先核验选中项，再选择，再观察该步全部必要断言。 */
 export function parseOrderedOperations(plan:unknown,stepIds:readonly string[]):OrderedSelectOperation[]{
   const p=record(plan);
-  if(p.version!==3||!Array.isArray(p.operations)||p.operations.length!==stepIds.length||!stepIds.length||stepIds.length>64||
+  if((p.version!==3&&p.version!==4)||!Array.isArray(p.operations)||p.operations.length!==stepIds.length||!stepIds.length||stepIds.length>64||
     stepIds.some(id=>!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u.test(id)))||new Set(stepIds).size!==stepIds.length)return fail('steps');
   if(!Array.isArray(p.assertions)||p.assertions.length>64||typeof p.maxOperations!=='number'||!Number.isSafeInteger(p.maxOperations)||
     p.maxOperations<p.operations.length+p.assertions.length)return fail('budget');
@@ -27,7 +31,7 @@ export function parseOrderedOperations(plan:unknown,stepIds:readonly string[]):O
     const a=record(raw);
     const index=typeof a.stepId==='string'?stepIds.indexOf(a.stepId):-1;
     if(index<0||index<last||typeof a.id!=='string'||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u.test(a.id))||seenIds.has(a.id)||
-      !['visible','required'].includes(String(a.kind))||typeof a.expected!=='boolean')return fail('assertion');
+      !acceptsBooleanPredicate(p.version,a.kind)||typeof a.expected!=='boolean')return fail('assertion');
     const predicate=JSON.stringify([a.stepId,controlKey(name(a.label)),a.kind]);
     if(predicates.has(predicate))return fail(predicates.get(predicate)===a.expected?'duplicate-predicate':'conflicting-predicate');
     predicates.set(predicate,a.expected);seenIds.add(a.id);covered.add(stepIds[index]!);last=index;

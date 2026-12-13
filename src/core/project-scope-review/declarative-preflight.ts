@@ -1,4 +1,4 @@
-import {parseOrderedOperations} from '../project-explorer/declarative-operations.js';
+import {acceptsBooleanPredicate,parseOrderedOperations} from '../project-explorer/declarative-operations.js';
 import {isRecomputedExpectationMerge} from '../project-explorer/expectation-merge.js';
 import {canonicalJson} from '../assets/digest.js';
 import {parseAssetBytes} from '../assets/parse.js';
@@ -34,7 +34,8 @@ export function inspectDeclarativePreflight(prepared:ReturnType<typeof preparePr
   if(digestTableBytes(bytes)!==expectedPlanDigest)return fail('plan-bytes');
   const parsed=parseAssetBytes(bytes,'declarative-plan.json','json');
   if(!parsed.ok)return fail('plan-json');
-  const ordered=(parsed.value as {version?:unknown}|null)?.version===3;
+  const version=(parsed.value as {version?:unknown}|null)?.version;
+  const ordered=version===3||version===4;
   const p=object(parsed.value,(ordered?'operations ':'')+'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
   if(!isRecomputedExpectationMerge(merge))return fail('merge-provenance');
   const {verifiedAtMs,mergeDigest,...body}=object(merge);
@@ -78,7 +79,7 @@ export function inspectDeclarativePreflight(prepared:ReturnType<typeof preparePr
       if(a.kind!=='visible'||a.expected!==true||l.by!=='test-id'||typeof l.value!=='string'||!(/^[a-z][a-z0-9-]{0,63}$/u.test(l.value)))return fail('assertion');
     }else{
       const aid=identifier(a.id);
-      if(assertionIds.has(aid)||(a.kind!=='visible'&&a.kind!=='required')||typeof a.expected!=='boolean'||
+      if(assertionIds.has(aid)||!acceptsBooleanPredicate(p.version,a.kind)||typeof a.expected!=='boolean'||
         typeof a.label!=='string'||a.label.length<1||a.label.length>80||a.label!==a.label.trim()||
         !/^[\p{L}\p{N} ()_-]+$/u.test(a.label))return fail('assertion');
       assertionIds.add(aid);
@@ -86,7 +87,7 @@ export function inspectDeclarativePreflight(prepared:ReturnType<typeof preparePr
   }
   if(visited.size!==steps.length)return fail('coverage');
   const binding={scopeDigest:review.scopeDigest,scopeReceiptDigest:review.receiptDigest,packetId:prepared.packetDigest,mergeDigest,planDigest:expectedPlanDigest};
-  const intent=p.version===2||ordered?{planVersion:ordered?3 as const:2 as const,targetId,roleId,viewportId,maxOperations:p.maxOperations,
+  const intent=p.version===2||ordered?{planVersion:ordered?version:2 as const,targetId,roleId,viewportId,maxOperations:p.maxOperations,
     maxDurationMs:p.maxDurationMs,stopConditions:scope.stopConditions,evidence,
     scopeReviewerId:review.reviewerId,scopeReviewerKeyDigest:digestTableBytes(trust.key.export({format:'der',type:'spki'})),
     scopeExpiresAtMs:review.expiresAtMs}:{};

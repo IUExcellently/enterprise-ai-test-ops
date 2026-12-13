@@ -5,7 +5,8 @@ import { createRequire } from 'node:module';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson } from '../../core/assets/digest.js';
-import { dispatchFixtureBytes } from './dispatch-fixture.js';
+import { oldTarget, reviewedFixtureBytes } from './reviewed-dispatch-assets.js';
+import {} from './dispatch-fixture.js';
 export const dispatchChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const dispatchWrapper = "#!/bin/sh\nexec /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network* (local ip \"*:*\") (remote ip \"*:*\") )' '" + dispatchChrome + "' \"$@\"\n";
 export const dispatchArgs = ['--disable-background-networking', '--disable-component-update', '--disable-sync'];
@@ -40,7 +41,7 @@ async function walk(root, match, prefix = '') {
     return result.sort();
 }
 /** 固定工程信任：读取实际源码或构建入口、Core 包、Node、Chrome 主组件及启动策略。不是生产系统信任根。 */
-export async function inspectReviewedDispatchExecutor(mode) {
+export async function inspectReviewedDispatchExecutor(mode, target = oldTarget) {
     if (process.platform !== 'darwin')
         throw Error('dispatch-macos-required');
     const here = fileURLToPath(import.meta.url), ext = extname(here);
@@ -60,9 +61,9 @@ export async function inspectReviewedDispatchExecutor(mode) {
         for (const file of await walk(join(chromeVersionDir, where), s => s.endsWith('.dylib') || s.includes('/Contents/MacOS/Google Chrome Helper') || s === 'chrome_crashpad_handler')) {
             await add('chrome/' + where + '/' + file, join(chromeVersionDir, where, file));
         }
-    const manifest = { version: 1, assetKind: ext === '.ts' ? 'source-engineering' : 'installed-js', mode, documentDigest: dispatchHash(dispatchFixtureBytes(mode)),
+    const manifest = { version: 1, assetKind: ext === '.ts' ? 'source-engineering' : 'installed-js', mode, documentDigest: dispatchHash(reviewedFixtureBytes(mode, target)),
         chromeVersion: basename(chromeVersionDir), components, policy: { wrapperDigest: dispatchHash(dispatchWrapper), args: dispatchArgs,
-            target: 'synthetic-loopback-dispatch', role: 'synthetic-guest', viewport: { width: 1280, height: 720, dpr: 1 }, evidence: 'structured-observation-only',
+            target, role: 'synthetic-guest', viewport: { width: 1280, height: 720, dpr: 1 }, evidence: 'structured-observation-only',
             frame: 'trusted-fixed-data-only', os: 'macos-deny-ip', untrustedPageSandbox: false, formalProduction: false } };
     return { executorDigest: dispatchHash(canonicalJson(manifest)), manifest };
 }

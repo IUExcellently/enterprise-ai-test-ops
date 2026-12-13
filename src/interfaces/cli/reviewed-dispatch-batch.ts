@@ -1,15 +1,18 @@
 import {verify} from 'node:crypto';
 import {lstatSync,realpathSync} from 'node:fs';
-import {sep} from 'node:path';
+import {join,sep} from 'node:path';
+import {scanAssetPath} from '../../adapters/fs-asset-source/index.js';
+import {assess} from '../../core/assessment/model.js';
 import {withTableBatchSession} from '../../adapters/fs-run-store/table-batch-session.js';
 import {prepareSyntheticDispatchPermit} from '../../adapters/playwright/reviewed-dispatch.js';
-import {canonicalJson} from '../../core/assets/index.js';
+import {canonicalJson,indexAssets,parseAssetBytes} from '../../core/assets/index.js';
 import {explicitScopePublicTrust} from '../../core/project-scope-review/detached.js';
 import {assertLiveIndependentDispatchApproval} from '../../core/project-scope-review/stage-e-approval.js';
 import {createTableBatch,inspectTableBatch} from '../../core/table-batch/index.js';
 import {createTableLedger,openTableLedger} from '../../core/table-batch/ledger.js';
 import {digestTableBytes} from '../../core/table-intake/review.js';
 import {assembleReviewedDispatchRun,runReviewedDispatchInStore,type DispatchRunInput} from './reviewed-dispatch-run.js';
+import {encodeReviewedBatchReport,validateReviewedBatchReport,type ReviewedBatchReport} from '../../core/table-batch-results/reviewed-dispatch-report.js';
 import {readReviewedDispatchClosure} from './reviewed-dispatch-closure.js';
 
 type Runtime=Parameters<typeof runReviewedDispatchInStore>[1];
@@ -33,7 +36,7 @@ export function prepareReviewedDispatchBatch(batch:DispatchBatch,root:string,tru
   privateRoot(root);
   if(!okId(batch.batchId)||!okId(trust.reviewerId)||!Array.isArray(batch.entries)||!batch.entries.length||batch.entries.length>16||
      !Number.isSafeInteger(batch.maxCases)||batch.maxCases<1||batch.maxCases>batch.entries.length||
-     !Number.isSafeInteger(batch.maxUnits)||batch.maxUnits<1||batch.maxUnits>6*batch.entries.length||
+     !Number.isSafeInteger(batch.maxUnits)||batch.maxUnits<1||batch.maxUnits>128*batch.entries.length||
      !Number.isSafeInteger(batch.deadlineMs)||batch.deadlineMs<=now||batch.deadlineMs-now>900000)deny('scope');
   const seen=new Set<string>(),approvals=new Set<string>();
   const rows=batch.entries.map((entry:DispatchBatch['entries'][number])=>{
@@ -51,10 +54,16 @@ export function prepareReviewedDispatchBatch(batch:DispatchBatch,root:string,tru
     attest(Buffer.from(permit.signingBytesBase64,'base64'),runtime.signature,runtime.trust);
     const expected={runId:spec.runId,casePin:a.test.pin,gatePin:a.gate.pin,window:{issuedAtMs:window.issuedAtMs,expiresAtMs:Math.min(window.expiresAtMs,batch.deadlineMs)},planDigest:approval.planDigest,executorDigest:approval.executorDigest,
       stageEApprovalDigest:approval.approvalDigest,contextDigest:a.contextDigest,assertions:a.plan.assertions};
-    return {id:a.test.pin.id,dependsOn:[...entry.dependsOn],units:6,expected,
+    const parsed=parseAssetBytes(a.planBytes,'approved-plan.json','json');
+    const raw=parsed.ok?parsed.value as {operations?:unknown}:undefined;
+    if(!raw||!Array.isArray(raw.operations)||!raw.operations.length)return deny('units');
+    const units=raw.operations.length+a.plan.assertions.length;
+    if(units>128)return deny('units');
+    return {id:a.test.pin.id,dependsOn:[...entry.dependsOn],units,expected,
       permitDigest:hash({message:permit.message,signature:runtime.signature}),policy:a.evidencePolicyDigest,gatePin:a.gate.pin,
       output:a.runs,ledger:spec.ledgerDirectory,mode:spec.mode};
   });
+  if(batch.maxUnits>rows.reduce((n,r)=>n+r.units,0))deny('units');
   const message={purpose:'owned-reviewed-serial-batch-v1',batchId:batch.batchId,root,reviewerId:trust.reviewerId,
     keyDigest:digestTableBytes(explicitScopePublicTrust(trust).key.export({format:'der',type:'spki'})),
     deadlineMs:batch.deadlineMs,maxCases:batch.maxCases,maxUnits:batch.maxUnits,rows};
@@ -83,13 +92,16 @@ export async function superviseReviewedDispatchBatch(batch:DispatchBatch,root:st
     let view=await ledger.read(expectedHead);
     if(view.interruption==='running')view=await ledger.recover(view.head);
     const verifyHistory=()=>{
+      const verified=new Map<string,ReturnType<typeof readReviewedDispatchClosure>>();
       for(const {event} of view.history){
         if(event.op!=='finish'||!event.proof)continue;
         const row=rows.find(r=>r.id===event.id)??deny('missing-case');
         const receipt=readReviewedDispatchClosure(row.output,row.expected);
         if(receipt.runId!==event.proof.runId||hash(receipt)!==event.proof.runDigest||receipt.outcome!==event.outcome||
           canonicalJson(event.proof.evidenceRefs)!==canonicalJson([receipt.evidenceId]))deny('prior-receipt-changed');
+        verified.set(row.id,receipt);
       }
+      return verified;
     };
     verifyHistory();
     while(!view.interruption){
@@ -113,8 +125,39 @@ export async function superviseReviewedDispatchBatch(batch:DispatchBatch,root:st
       // 发布账本失败不能当作执行异常重试；保留现场供下一次严格回读。
       view=await ledger.finish(reserved.head,row.id,receipt.outcome,{runId:receipt.runId,runDigest:hash(receipt),evidenceRefs:[receipt.evidenceId]});
     }
-    verifyHistory();
+    const verified=verifyHistory(),reserved=new Map(view.history.flatMap(({event})=>event.op==='reserve'?[[event.id,event.runId] as const]:[]));
+    const gate=view.rows.every(r=>r.state==='passed')?'passed' as const:'blocked' as const;
+    const cases=view.rows.map((r,i):ReviewedBatchReport['cases'][number]=>{
+      const row=rows[i]??deny('missing-case');
+      const base={caseId:r.id,caseVersion:row.expected.casePin.version,planDigest:row.expected.planDigest,
+        reservedRunId:reserved.get(r.id)??null,reason:r.state};
+      const receipt=verified.get(r.id);
+      if(!receipt)return {...base,status:r.state==='dependency-blocked'||r.state==='budget-blocked'||r.state==='safety-stop'||r.state==='stopped'?
+        'Blocked':r.state==='indeterminate'||r.state==='running'?'Error':'Not Run',runId:null,caseGate:null,evidenceId:null,
+        evidenceDigest:null,candidateIds:[],browser:null,viewport:null,assertions:[]};
+      const scan=scanAssetPath(join(row.output,receipt.runId)),native=assess(scan);
+      const manifest=indexAssets(scan).documents.find(x=>x.kind==='TestRun')?.document;
+      const nativeDigest=hash(scan.entries.map(entry=>({path:entry.path,digest:digestTableBytes(entry.bytes)}))
+        .sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0));
+      if(!native.valid||nativeDigest!==receipt.nativeDigest||manifest?.kind!=='TestRun')return deny('report-native-changed');
+      const cfg=manifest.configurations[0];
+      if(!cfg?.browser?.version||!cfg.viewport)return deny('report-browser-missing');
+      const merge=request.entries[i]?.input.merge??deny('report-case-missing');
+      const title=(stepId:string)=>{
+        const action=merge.caseDraft.steps.find(s=>s.id===stepId)?.action;
+        if(typeof action!=='string'||!action)return deny('report-step-missing');
+        return action;
+      };
+      return {...base,status:receipt.outcome==='passed'?'Passed':'Failed',runId:receipt.runId,caseGate:receipt.gate,
+        evidenceId:receipt.evidenceId,evidenceDigest:receipt.evidenceDigest,candidateIds:native.candidates.map(c=>c.id),
+        browser:cfg.browser.name+' '+cfg.browser.version,viewport:cfg.viewport.width+'×'+cfg.viewport.height+' CSS',
+        assertions:receipt.assertions.map(q=>({id:q.id,stepId:q.stepId,kind:q.kind,expected:q.expected,actual:q.actual,
+          passed:q.passed,observedAt:q.observedAt,step:title(q.stepId),
+          expectations:merge.bindings.filter(b=>b.stepId===q.stepId).map(b=>b.expectationId+'@'+b.revision).join('；')}))};
+    });
+    const report=validateReviewedBatchReport({version:1,kind:'reviewed-synthetic-batch-report',batchId:binding.batchId,
+      ledgerHead:view.head,gate,budget:view.budget,cases});
     return {head:view.head,rows:view.rows,history:view.history,budget:view.budget,interruption:view.interruption,
-      gate:view.rows.every(r=>r.state==='passed')?'passed' as const:'blocked' as const,productionTrustEstablished:false as const};
+      gate,report,reportDigest:encodeReviewedBatchReport(report).digest,productionTrustEstablished:false as const};
   });
 }

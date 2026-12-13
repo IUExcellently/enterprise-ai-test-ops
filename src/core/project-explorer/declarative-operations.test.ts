@@ -20,3 +20,13 @@ it('不同控件的同类断言与同一控件的不同谓词可并存，非相�
   const broken=operations.map((o,i)=>i===2?{...o,label:'交接  方式',fromOption:'自取'}:o);
   expect(()=>parseOrderedOperations({...plan,operations:broken},ids)).toThrow('discontinuous-selection');
 });
+
+it('仅 V4 接受有明确布尔预期的启用态，旧版、未知谓词及相互矛盾的预期均拒绝',()=>{
+  const first={...assertions[0]!,kind:'enabled',expected:false};
+  const v4={...plan,version:4,assertions:[first,...assertions.slice(1)]};
+  expect(parseOrderedOperations(v4,ids)).toEqual(operations);
+  for(const version of [2,3,5])expect(()=>parseOrderedOperations({...v4,version},ids)).toThrow();
+  for(const bad of [{...first,expected:'false'},{...first,kind:'clickable'}])
+    expect(()=>parseOrderedOperations({...v4,assertions:[bad,...assertions.slice(1)]},ids)).toThrow('assertion');
+  expect(()=>parseOrderedOperations({...v4,assertions:[first,{...first,id:'alternate',expected:true},...assertions.slice(1)]},ids)).toThrow('conflicting-predicate');
+});

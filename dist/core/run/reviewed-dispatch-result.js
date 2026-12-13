@@ -26,7 +26,7 @@ export function projectReviewedDispatchResult(input) {
             const fact = facts.get(a.id);
             if (!fact)
                 return [];
-            return [{ id: a.id, description: (a.kind === 'visible' ? '可见：' : '必填：') + a.label, expected: a.expected ? 'true' : 'false',
+            return [{ id: a.id, description: (a.kind === 'visible' ? '可见：' : a.kind === 'enabled' ? '可用：' : '必填：') + a.label, expected: a.expected ? 'true' : 'false',
                     actual: fact.actual ? 'true' : 'false', passed: fact.passed }];
         });
         const missing = assertions.length !== group.length || !group.length;

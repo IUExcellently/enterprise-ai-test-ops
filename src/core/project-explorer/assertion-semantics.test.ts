@@ -111,3 +111,16 @@ it('V3 逐步视图保留人工缺口与前置；倒排映射不会颠倒业务�
   expect(prep.message).not.toHaveProperty('reviewView');
   expect(prepare(m,bytes,mapping,trust.reviewerId,100,130,'a'.repeat(32))).not.toHaveProperty('reviewView');
 });
+it('V4 布尔启用态语义绑定精确谓词、真值、计划字节，不继承旧版回执',()=>{
+  const operations=m.caseDraft.steps.map(s=>({stepId:s.id,kind:'select-option',label:'主题',fromOption:'初始',option:'初始'}));
+  const convert=<T extends {kind:string;expected:boolean}>(a:T)=>a.kind==='required'?{...a,kind:'enabled',expected:false}:a;
+  const map={...mapping,steps:mapping.steps.map(s=>({...s,assertions:s.assertions.map(convert)}))};
+  const v4={...plan,version:4,operations,assertions:assertions.map(convert),evidence:['structured-observation'],maxOperations:9};
+  const raw=Buffer.from(JSON.stringify(v4));
+  const p=prepare(m,raw,map,trust.reviewerId,100,130,'a'.repeat(32));
+  const receipt={...p.message,signature:sign(null,Buffer.from(p.signingBytesBase64,'base64'),pair.privateKey).toString('base64url')};
+  expect(verifyMapping(m,raw,map,receipt,trust,120)).toMatchObject({allMapped:true,executed:0,executionAuthorization:'not-granted'});
+  expect(p.reviewView?.steps[0]?.requirements[0]?.assertions[1]).toMatchObject({kind:'enabled',expected:false});
+  expect(()=>prepare(m,Buffer.from(JSON.stringify({...v4,version:3})),map,trust.reviewerId,100,130,'a'.repeat(32))).toThrow();
+  expect(()=>verifyMapping(m,raw,map,signed(),trust,120)).toThrow();
+});

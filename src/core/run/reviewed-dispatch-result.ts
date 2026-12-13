@@ -1,7 +1,7 @@
 import type {ExecutionRecord,ExecutionStep,PinnedRef} from '../assets/index.js';
 
 export type DispatchAssertionSpec=Readonly<{
-  id:string;stepId:string;kind:'visible'|'required';label:string;expected:boolean;
+  id:string;stepId:string;kind:'visible'|'required'|'enabled';label:string;expected:boolean;
 }>;
 export type DispatchAssertionFact=DispatchAssertionSpec & Readonly<{
   actual:boolean;passed:boolean;observedAt:string;
@@ -36,7 +36,7 @@ export function projectReviewedDispatchResult(input:ResultInput):ExecutionRecord
     const group=input.expected.filter(a=>a.stepId===step.id);
     const assertions=group.flatMap(a=>{
       const fact=facts.get(a.id);if(!fact)return [];
-      return [{id:a.id,description:(a.kind==='visible'?'可见：':'必填：')+a.label,expected:a.expected?'true':'false',
+      return [{id:a.id,description:(a.kind==='visible'?'可见：':a.kind==='enabled'?'可用：':'必填：')+a.label,expected:a.expected?'true':'false',
         actual:fact.actual?'true':'false',passed:fact.passed}];
     });
     const missing=assertions.length!==group.length||!group.length;

@@ -1,4 +1,4 @@
-import { parseOrderedOperations } from '../project-explorer/declarative-operations.js';
+import { acceptsBooleanPredicate, parseOrderedOperations } from '../project-explorer/declarative-operations.js';
 import { isRecomputedExpectationMerge } from '../project-explorer/expectation-merge.js';
 import { canonicalJson } from '../assets/digest.js';
 import { parseAssetBytes } from '../assets/parse.js';
@@ -43,7 +43,8 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
     const parsed = parseAssetBytes(bytes, 'declarative-plan.json', 'json');
     if (!parsed.ok)
         return fail('plan-json');
-    const ordered = parsed.value?.version === 3;
+    const version = parsed.value?.version;
+    const ordered = version === 3 || version === 4;
     const p = object(parsed.value, (ordered ? 'operations ' : '') + 'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
     if (!isRecomputedExpectationMerge(merge))
         return fail('merge-provenance');
@@ -101,7 +102,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
         }
         else {
             const aid = identifier(a.id);
-            if (assertionIds.has(aid) || (a.kind !== 'visible' && a.kind !== 'required') || typeof a.expected !== 'boolean' ||
+            if (assertionIds.has(aid) || !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean' ||
                 typeof a.label !== 'string' || a.label.length < 1 || a.label.length > 80 || a.label !== a.label.trim() ||
                 !/^[\p{L}\p{N} ()_-]+$/u.test(a.label))
                 return fail('assertion');
@@ -111,7 +112,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
     if (visited.size !== steps.length)
         return fail('coverage');
     const binding = { scopeDigest: review.scopeDigest, scopeReceiptDigest: review.receiptDigest, packetId: prepared.packetDigest, mergeDigest, planDigest: expectedPlanDigest };
-    const intent = p.version === 2 || ordered ? { planVersion: ordered ? 3 : 2, targetId, roleId, viewportId, maxOperations: p.maxOperations,
+    const intent = p.version === 2 || ordered ? { planVersion: ordered ? version : 2, targetId, roleId, viewportId, maxOperations: p.maxOperations,
         maxDurationMs: p.maxDurationMs, stopConditions: scope.stopConditions, evidence,
         scopeReviewerId: review.reviewerId, scopeReviewerKeyDigest: digestTableBytes(trust.key.export({ format: 'der', type: 'spki' })),
         scopeExpiresAtMs: review.expiresAtMs } : {};

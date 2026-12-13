@@ -74,3 +74,16 @@ it('即便字节与摘要完全一致，静态投影仍不能代替现场复核�
   expect(()=>check({},structuredClone(m))).toThrow('provenance');
   expect(check().assertionCount).toBe(1);
 });
+it('V4 离线预检绑定启用态和计划版本，并继续要求选择权限及精确结构观测范围',()=>{
+  const s=prepareProjectScope(packetId,['case-menu'],{includedCases:['case-menu'],excludedCases:[],roles:['reader'],targets:['catalog'],
+    operations:['assert','select'],forbiddenOperations:[],stopConditions:['before-write'],evidence:['structured-observation'],maxOperations:2,maxDurationMs:450});
+  const sm=projectScopeReviewMessage(s,'operator',100,200,'b'.repeat(32));
+  const sr=Buffer.from(JSON.stringify({...sm,signature:sign(null,Buffer.from(canonicalJson(sm)),pair.privateKey).toString('base64url')}));
+  const revised={...plan,version:4,maxOperations:2,evidence:['structured-observation'],
+    operations:[{stepId:'first',kind:'select-option',label:'目录',fromOption:'默认',option:'其他'}],
+    assertions:[{id:'first-enabled',stepId:'first',kind:'enabled',label:'主题',expected:false}]};
+  const checkV=(version:number)=>{const raw=Buffer.from(JSON.stringify({...revised,version}));return inspectDeclarativePreflight(s,sr,trust,raw,digestTableBytes(raw),m,150);};
+  expect(checkV(4)).toMatchObject({planVersion:4,executionAuthorized:false,assertionCount:1,networkRequests:0});
+  expect(()=>checkV(3)).toThrow();
+  expect(()=>check(revised)).toThrow('scope-operation-evidence');
+});

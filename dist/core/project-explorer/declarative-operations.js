@@ -1,3 +1,7 @@
+/** 仅显式 V4 可检查启用态；不得借用新版谓词解释已签署的旧计划。 */
+export function acceptsBooleanPredicate(version, kind) {
+    return kind === 'visible' || kind === 'required' || (version === 4 && kind === 'enabled');
+}
 function fail(reason) { throw Error('declarative-operations-' + reason); }
 function record(value) {
     if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -12,7 +16,7 @@ function name(value) {
 /** 原生草案原顺序是权威；一个步骤先核验选中项，再选择，再观察该步全部必要断言。 */
 export function parseOrderedOperations(plan, stepIds) {
     const p = record(plan);
-    if (p.version !== 3 || !Array.isArray(p.operations) || p.operations.length !== stepIds.length || !stepIds.length || stepIds.length > 64 ||
+    if ((p.version !== 3 && p.version !== 4) || !Array.isArray(p.operations) || p.operations.length !== stepIds.length || !stepIds.length || stepIds.length > 64 ||
         stepIds.some(id => !(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u.test(id))) || new Set(stepIds).size !== stepIds.length)
         return fail('steps');
     if (!Array.isArray(p.assertions) || p.assertions.length > 64 || typeof p.maxOperations !== 'number' || !Number.isSafeInteger(p.maxOperations) ||
@@ -27,7 +31,7 @@ export function parseOrderedOperations(plan, stepIds) {
         const a = record(raw);
         const index = typeof a.stepId === 'string' ? stepIds.indexOf(a.stepId) : -1;
         if (index < 0 || index < last || typeof a.id !== 'string' || !(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u.test(a.id)) || seenIds.has(a.id) ||
-            !['visible', 'required'].includes(String(a.kind)) || typeof a.expected !== 'boolean')
+            !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean')
             return fail('assertion');
         const predicate = JSON.stringify([a.stepId, controlKey(name(a.label)), a.kind]);
         if (predicates.has(predicate))

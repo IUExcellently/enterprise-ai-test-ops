@@ -8,7 +8,8 @@ import { isValidAssetId } from '../../core/assets/ids.js';
 import { strictEvidenceDigest } from '../../core/strict-evidence/index.js';
 import { explicitScopePublicTrust } from '../../core/project-scope-review/detached.js';
 import { assertLiveIndependentDispatchApproval } from '../../core/project-scope-review/stage-e-approval.js';
-import { dispatchFixtureBytes } from './dispatch-fixture.js';
+import { courseTarget, oldTarget, reviewedFixtureBytes } from './reviewed-dispatch-assets.js';
+import {} from './dispatch-fixture.js';
 import { dispatchArgs, dispatchHash, dispatchWrapper, inspectReviewedDispatchExecutor } from './reviewed-dispatch-executor.js';
 export { inspectReviewedDispatchExecutor } from './reviewed-dispatch-executor.js';
 const bad = (why) => { throw Error('reviewed-dispatch-' + why); };
@@ -18,13 +19,27 @@ function planFor(approval, raw) {
         return bad('plan-bytes');
     // 上游已针对相同原始字节重验完整协议，此处再次收窄到执行器实际可以安全派发的一种夹具。
     const p = JSON.parse(Buffer.from(raw).toString('utf8'));
-    if (p.version !== 3 || p.targetId !== 'synthetic-loopback-dispatch' || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
+    if (![3, 4].includes(p.version) || !(p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
         !isValidAssetId('TestCase', 'tc-' + p.caseId) || !Number.isSafeInteger(p.caseVersion) || p.caseVersion < 1 ||
         !Array.isArray(p.evidence) || p.evidence.length !== 1 || p.evidence[0] !== 'structured-observation' ||
         !Number.isSafeInteger(p.maxDurationMs) || p.maxDurationMs < 1 || p.maxDurationMs > 90000 || !Number.isSafeInteger(p.maxOperations) ||
-        !Array.isArray(p.operations) || p.operations.length !== 2 || !Array.isArray(p.assertions) || p.assertions.length !== 4 ||
+        !Array.isArray(p.operations) || (p.version === 3 ? p.operations.length !== 2 : p.operations.length < 1 || p.operations.length > 24) || !Array.isArray(p.assertions) || (p.version === 3 ? p.assertions.length !== 4 : p.assertions.length < 1 || p.assertions.length > 64) ||
         p.operations.length + p.assertions.length > p.maxOperations)
         return bad('plan-scope');
+    if (p.version === 4) {
+        const steps = new Set(), ids = new Set();
+        for (const op of p.operations) {
+            if (!op || !op.stepId || steps.has(op.stepId) || op.kind !== 'select-option' || ![op.label, op.fromOption, op.option].every(x => typeof x === 'string' && x.trim() && x.length <= 128) || !p.assertions.some(a => a.stepId === op.stepId))
+                return bad('operation');
+            steps.add(op.stepId);
+        }
+        for (const a of p.assertions) {
+            if (!a || !steps.has(a.stepId) || !a.id || ids.has(a.id) || !['visible', 'required', 'enabled'].includes(a.kind) || typeof a.expected !== 'boolean' || typeof a.label !== 'string' || !a.label.trim() || a.label.length > 128)
+                return bad('assertion-coverage');
+            ids.add(a.id);
+        }
+        return p;
+    }
     const labels = ['自取', '配送'];
     let before = labels[0];
     const issued = new Set(), ids = new Set();
@@ -51,7 +66,7 @@ export function prepareSyntheticDispatchPermit(approval, planBytes, spec, trust,
         approvalDigest: approval.approvalDigest, planDigest: approval.planDigest, executorDigest: approval.executorDigest, caseId: 'tc-' + plan.caseId,
         caseVersion: plan.caseVersion, roleId: plan.roleId, targetId: plan.targetId, viewportId: plan.viewportId, runId: spec.runId,
         contextDigest: spec.contextDigest, evidencePolicyDigest: spec.evidencePolicyDigest, ledgerDigest: dispatchHash(spec.ledgerDirectory),
-        mode: spec.mode, documentDigest: dispatchHash(dispatchFixtureBytes(spec.mode)), maxDurationMs: plan.maxDurationMs, maxOperations: plan.maxOperations };
+        mode: spec.mode, documentDigest: dispatchHash(reviewedFixtureBytes(spec.mode, plan.targetId)), maxDurationMs: plan.maxDurationMs, maxOperations: plan.maxOperations };
     return { message, signingBytesBase64: Buffer.from(canonicalJson(message)).toString('base64') };
 }
 async function reserve(path, key, record) {
@@ -100,7 +115,7 @@ export async function runReviewedSyntheticDispatch(input) {
     const sig = Buffer.from(input.signature, 'base64url');
     if (sig.length !== 64 || sig.toString('base64url') !== input.signature || !verify(null, Buffer.from(signingBytesBase64, 'base64'), explicitScopePublicTrust(trust).key, sig))
         return bad('permit-signature');
-    const p = planFor(approval, raw), executor = await inspectReviewedDispatchExecutor(spec.mode);
+    const p = planFor(approval, raw), executor = await inspectReviewedDispatchExecutor(spec.mode, p.targetId);
     if (executor.executorDigest !== message.executorDigest)
         return bad('component-drift');
     const permitDigest = dispatchHash(canonicalJson({ message, sig: input.signature }));
@@ -136,7 +151,7 @@ export async function runReviewedSyntheticDispatch(input) {
             const page = await context.newPage();
             context.on('page', popup => { violations++; void popup.close().catch(() => { }); });
             page.on('download', d => { violations++; void d.cancel().catch(() => { }); });
-            const url = 'data:text/html;base64,' + dispatchFixtureBytes(spec.mode).toString('base64');
+            const url = 'data:text/html;base64,' + reviewedFixtureBytes(spec.mode, p.targetId).toString('base64');
             await page.goto(url, { waitUntil: 'load', timeout: remaining() });
             const viewport = await page.evaluate(() => { const w = globalThis; return { width: w.innerWidth, height: w.innerHeight, dpr: w.devicePixelRatio }; });
             if (viewport.width !== 1280 || viewport.height !== 720 || viewport.dpr !== 1)
@@ -147,21 +162,21 @@ export async function runReviewedSyntheticDispatch(input) {
                 if (violations || page.url() !== url)
                     return bad('boundary');
                 const control = page.getByLabel(op.label, { exact: true });
-                if (await control.count() !== 1 || await control.inputValue({ timeout: remaining() }) !== op.fromOption)
+                if (await control.count() !== 1 || !await control.isVisible() || !await control.isEnabled() || await control.locator('option:checked').textContent({ timeout: remaining() }) !== op.fromOption || await control.getByRole('option', { name: op.option, exact: true }).count() !== 1)
                     return bad('precondition');
                 await control.selectOption({ label: op.option }, { timeout: remaining() });
-                if (await control.inputValue({ timeout: remaining() }) !== op.option)
+                if (await control.locator('option:checked').textContent({ timeout: remaining() }) !== op.option)
                     return bad('selection');
                 for (const a of p.assertions.filter(x => x.stepId === op.stepId)) {
                     remaining();
                     const target = page.getByLabel(a.label, { exact: true });
                     if (await target.count() !== 1)
                         return bad('field');
-                    const actual = a.kind === 'visible' ? await target.isVisible() : (await target.getAttribute('required', { timeout: remaining() })) !== null;
+                    const actual = a.kind === 'visible' ? await target.isVisible() : a.kind === 'enabled' ? await target.isEnabled() : (await target.getAttribute('required', { timeout: remaining() })) !== null;
                     assertions.push({ ...a, actual, passed: actual === a.expected, observedAt: new Date().toISOString() });
                 }
             }
-            if (violations || page.url() !== url || assertions.length !== 4)
+            if (violations || page.url() !== url || assertions.length !== p.assertions.length)
                 return bad('incomplete');
             remaining();
             const result = { runId: spec.runId, mode: spec.mode, caseId: message.caseId, caseVersion: p.caseVersion, planDigest: message.planDigest,

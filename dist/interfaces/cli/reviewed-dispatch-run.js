@@ -35,7 +35,7 @@ export function assembleReviewedDispatchRun(input, proof) {
     if (!parsed.ok || hash(planBytes) !== proof.approval.planDigest || proof.approval.mergeDigest !== input.merge.mergeDigest)
         return deny();
     const plan = parsed.value;
-    if (plan.version !== 3 || 'tc-' + plan.caseId !== input.merge.caseAssetId || plan.caseVersion !== input.merge.caseDraft.version ||
+    if (![3, 4].includes(plan.version) || 'tc-' + plan.caseId !== input.merge.caseAssetId || plan.caseVersion !== input.merge.caseDraft.version ||
         !Array.isArray(plan.assertions) || !Number.isSafeInteger(plan.maxDurationMs))
         return deny();
     const scan = scanAssetPath(assets), collection = indexAssets(scan);
@@ -81,7 +81,7 @@ export async function runReviewedDispatchInStore(input, runtime) {
         return deny();
     const runId = runtime.spec.runId, configId = viewport.id, manifestPath = runId + '.json';
     const startedAt = new Date().toISOString();
-    const manifest = { schemaVersion: 1, kind: 'TestRun', id: runId, title: '受信合成交接方式', purpose: 'formal', state: 'running',
+    const manifest = { schemaVersion: 1, kind: 'TestRun', id: runId, title: a.plan.version === 3 ? '受信合成交接方式' : '受信合成选择计划', purpose: 'formal', state: 'running',
         createdAt: startedAt, startedAt, recordedBy: reviewedDispatchActor, trigger: { type: 'manual', by: reviewedDispatchActor },
         environment: { id: 'trusted-synthetic', name: '仅本机禁网合成文档' },
         configurations: [{ id: configId, browser: { name: 'chromium' }, os: { name: platform(), version: release() + ' ' + arch() },
