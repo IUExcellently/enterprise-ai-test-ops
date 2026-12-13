@@ -5,6 +5,7 @@ import {parseArgs} from 'node:util';
 import {captureStaticUiContentReference,captureUiFidelityLab,captureUiFidelityReference} from '../../adapters/playwright/ui-fidelity-lab.js';
 import {canonicalJson,createAssetId,parseAssetBytes} from '../../core/assets/index.js';
 import {explicitScopePublicTrust} from '../../core/project-scope-review/detached.js';
+import {proposeOfflineNodeMappings} from '../../core/ui-reference/figma-mapping.js';
 import {prepareOfflineFigmaNodes,prepareOfflineFigmaReference} from '../../core/ui-reference/figma-offline.js';
 import {compareUiFidelity,digestUiFidelityReference,uiFidelityReviewBytes} from '../../core/ui-reference/fidelity.js';
 import {projectFidelityLabReport,renderFidelityLabReport,type LabFormat} from '../../core/ui-reference/fidelity-report.js';
@@ -16,9 +17,10 @@ const HELP=[
   '用法：testops ui-fidelity-lab prepare <desktop|tablet|mobile> [--reviewer <审核人标识>] [--pixels]',
   '      testops ui-fidelity-lab compare <normal|fault|recovery> <desktop|tablet|mobile> --approval <文件> --public-key <文件>',
   '          [--format json|html|csv|xlsx] [--out <新文件>] [--pixels]',
-  '      testops ui-fidelity-lab static-bundle <私有平目录绝对路径> <清单.json> --digest <独立固定摘要>',
+  '      testops ui-fidelity-lab static-bundle <私有资源目录绝对路径> <清单.json> --digest <独立固定摘要>',
   '      testops ui-fidelity-lab static-draft <无脚本清单.json> <desktop|tablet|mobile> --digest <固定摘要>',
   '      testops ui-fidelity-lab figma-draft <本地节点.json> --digest <sha256:摘要> --file-key <标识> --node-id <节点> --revision <版本> [--context <本地上下文.json>]',
+  '      testops ui-fidelity-lab figma-map <本地节点.json> <页面摘要.json> --digest <节点文件摘要> --scope-digest <页面摘要文件摘要> --file-key <标识> --node-id <节点> --revision <版本>',
   '仅内置离线合成、参考审批和工程差异；不会授予正式执行、采证或门禁。'
 ].join('\n')+'\n';
 const mode=(x:unknown)=>x==='normal'||x==='fault'||x==='recovery';
@@ -39,7 +41,7 @@ export async function runUiFidelityLab(argv:readonly string[],io:CliIo,signal?:A
   try{
     a=parseArgs({args:[...argv],allowPositionals:true,options:{help:{type:'boolean',short:'h'},pixels:{type:'boolean'},reviewer:{type:'string'},
       approval:{type:'string'},'public-key':{type:'string'},format:{type:'string'},out:{type:'string'},
-      digest:{type:'string'},'file-key':{type:'string'},'node-id':{type:'string'},revision:{type:'string'},context:{type:'string'}}});
+      digest:{type:'string'},'scope-digest':{type:'string'},'file-key':{type:'string'},'node-id':{type:'string'},revision:{type:'string'},context:{type:'string'}}});
   }catch{return usage();}
   if(a.values.help){io.stdout(HELP);return ExitCode.Success;}
   const [command,one,two,...rest]=a.positionals,p=a.values,keys=Object.keys(p),only=(names:string[])=>keys.every(k=>names.includes(k));
@@ -67,6 +69,14 @@ export async function runUiFidelityLab(argv:readonly string[],io:CliIo,signal?:A
       const view=await captureStaticUiContentReference(bytes,two,signal);
       emit({status:view.status,reference:view.reference,referenceDigest:view.referenceDigest,documentDigest:view.documentDigest,networkRequests:view.networkRequests,formalGate:false});
       return ExitCode.Success;
+    }
+    if(command==='figma-map'&&one&&two&&only(['digest','scope-digest','file-key','node-id','revision'])&&p.digest&&p['scope-digest']&&p['file-key']&&p['node-id']&&p.revision){
+      const bytes=loadReviewFile(one,1024*1024),scopeBytes=loadReviewFile(two,128*1024);
+      if(digest(scopeBytes)!==p['scope-digest'])throw Error('scope-drift');
+      const parsed=parseAssetBytes(scopeBytes,'scope.json','json');
+      if(!parsed.ok)throw Error('invalid-scope');
+      const m=proposeOfflineNodeMappings(bytes,{sourceDigest:p.digest,fileKey:p['file-key'],nodeId:p['node-id'],revision:p.revision},parsed.value as Parameters<typeof proposeOfflineNodeMappings>[2]);
+      emit(m);return ExitCode.Success;
     }
     if(command==='figma-draft'&&one&&!two&&only(['digest','file-key','node-id','revision','context'])&&p.digest&&p['file-key']&&p['node-id']&&p.revision){
       const bytes=loadReviewFile(one,1024*1024),pin={sourceDigest:p.digest,fileKey:p['file-key'],nodeId:p['node-id'],revision:p.revision};

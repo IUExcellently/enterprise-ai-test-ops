@@ -1,0 +1,25 @@
+{
+  "kind": "testops.uat.v1",
+  "project": "synthetic-workorders",
+  "version": "demo-v1",
+  "environment": "offline",
+  "owner": "synthetic-product-owner",
+  "deadline": "2027-01-15T09:00:00.000Z",
+  "scope": "合成工单查询与业务排序",
+  "exclusions": ["企业账号与真实发布决策"],
+  "items": [
+    {
+      "caseId": "tc-workorder-search",
+      "criterionId": "ac-workorder-order",
+      "requirementId": "req-workorder-search",
+      "module": "workorders",
+      "role": "requester",
+      "precondition": "使用专用合成业务数据。",
+      "sitRunIds": [],
+      "history": []
+    }
+  ],
+  "issues": [],
+  "exceptions": [],
+  "signoff": null
+}

@@ -68,3 +68,10 @@ V3 合成计划按原生用例顺序表达操作和必要断言，现有 D 范�
 ### Alpha.5 只读预检边界
 - `project-explore owned-resource-lab --synthetic-only --json` 自建本机固定服务；Node 取件不是 Chrome 加载。该探针不接受网址，不开启陌生目标。
 - 托管就绪仅供独立受信操作者核对登记前提。V6 目录签名或 UI 参考签名，不代替 D/E、一次性运行许可或采证授权。没有核验在同一联合批次下的两类原生结果，不输出正式联合通过。
+
+### 接口、防御控制、回归及用户验收
+
+- `testops product-review openapi <文件> --format json|yaml --source <标识> --json` 从本地已授权契约生成待审原生用例草稿。不获取远程引用、不请求接口，文档列出的响应不等于已确认的业务预期。分别标注来源、实现观测、推断及待确认。普通边界用例、数据集和步骤依赖另行送审。
+- `testops product-review defensive-design <文件> --json` 仅产出人工防护审查卡；`defensive-samples` 仅复核指定的离线合成样本。两者都不是自动探测或正式安全运行。未发现、未执行与未覆盖应分别记录。
+- 在获准仓库根目录用 `testops regression-impact` 对两份完整提交和人工维护的映射生成建议；未知影响保留人工确认，不自动触发回归或关闭缺陷。
+- `testops product-review uat-preview <文件> --json` 只检查验收材料。SIT 通过、UAT 草案、独立人工签收和发布决策不能互相代替。

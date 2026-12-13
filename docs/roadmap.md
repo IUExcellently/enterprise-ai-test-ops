@@ -8,6 +8,8 @@
 
 | Change | 状态 | 依赖 | 目标版本 | 说明 |
 |---|---|---|---|---|
+| add-controlled-api-workflow | in-progress | add-project-explorer-workflow | v0.2 | 复用 API Plan 与原生资产，分离离线导入、设计和实际执行 |
+| add-portable-browser-worker | in-progress | add-isolated-chrome-exploration | v0.2 | 运行平台与托管者解耦，区分工程替身与通过隔离验收的工作器 |
 | establish-project-foundation | archived | - | v0.1 | 项目级规范、ADR、路线图、工程基线、最小 CLI、Git 安装冒烟验证 |
 | define-core-test-asset-model | archived | establish-project-foundation | v0.1 | 需求、验收标准、用例、执行记录、证据、缺陷、门禁策略的 Schema 与稳定 ID |
 | add-demo-target-app | archived | establish-project-foundation | v0.1 | 示例企业应用与可开关的预埋缺陷、已知缺陷清单、基准自检 |
@@ -39,7 +41,7 @@
 | add-ai-test-benchmark | planned | add-demo-target-app, add-ai-case-generation-and-traceability | v0.2 | 人工与 AI 路径分开，隐藏缺陷答案与固定指标分母 |
 | add-enterprise-test-pilot | planned | run-v0-1-rc-pilot, add-evidence-lifecycle, harden-trusted-execution-integrity | v0.2+ | 经授权非生产 SIT/UAT，另验身份、数据、网络、终端与证据管理 |
 | add-figma-design-fidelity | planned | add-visual-and-responsive-testing | v0.3 | Figma 节点与页面元素、计算样式的比对 |
-| add-uat-workflow-and-manual-signoff | planned | add-ai-case-generation-and-traceability | v0.3 | UAT 业务场景、人工验收流程与签字记录 |
+| add-uat-workflow-and-manual-signoff | in-progress | add-ai-case-generation-and-traceability | v0.2 | UAT 手工验收流程与签收核验；真实用户外验独立 |
 | add-multica-and-notification-integrations | planned | add-defect-triage-and-regression | v0.3 | Multica 任务与缺陷同步、飞书通知、CI 模板 |
 | add-mobile-device-testing | planned | add-visual-and-responsive-testing | v0.4 | Appium 接入、模拟器与真机测试 |
 | add-enterprise-and-offline-distribution | planned | add-cli-and-install-lifecycle | v0.4 | 企业内网与离线分发（含运行时依赖、浏览器、系统依赖）和企业制品策略，不阻塞 v0.1 普通预构建包 |

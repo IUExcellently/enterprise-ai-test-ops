@@ -8,10 +8,20 @@ const hash = (v) => 'sha256:' + createHash('sha256').update(v).digest('hex');
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) ? v : deny();
 const exact = (o, ks) => Object.keys(o).sort().join(',') === ks;
 const size = (v, max) => Number.isSafeInteger(v) && Number(v) > 0 && Number(v) <= max;
-const kinds = { html: 'html', css: 'css', png: 'png', woff2: 'woff2' };
+const kinds = { html: 'html', css: 'css', png: 'png', woff2: 'woff2', jpeg: 'jpeg', svg: 'svg' };
+function privateParents(root, name, uid) {
+    let dir = root;
+    return name.split('/').slice(0, -1).map(part => {
+        dir = join(dir, part);
+        const s = lstatSync(dir);
+        if (!s.isDirectory() || s.uid !== uid || (s.mode & 0o077) !== 0 || realpathSync.native(dir) !== dir)
+            return deny();
+        return [s.dev, s.ino, s.ctimeMs];
+    });
+}
 /**
- * 对一个同账户私有平目录内独立钉扎的静态原件逐件核验。仅打开清单列出的普通文件，
- * 不扫描目录、不解释引用、不把原始 HTML/CSS/字体/图片当作可渲染代码。
+ * 对一个同账户私有目录内独立钉扎的静态原件逐件核验。仅打开清单列出的普通文件，
+ * v1 限定平目录；v2 允许至多四层私有、非链接子目录。SVG、字体等只核验原始字节，不解释引用、不把原始 HTML/CSS/字体/图片当作可渲染代码。
  * 不能抵抗同 UID 恶意并发修改；不是任意静态项目加载器或系统文件隔离。
  */
 export function inspectStaticReferenceBundle(root, manifestBytes, expectedManifestDigest) {
@@ -25,14 +35,16 @@ export function inspectStaticReferenceBundle(root, manifestBytes, expectedManife
     const raw = new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes);
     const m = object(JSON.parse(raw));
     if (Buffer.from(canonicalJson(m)).compare(manifestBytes) !== 0 || !exact(m, 'entry,files,format,revision') ||
-        m.format !== 'local-static-reference/v1' || typeof m.revision !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}$/u.test(m.revision) ||
+        (m.format !== 'local-static-reference/v1' && m.format !== 'local-static-reference/v2') || typeof m.revision !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}$/u.test(m.revision) ||
         !Array.isArray(m.files) || !size(m.files.length, 32))
         return deny();
+    const allowedName = m.format === 'local-static-reference/v1' ? /^[a-z][a-z0-9-]{0,47}\.(html|css|png|woff2)$/u :
+        /^(?:[a-z][a-z0-9-]{0,31}\/){0,4}[a-z][a-z0-9-]{0,47}\.(html|css|png|jpeg|svg|woff2)$/u;
     const names = new Set();
     let total = 0;
     const files = m.files.map((item) => {
         const f = object(item);
-        if (!exact(f, 'digest,kind,name,size') || typeof f.name !== 'string' || !/^[a-z][a-z0-9-]{0,47}\.(html|css|png|woff2)$/u.test(f.name) ||
+        if (!exact(f, 'digest,kind,name,size') || typeof f.name !== 'string' || !allowedName.test(f.name) ||
             names.has(f.name) || typeof f.kind !== 'string' || !Object.hasOwn(kinds, f.kind) || f.name.split('.').at(-1) !== f.kind ||
             !size(f.size, 1048576) || typeof f.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(f.digest))
             return deny();
@@ -47,7 +59,7 @@ export function inspectStaticReferenceBundle(root, manifestBytes, expectedManife
     let entryBytes;
     const seen = new Set();
     for (const f of files) {
-        const filename = join(root, f.name), pre = lstatSync(filename);
+        const parents = privateParents(root, f.name, uid), filename = join(root, f.name), pre = lstatSync(filename);
         if (!pre.isFile() || pre.uid !== uid || pre.nlink !== 1 || pre.size !== f.size || (pre.mode & 0o022) !== 0)
             return deny();
         const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -67,7 +79,7 @@ export function inspectStaticReferenceBundle(root, manifestBytes, expectedManife
             const after = fstatSync(fd), pathAfter = lstatSync(filename), dirAfter = lstatSync(root);
             if (after.size !== before.size || after.ctimeMs !== before.ctimeMs || after.mtimeMs !== before.mtimeMs || after.nlink !== 1 ||
                 pathAfter.ino !== after.ino || pathAfter.dev !== after.dev || dirAfter.ino !== dir.ino || dirAfter.dev !== dir.dev ||
-                realpathSync.native(root) !== root || hash(bytes) !== f.digest)
+                realpathSync.native(root) !== root || canonicalJson(privateParents(root, f.name, uid)) !== canonicalJson(parents) || hash(bytes) !== f.digest)
                 return deny();
             seen.add(before.dev + ':' + before.ino);
             if (f.name === m.entry)
