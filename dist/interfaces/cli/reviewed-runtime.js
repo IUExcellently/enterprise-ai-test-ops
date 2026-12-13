@@ -1,7 +1,7 @@
 import { ExitCode } from '../../shared/exit-codes.js';
 import { callReviewedRuntime } from '../service/reviewed-runtime-client.js';
 import { inspectReviewedRuntimeMarkers } from './reviewed-runtime-inspect.js';
-export const REVIEWED_RUNTIME_HELP = '用法：testops reviewed-runtime health|submit|status <托管方提供的私有接入凭据.json>\n另可使用 reviewed-runtime inspect <服务目录> <原生 Run ID> <已独立核验 E 审批摘要> 只读检查本机受理现场。\n仅连接已启动的本机受信合成服务；不会建立信任、启动服务或签发许可。\n';
+export const REVIEWED_RUNTIME_HELP = '用法：testops reviewed-runtime health|submit|status <托管方提供的私有接入凭据.json>\n另可使用 reviewed-runtime inspect <服务目录> <原生 Run ID> <已独立核验 E 审批摘要> 只读检查本机受理现场。\n仅连接已启动并已登记任务的本机受信合成服务（Web 或限定只读 API）；不会建立信任、启动服务或签发许可。\n';
 export async function runReviewedRuntime(argv, io) {
     if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
         io.stdout(REVIEWED_RUNTIME_HELP);

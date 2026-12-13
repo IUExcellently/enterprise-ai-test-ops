@@ -45,29 +45,42 @@ export function parseReviewedRuntimeFrame(raw) {
 export async function startReviewedRuntimeService(options) {
     const { directory, taskId } = options, input = { ...options.input }, r = options.runtime;
     const runtime = { ...r, planBytes: Buffer.from(r.planBytes), trust: { ...r.trust }, spec: { ...r.spec }, window: { ...r.window } };
-    const socketPath = join(directory, 'runtime.sock'), ttl = options.ttlMs ?? 120_000, st = lstatSync(directory);
-    if (!process.getuid || !st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o777) !== 0o700 || realpathSync(directory) !== directory ||
-        Buffer.byteLength(socketPath) > 100 || !idOk(taskId) || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > 900_000 || readdirSync(directory).length)
-        return deny();
+    const ttl = options.ttlMs ?? 120_000;
     const a = assembleReviewedDispatchRun(input, runtime), { approval, spec, window, trust } = runtime;
     if (spec.contextDigest !== a.contextDigest || spec.evidencePolicyDigest !== a.evidencePolicyDigest)
         return deny();
     const permit = prepareSyntheticDispatchPermit(approval, runtime.planBytes, spec, trust, window, Date.now()), sig = Buffer.from(runtime.signature, 'base64url');
     if (sig.length !== 64 || sig.toString('base64url') !== runtime.signature || !verify(null, Buffer.from(permit.signingBytesBase64, 'base64'), explicitScopePublicTrust(trust).key, sig))
         return deny();
-    const token = randomBytes(32).toString('hex'), identity = { taskId, runId: spec.runId, approvalDigest: approval.approvalDigest };
-    persist(directory, 'session.json', identity);
-    let data = { state: 'ready' }, pending, stopping = false, closing;
-    const connections = new Set();
-    async function execute() {
-        try {
+    const identity = { taskId, runId: spec.runId, approvalDigest: approval.approvalDigest };
+    return startRegisteredLocalRuntime({ directory, taskId, ttlMs: ttl, identity, expiresAtMs: window.expiresAtMs, execute: async () => {
             const result = await runReviewedDispatchInStore(input, runtime);
             const closure = readReviewedDispatchClosure(input.runsDirectory, { ...identity, casePin: a.test.pin, gatePin: a.gate.pin, assertions: a.plan.assertions,
                 planDigest: approval.planDigest, executorDigest: approval.executorDigest, stageEApprovalDigest: approval.approvalDigest, contextDigest: a.contextDigest, window });
             const status = result.record.status, gate = closure.gate;
             if (!result.assessment.valid || !((status === 'Passed' && gate === 'passed' && closure.outcome === 'passed') || (status === 'Failed' && gate === 'blocked' && closure.outcome === 'failed')))
                 return deny();
-            const settled = { state: 'completed', runId: result.runId, status, gate };
+            return { state: 'completed', runId: result.runId, status, gate };
+        } });
+}
+/** 私有托管基础设施：调用方先核验审批；消费者只可提交预登记任务，永远不能配置此处理器。 */
+export async function startRegisteredLocalRuntime(options) {
+    const { directory, taskId, expiresAtMs, ttlMs: ttl, execute: run } = options, identity = { ...options.identity };
+    const socketPath = join(directory, 'runtime.sock'), st = lstatSync(directory);
+    if (!process.getuid || !st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o777) !== 0o700 || realpathSync(directory) !== directory ||
+        Buffer.byteLength(socketPath) > 100 || !idOk(taskId) || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > 900_000 ||
+        !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now() || readdirSync(directory).length || taskId !== identity.taskId)
+        return deny();
+    const token = randomBytes(32).toString('hex');
+    persist(directory, 'session.json', identity);
+    let data = { state: 'ready' }, pending, stopping = false, closing;
+    const connections = new Set();
+    async function execute() {
+        try {
+            const settled = await run();
+            if (settled.state !== 'completed' || settled.runId !== identity.runId ||
+                !((settled.status === 'Passed' && settled.gate === 'passed') || (settled.status === 'Failed' && settled.gate === 'blocked')))
+                return deny();
             persist(directory, 'settled.json', settled);
             data = settled;
         }
@@ -110,7 +123,7 @@ export async function startReviewedRuntimeService(options) {
                         reply({ ok: false, error: 'spent' });
                         return;
                     }
-                    if (Date.now() >= window.expiresAtMs) {
+                    if (Date.now() >= expiresAtMs) {
                         reply({ ok: false, error: 'unavailable' });
                         return;
                     }

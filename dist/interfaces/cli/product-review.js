@@ -9,10 +9,13 @@ import { readReviewFile } from './review-bundle.js';
 const help = [
     '用法：',
     '  testops product-review api-lab <workorders|rooms> <normal|fault|recovery> --synthetic-only [--json]',
+    '  testops product-review web-draft <合成语义快照.json> [--json]',
+    '  testops product-review asset-policy <本地锁文件.json> <防御配置声明.json> [--json]',
     '  testops product-review resource-task [--json]',
     '  testops product-review defensive-cases <离线资料.json> [--json]',
     '  testops product-review api-dataset <合成表格> --format csv|xlsx [--sheet <工作表>] [--json]',
     '  testops product-review worker [--probe] [--json]',
+    '  testops product-review openapi-response <接口文档> <响应样本.json> --format json|yaml --method <方法> --operation <路径> --status <状态码> [--json]',
     '  testops product-review openapi <接口文档> --format json|yaml --source <标识> [--json]',
     '  testops product-review defensive-design <离线资料.json> [--json]',
     '  testops product-review uat-preview <人工验收材料.json> [--json]',
@@ -23,7 +26,7 @@ export function runProductReview(argv, io, signal) {
     let args;
     try {
         args = parseArgs({ args: [...argv], allowPositionals: true, strict: true,
-            options: { 'synthetic-only': { type: 'boolean' }, sheet: { type: 'string' }, format: { type: 'string' }, source: { type: 'string' }, probe: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+            options: { method: { type: 'string' }, operation: { type: 'string' }, status: { type: 'string' }, 'synthetic-only': { type: 'boolean' }, sheet: { type: 'string' }, format: { type: 'string' }, source: { type: 'string' }, probe: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
     }
     catch {
         io.stderr(help);
@@ -37,7 +40,8 @@ export function runProductReview(argv, io, signal) {
     const emit = (data) => io.stdout(JSON.stringify(data, null, args.values.json ? undefined : 2) + '\n');
     const usesDocument = args.values.format !== undefined || args.values.source !== undefined;
     if ((args.values.source !== undefined && command !== 'openapi') ||
-        (usesDocument && command !== 'openapi' && command !== 'api-dataset') ||
+        (usesDocument && command !== 'openapi' && command !== 'api-dataset' && command !== 'openapi-response') ||
+        ((args.values.method || args.values.operation || args.values.status) && command !== 'openapi-response') ||
         (args.values.sheet !== undefined && command !== 'api-dataset') ||
         (args.values.probe && command !== 'worker') ||
         (args.values['synthetic-only'] && command !== 'api-lab')) {
@@ -60,6 +64,31 @@ export function runProductReview(argv, io, signal) {
             }
             catch {
                 emit({ outcome: 'engineering-run-failed', formalRunId: null, qualityGate: 'not-assessed' });
+                return ExitCode.Failure;
+            }
+        });
+    }
+    if (command === 'web-draft' && input && args.positionals.length === 2) {
+        return import('../../core/project-explorer/semantic-snapshot-draft.js').then(({ buildSemanticSnapshotDraft }) => {
+            try {
+                emit(buildSemanticSnapshotDraft(readReviewFile(input, 65536)));
+                return ExitCode.Success;
+            }
+            catch {
+                emit({ outcome: 'invalid-snapshot', executionAuthorized: false });
+                return ExitCode.Failure;
+            }
+        });
+    }
+    const policy = args.positionals[2];
+    if (command === 'asset-policy' && input && policy && args.positionals.length === 3) {
+        return import('../../core/defensive-review/asset-policy-audit.js').then(({ reviewOfflineAssetPolicy }) => {
+            try {
+                emit(reviewOfflineAssetPolicy(readReviewFile(input, 1024 * 1024), readReviewFile(policy, 4096)));
+                return ExitCode.Success;
+            }
+            catch {
+                emit({ outcome: 'invalid-policy-input', formalEvidence: false });
                 return ExitCode.Failure;
             }
         });
@@ -103,6 +132,24 @@ export function runProductReview(argv, io, signal) {
             }
             catch {
                 emit({ outcome: 'invalid-or-unavailable-dataset', executionAuthorized: false });
+                return ExitCode.Failure;
+            }
+        });
+    }
+    if (command === 'openapi-response' && input && policy && args.positionals.length === 3) {
+        const { format, method, operation, status } = args.values;
+        if ((format !== 'json' && format !== 'yaml') || !method || !operation || !status) {
+            io.stderr(help);
+            return ExitCode.Usage;
+        }
+        return import('../../core/generation/openapi-draft-import.js').then(({ checkOpenApiResponseSample }) => {
+            try {
+                const result = checkOpenApiResponseSample(readReviewFile(input, 1024 * 1024), format, { path: operation, method, status }, readReviewFile(policy, 65536));
+                emit(result);
+                return result.status === 'match' ? ExitCode.Success : ExitCode.Failure;
+            }
+            catch {
+                emit({ outcome: 'invalid-offline-response-input', formalEvidence: false });
                 return ExitCode.Failure;
             }
         });

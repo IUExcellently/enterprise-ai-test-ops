@@ -30,12 +30,18 @@ const designFor = (parameters: readonly Parameter[]) => {
 const methods = ['get','head','post','put','patch','delete','options','trace'];
 /** 仅读取调用者已经持有的字节；不访问 servers 或远程引用，不保留描述、示例或鉴权值。 */
 export function importOpenApiDrafts(bytes: Uint8Array, format: AssetFormat, sourceId: string, importedAt: string) {
+  return readOpenApiDrafts(bytes,format,sourceId,importedAt);
+}
+type Selection = {path:string; method:string; status:string};
+function readOpenApiDrafts(bytes:Uint8Array, format:AssetFormat, sourceId:string, importedAt:string,
+  select?:{key:Selection; receive:(schema:Record<string,unknown>)=>void}) {
   id(sourceId);
   if (bytes.byteLength>1024*1024) fail();
   if (!['json','yaml'].includes(format) || typeof importedAt !== 'string' || !Number.isFinite(Date.parse(importedAt))) fail();
   const input = parseAssetBytes(bytes, 'interface-document', format);
   if (!input.ok) fail();
   const root = obj(input.value);
+  if(select && Object.hasOwn(root,'jsonSchemaDialect')) fail();
   if (typeof root.openapi !== 'string' || !/^3\.[01]\.\d{1,3}$/.test(root.openapi)) fail();
   const apiVersion = obj(root.info).version;
   if (typeof apiVersion !== 'string' || !/^[A-Za-z0-9._+-]{1,64}$/.test(apiVersion)) fail();
@@ -158,9 +164,64 @@ export function importOpenApiDrafts(bytes: Uint8Array, format: AssetFormat, sour
       const body=op.requestBody===undefined?null:deref(op.requestBody);
       const requestMedia=media(body?.content);
       const responseMedia=statuses.map(status=>({status,media:media(deref(obj(op.responses)[status]).content)}));
+      if (select && select.key.method===method.toUpperCase() && select.key.path===path && statuses.includes(select.key.status)) {
+        const response=deref(obj(op.responses)[select.key.status]);
+        const json=obj(response.content??{})['application/json'];
+        if (json!==undefined && obj(json).schema!==undefined) select.receive(deref(obj(json).schema));
+      }
       operations.push({servers:servers(op.servers??item.servers??root.servers??[]),requestMedia,responseMedia,securityRequirements:security(op.security??root.security??[]),operationId,method:method.toUpperCase(),path,locator,statuses,parameters:parameterList,designDrafts:designFor(parameterList),testCase:tc,expectedSource:'document',executionAuthorized:false as const});
     }
   }
   if (!operations.length) fail();
   return {kind:'OpenApiDraftImport' as const, sourceId,sourceDigest,sourceBytes:bytes.byteLength,securitySchemes:schemes,openapi:root.openapi,apiVersion,importedAt,operations,executionAuthorized:false as const};
+}
+
+/** 仅比较内存中的离线样本，不代表真实接口测试、执行授权或门禁证据。 */
+export function checkOpenApiResponseSample(bytes:Uint8Array, format:AssetFormat, selection:Selection, sampleBytes:Uint8Array) {
+  const result=(status:'match'|'mismatch'|'indeterminate',reason:string)=>({
+    kind:'OfflineResponseSampleCheck' as const,status,reason,executionAuthorized:false as const,formalEvidence:false as const,
+  });
+  if(sampleBytes.length>65536 || bytes.length>1024*1024) return result('indeterminate','size-limit');
+  if(!/^[1-5][0-9]{2}$/.test(selection.status))return result('indeterminate','exact-status-required');
+  let schema:Record<string,unknown>|undefined;
+  try {
+    readOpenApiDrafts(bytes,format,'offline-sample','2000-01-01T00:00:00Z',{key:selection,receive:s=>{schema=s;}});
+  } catch {return result('indeterminate','unsupported-document');}
+  const isMap=(v:unknown):v is Record<string,unknown>=>v!==null && typeof v==='object' && !Array.isArray(v);
+  if(!schema || schema.type!=='object' || schema.additionalProperties!==false || !isMap(schema.properties) ||
+    Object.keys(schema).some(k=>!['type','properties','additionalProperties','required','description','title'].includes(k)))
+    return result('indeterminate','unsupported-schema');
+  const props=schema.properties, required:unknown=schema.required??[];
+  if((Object.hasOwn(schema,'required') && schema.required===null) || Object.keys(props).length>64 || !Array.isArray(required) ||
+    new Set(required).size!==required.length || required.some(k=>typeof k!=='string' || !Object.hasOwn(props,k))) return result('indeterminate','unsupported-schema');
+  // 必须先检查所有声明，包括样本没有提供的可选字段，不能悄悄跳过未知关键字。
+  const rules=new Map<string,string>();
+  for(const [k,v] of Object.entries(props)){
+    if(!isMap(v) || typeof v.type!=='string' || !['integer','string','boolean'].includes(v.type) ||
+      Object.keys(v).some(x=>!['type','description','title'].includes(x) && !(v.type==='integer' && ['minimum','maximum'].includes(x))) ||
+      ['minimum','maximum'].some(x=>Object.hasOwn(v,x) && !Number.isSafeInteger(v[x])) ||
+      (typeof v.minimum==='number' && typeof v.maximum==='number' && v.minimum>v.maximum))
+      return result('indeterminate','unsupported-schema');
+    rules.set(k,v.type);
+  }
+  const parsed=parseAssetBytes(sampleBytes,'offline-sample','json');
+  if(!parsed.ok)return result('indeterminate','unreadable-sample');
+  // 对非整数词法或超出精确范围的数字保守拒判，避免解析器舍入后误报匹配。
+  const precise=(input:Uint8Array)=>{
+    const tokens=Buffer.from(input).toString('utf8').match(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)??[];
+    return !tokens.some(t=>t[0]!=='"' && (!/^-?\d+$/.test(t) || !Number.isSafeInteger(Number(t))));
+  };
+  if(!precise(sampleBytes) || (format==='json' && !precise(bytes)))return result('indeterminate','numeric-precision');
+  if(format==='yaml' && Object.values(props).some(v=>isMap(v) && ('minimum' in v || 'maximum' in v)))return result('indeterminate','yaml-bound-precision');
+  const sample=parsed.value;
+  if(!isMap(sample) || required.some((k:unknown)=>typeof k!=='string' || !Object.hasOwn(sample,k)) || Object.keys(sample).some(k=>!rules.has(k)))return result('mismatch','object-shape');
+  for(const [k,v] of Object.entries(sample)){
+    const rule=props[k] as Record<string,unknown>;
+    if(rules.get(k)==='integer'){
+      if(typeof v!=='number' || !Number.isInteger(v))return result('mismatch','scalar-type');
+      if(!Number.isSafeInteger(v))return result('indeterminate','numeric-precision');
+      if((typeof rule.minimum==='number' && v<rule.minimum) || (typeof rule.maximum==='number' && v>rule.maximum))return result('mismatch','integer-bound');
+    }else if(typeof v!==rules.get(k))return result('mismatch','scalar-type');
+  }
+  return result('match','supported-contract');
 }

@@ -1,5 +1,7 @@
 # 集中外部验收台账（暂缓，不阻断开发）
 
+首次已安装消费者合成只读 API 正式运行和 63 项接续见源码仓库 `docs/alpha5-native-api-consumer-checkpoint.md`。
+
 五主线本轮验证边界、消费者入口及 24 项接续情况见 `docs/alpha5-product-runtime-checkpoint.md`。
 
 - 六主线外验：独立 Linux 工作器实际隔离及正式 UI 仍未就绪，联合矩阵 **0/15**；新 API 正式原生运行、防御控制真实目标验证、企业 Figma、人工 UAT 均未安排。见[接续记录](alpha5-six-track-checkpoint.md)，继续坚持运行和采证分别授权。

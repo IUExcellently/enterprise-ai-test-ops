@@ -1,5 +1,7 @@
 # 产品路线图
 
+首次已安装消费者合成只读 API 正式运行和 63 项接续见源码仓库 `docs/alpha5-native-api-consumer-checkpoint.md`。
+
 五主线本轮验证边界、消费者入口及 24 项接续情况见 `docs/alpha5-product-runtime-checkpoint.md`。
 
 本路线图由 OpenSpec 驱动。表格中的"状态"必须与 OpenSpec 实际状态一致，由 `npm run check:governance` 检查：`in-progress` 表示 `openspec/changes/<name>/` 存在，`archived` 表示已归档，`planned` 表示尚未创建。
@@ -40,7 +42,7 @@
 | add-visual-and-responsive-testing | in-progress | add-playwright-execution-and-evidence | v0.2 | 视觉回归、响应式布局检查、设备与浏览器矩阵 |
 | add-evidence-lifecycle | in-progress | add-playwright-execution-and-evidence | v0.2 / 企业试点前 | 容量、保留、归档、锁定和授权清理；已验证本地保护侧车，尚非受信企业锁账本 |
 | validate-isolated-generated-execution | planned | harden-trusted-execution-integrity, add-evidence-lifecycle | v0.2+ / 不可信执行前 | 经过实际验证的隔离；不提前开放任意脚本 |
-| add-ai-test-benchmark | planned | add-demo-target-app, add-ai-case-generation-and-traceability | v0.2 | 人工与 AI 路径分开，隐藏缺陷答案与固定指标分母 |
+| add-ai-test-benchmark | in-progress | add-demo-target-app, add-ai-case-generation-and-traceability | v0.2 | 人工与 AI 路径分开，隐藏缺陷答案与固定指标分母 |
 | add-enterprise-test-pilot | planned | run-v0-1-rc-pilot, add-evidence-lifecycle, harden-trusted-execution-integrity | v0.2+ | 经授权非生产 SIT/UAT，另验身份、数据、网络、终端与证据管理 |
 | add-figma-design-fidelity | planned | add-visual-and-responsive-testing | v0.3 | Figma 节点与页面元素、计算样式的比对 |
 | add-uat-workflow-and-manual-signoff | in-progress | add-ai-case-generation-and-traceability | v0.2 | UAT 手工验收流程与签收核验；真实用户外验独立 |

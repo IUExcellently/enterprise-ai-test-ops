@@ -10,7 +10,7 @@ AI 原生、可独立运行的企业级自动化测试基础设施。AI 负责�
 
 **v0.2 源码开发中。** 固定合成 Web 表单的双视口正式运行与证据边界已复验；多页面正式链路另有独立工程替身的记录、证据及门禁实测；这不是陌生项目自主盲测结果。Alpha.4 已本地冻结，另一台 Mac 的正式浏览器验收待完成；Alpha.5 是开发版本，未正式发布。
 
-### Alpha.5：六主线消费者入口
+### Alpha.5：消费者入口
 
 ```bash
 testops product-review worker --probe --json
@@ -24,6 +24,8 @@ testops regression-impact <base完整提交> <target完整提交> ./mapping.json
 ```
 
 这些入口只诊断、导入待审草案或读回材料。工作器诊断子进程不启动浏览器，不是受保护 Linux 工作器验收；OpenAPI 导入不联网、不触发 API 测试；安全样本只做离线核对；UAT 草案不表示用户签收。正式 UI 联合组合仍为 **0/15**。当轮工程验证及正式运行边界见源码仓库的 `docs/alpha5-product-runtime-checkpoint.md`。api-lab 只使用自建固定回环服务、仅 GET，不会分发正式任务或生成证据。
+
+已独立批准的固定回环只读 API 可由受信宿主登记后使用 `testops reviewed-runtime health|submit|status <本机私有接入文件>` 提交和查询。普通消费者不提供审核根，也不能指定网址、方法或执行器。正式会议室正常对照已完成一次；故障、恢复和通用目标并未由此放行。
 
 ## 第一次安装：把这段话交给你的 AI
 
