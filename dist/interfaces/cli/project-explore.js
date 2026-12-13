@@ -63,6 +63,7 @@ const help = [
     '  dynamic-lab <workshop|dispatch> --synthetic-only   真实 Chrome 验证合成表单事件',
     '  form-lab <delivery-method|training-format> --synthetic-only [--save]  合成原生选择、联动和校验观测',
     '  browser-lab-start --synthetic-only            前台启动一次性本地浏览器实验服务',
+    '  owned-resource-lab --synthetic-only          中介取件四个自有固定回环资源；不启动浏览器',
     '  owned-http-lab --synthetic-only              本机自有回环隔离实测；不接受目标地址',
     '  browser-capability                           只读探测本机合成浏览器组件；不联网、不运行',
     '  browser-lab-status <会话清单>                  检查清单有效期，不连接或使用会话',
@@ -222,7 +223,7 @@ export async function runProjectExplore(argv, io, signal) {
     const semanticOptions = ['project', 'expectations', 'expectations-digest', 'expectation-reviewer', 'expectation-key', 'plan-file'];
     const preflightOptions = [...semanticOptions, 'reviewer', 'public-key', 'plan-digest'];
     const stageEOptions = [...preflightOptions, 'semantics', 'semantic-reviewer', 'semantic-key', 'e-review', 'e-reviewer', 'e-key'];
-    const optionSets = { 'browser-capability': [], 'owned-http-lab': ['synthetic-only'], 'form-lab': ['synthetic-only', 'project', 'save'], 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], 'unified-lab-config': [], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [], 'target-review': [], 'target-observation-signing': [], 'target-observation-check': ['reviewer', 'public-key'],
+    const optionSets = { 'browser-capability': [], 'owned-http-lab': ['synthetic-only'], 'owned-resource-lab': ['synthetic-only'], 'form-lab': ['synthetic-only', 'project', 'save'], 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], 'unified-lab-config': [], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [], 'target-review': [], 'target-observation-signing': [], 'target-observation-check': ['reviewer', 'public-key'],
         'loopback-lab': ['synthetic-only', 'save', 'project'], 'dynamic-lab': ['synthetic-only'], 'expectation-prepare': ['project', 'save', 'packet', 'step'], 'expectation-bind': ['project', 'save', 'packet', 'head', 'reviewer', 'public-key'],
         'expectation-merge': ['project', 'save', 'reviewer', 'public-key', 'expectations-digest'],
         'assertion-semantics-signing': semanticOptions, 'assertion-semantics-check': [...semanticOptions, 'reviewer', 'public-key'],
@@ -241,7 +242,14 @@ export async function runProjectExplore(argv, io, signal) {
         emit({ kind, data, ...(save ? { artifactId: saveExplorerArtifact(projectDir, kind, data) } : {}) });
     };
     try {
-        if (op === 'owned-http-lab' && !one && !two && parsed.values['synthetic-only'] === true) {
+        if (op === 'owned-resource-lab' && parsed.positionals.length === 1 && parsed.values['synthetic-only'] === true) {
+            const { probeOwnedResourceTransport } = await import('../../adapters/playwright/owned-resource-transport.js');
+            const data = await probeOwnedResourceTransport();
+            emit({ kind: op, engineeringProbe: true, formalBusinessExecution: false, data });
+            if (data.status !== 'verified')
+                return ExitCode.Failure;
+        }
+        else if (op === 'owned-http-lab' && !one && !two && parsed.values['synthetic-only'] === true) {
             const { probeOwnedHttpBoundary } = await import('../../adapters/playwright/owned-http-boundary.js');
             const { probeOwnedChromeHttpBoundary } = await import('../../adapters/playwright/owned-chrome-http-boundary.js');
             const node = await probeOwnedHttpBoundary(), chrome = await probeOwnedChromeHttpBoundary();

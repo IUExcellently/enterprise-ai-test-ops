@@ -24,6 +24,10 @@
       "types": "./types/ui-fidelity.d.ts",
       "default": "./dist/core/ui-reference/fidelity.js"
     },
+    "./ui-reference/formal-preflight": {
+      "types": "./types/formal-ui-preflight.d.ts",
+      "default": "./dist/core/ui-reference/formal-preflight.js"
+    },
     "./reviewed-host": {
       "types": "./types/reviewed-host.d.ts",
       "default": "./dist/interfaces/service/reviewed-host-operations.js"
@@ -53,6 +57,7 @@
     "types/playwright-ui-occlusion.d.ts",
     "types/playwright-ui-layout.d.ts",
     "types/ui-fidelity.d.ts",
+    "types/formal-ui-preflight.d.ts",
     "types/reviewed-host.d.ts",
     "skills/testops-web-sit/SKILL.md",
     "skills/testops-project-explorer/SKILL.md",

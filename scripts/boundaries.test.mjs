@@ -19,11 +19,17 @@ function cruise(target) {
     spawnSync(process.execPath, [depcruiseBin, target, '--config', '.dependency-cruiser.cjs', '--output-type', outputType], {
       cwd: root,
       encoding: 'utf8',
+      // 完整依赖图超过 spawnSync 的默认 1 MiB；保留有界缓冲和明确诊断。
+      maxBuffer: 8 * 1024 * 1024,
     });
   // json 输出格式总是以 0 退出，退出码只能从默认的 err 输出格式获得（与 npm run check:boundaries 一致）
   const errRun = exec('err');
+  const jsonRun = exec('json');
+  if (errRun.error) throw errRun.error;
+  if (jsonRun.error) throw jsonRun.error;
+  if (jsonRun.status !== 0) throw new Error('依赖图 JSON 生成失败：' + jsonRun.stderr);
   /** @type {unknown} */
-  const raw = JSON.parse(exec('json').stdout);
+  const raw = JSON.parse(jsonRun.stdout);
   const json = /** @type {{ summary: { violations: { rule: { name: string }, from: string, to: string, cycle?: { name: string }[] }[] } }} */ (raw);
   return {
     status: errRun.status,

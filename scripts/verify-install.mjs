@@ -27,7 +27,7 @@ import {
 } from './lib/install-harness.mjs';
 
 /** 仅明确允许公共 Playwright 子路径声明；其它 TypeScript 源码不发布。 */
-const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts', 'types/ui-fidelity.d.ts', 'types/reviewed-host.d.ts']);
+const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts', 'types/ui-fidelity.d.ts', 'types/formal-ui-preflight.d.ts', 'types/reviewed-host.d.ts']);
 /** 安装目录中不应出现的内容。 */
 const FORBIDDEN_IN_INSTALL = [/^openspec\//, /^examples\//, /^scripts\//, /^src\//, /^docs\//, /\.test\.[cm]?[jt]s$/, /__fixtures__/, /\.ts$/, /\.map$/];
 /** 随包分发的 Schema 文件。 */
@@ -322,6 +322,9 @@ function main() {
       const fidelity = run(process.execPath, ['--input-type=module', '-e',
         "import {compareUiFidelity,uiFidelityReviewBytes} from 'ai-testops/ui-reference/fidelity'; if ([compareUiFidelity,uiFidelityReviewBytes].some(x => typeof x !== 'function')) process.exit(1);"], {cwd:packageDir,env});
       assert(fidelity.status === 0, '安装后无法使用 UI 高保真公共契约');
+      const safePreflight = run(process.execPath, ['--input-type=module', '-e',
+        "import {preflightFormalUi} from 'ai-testops/ui-reference/formal-preflight'; import {inspectReviewedHostReadiness,preflightReviewedV6Catalog} from 'ai-testops/reviewed-host'; if ([preflightFormalUi,inspectReviewedHostReadiness,preflightReviewedV6Catalog].some(x => typeof x !== 'function')) process.exit(1);"], {cwd:packageDir,env});
+      assert(safePreflight.status === 0, '安装后无法解析正式 UI、V6 目录或托管者只读预检入口');
       const apiContract = run(process.execPath, ['--input-type=module', '-e',
         "import {readFileSync} from 'node:fs'; const uri=import.meta.resolve('ai-testops/contracts/api-plan.schema.json'); const schema=JSON.parse(readFileSync(new URL(uri),'utf8')); if(schema.$id!=='urn:ai-testops:contract:api-plan:1'||schema.properties?.version?.const!==1) process.exit(1);"],
       { cwd: packageDir, env });

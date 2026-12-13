@@ -20,3 +20,21 @@ export type RecoveryLocator=BatchLocator&{runId:string};
 export function inspectReviewedBatchRecovery(input:RecoveryLocator):Promise<{state:string;notice:Readonly<Record<string,unknown>>;noticeDigest:Digest;replayAllowed:false}>;
 export function recordReviewedBatchRecovery(input:RecoveryLocator,review:{trust:PublicTrust;signature:string}):Promise<{state:string;runId:string;head:string|null;replayAllowed:false}>;
 export function readReviewedBatchHandoff(input:BatchLocator,repairTrust?:PublicTrust):Promise<{version:1;batchId:string;ledgerHead:string|null;originalReport:Readonly<Record<string,unknown>>|null;rows:ReadonlyArray<{caseId:string;runId:string;state:string;source:'original-service'|'independent-manual'|'pending';outcome:string|null;noticeDigest:Digest|null}>;batchGateUpdated:false;replayAllowed:false}>;
+/** 只读登记预检；不注册、不启动、不消费许可，不等于跨账户信任。 */
+export function inspectReviewedHostReadiness(path:string,expectedDigest:Digest,trust:PublicTrust,batchId:string):{
+  version:1;status:'ready-for-registration'|'blocked';reviewerMatches:boolean;directoryEmpty:boolean;
+  alreadyRegistered:boolean;socketPathFits:boolean;executionAuthorized:false;changedSystem:false;productionTrustEstablished:false
+};
+/** 目录审签和预检不授予正式业务运行、截图或采证权限。时间窗为左闭右开。 */
+export interface V6CatalogApproval {reviewerId:string;issuedAtMs:number;expiresAtMs:number}
+export function prepareV6CatalogReview(bytes:Uint8Array,approval:V6CatalogApproval):{
+  payload:{purpose:string;catalogDigest:string;targetId:string;revision:number;reviewerId:string;issuedAtMs:number;expiresAtMs:number};
+  signingBytesBase64:string
+};
+export function preflightReviewedV6Catalog(input:{
+  catalogBytes:Uint8Array;fixtureBytes:Uint8Array;mode:'normal'|'fault'|'recovery';plan:unknown;stepIds:readonly string[];
+  approval:V6CatalogApproval;signature:string
+},trust:PublicTrust&{catalogDigest:string},now:number):{
+  status:'verified-preflight';targetId:string;revision:number;catalogDigest:string;fixtureDigest:string;mode:'normal'|'fault'|'recovery';
+  stepCount:number;executionAuthorized:false;evidenceAuthorized:false
+};

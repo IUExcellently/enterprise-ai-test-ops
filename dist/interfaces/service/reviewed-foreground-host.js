@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, lstatSync, openSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, openSync, opendirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseAssetBytes } from '../../core/assets/index.js';
 import { digestTableBytes } from '../../core/table-intake/review.js';
@@ -32,11 +32,32 @@ export function inspectForegroundHostConfig(path, expectedDigest) {
     return { directory: c.directory, ledgerRoot: c.ledgerRoot, ttlMs: c.ttlMs, batchReviewerDigest: c.batchReviewerDigest };
 }
 import { explicitScopePublicTrust } from '../../core/project-scope-review/detached.js';
+/** 托管者只读预检；只观察第一个目录项是否存在，不读取账本、密钥或消费者令牌。 */
+export function inspectReviewedHostReadiness(path, expectedDigest, trust, batchId) {
+    const config = inspectForegroundHostConfig(path, expectedDigest);
+    if (!/^[a-z0-9][a-z0-9_-]{0,95}$/u.test(batchId))
+        return deny();
+    const publicKey = explicitScopePublicTrust(trust).key.export({ format: 'der', type: 'spki' });
+    const reviewerMatches = digestTableBytes(publicKey) === config.batchReviewerDigest;
+    const directory = opendirSync(config.directory);
+    let empty;
+    try {
+        empty = directory.readSync() === null;
+    }
+    finally {
+        directory.closeSync();
+    }
+    const alreadyRegistered = lstatSync(join(config.ledgerRoot, 'registered-' + batchId + '.json'), { throwIfNoEntry: false }) !== undefined;
+    const socketPathFits = Buffer.byteLength(join(config.directory, 'batch.sock')) <= 100;
+    const ready = reviewerMatches && empty && !alreadyRegistered && socketPathFits;
+    return { version: 1, status: ready ? 'ready-for-registration' : 'blocked',
+        reviewerMatches, directoryEmpty: empty, alreadyRegistered, socketPathFits, executionAuthorized: false,
+        changedSystem: false, productionTrustEstablished: false };
+}
 /** 只接受宿主从独立审核链重建的活对象，不接受模块路径、脚本、项目 JSON 或自行声明的任务。登记不执行。 */
 export async function startReviewedForegroundHost(path, expectedDigest, task) {
     const config = inspectForegroundHostConfig(path, expectedDigest);
-    const key = explicitScopePublicTrust(task.trust).key.export({ format: 'der', type: 'spki' });
-    if (digestTableBytes(key) !== config.batchReviewerDigest)
+    if (inspectReviewedHostReadiness(path, expectedDigest, task.trust, task.batch.batchId).status !== 'ready-for-registration')
         return deny();
     const service = await startReviewedBatchService({ ...task, ...config });
     const endpoint = join(config.directory, 'endpoint.json');

@@ -1,3 +1,4 @@
+import {inspectStaticReferenceBundle} from '../../adapters/fs-asset-source/static-reference-bundle.js';
 import {createHash,verify} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -15,6 +16,7 @@ const HELP=[
   '用法：testops ui-fidelity-lab prepare <desktop|tablet|mobile> [--reviewer <审核人标识>] [--pixels]',
   '      testops ui-fidelity-lab compare <normal|fault|recovery> <desktop|tablet|mobile> --approval <文件> --public-key <文件>',
   '          [--format json|html|csv|xlsx] [--out <新文件>] [--pixels]',
+  '      testops ui-fidelity-lab static-bundle <私有平目录绝对路径> <清单.json> --digest <独立固定摘要>',
   '      testops ui-fidelity-lab static-draft <无脚本清单.json> <desktop|tablet|mobile> --digest <固定摘要>',
   '      testops ui-fidelity-lab figma-draft <本地节点.json> --digest <sha256:摘要> --file-key <标识> --node-id <节点> --revision <版本> [--context <本地上下文.json>]',
   '仅内置离线合成、参考审批和工程差异；不会授予正式执行、采证或门禁。'
@@ -50,6 +52,13 @@ export async function runUiFidelityLab(argv:readonly string[],io:CliIo,signal?:A
       const referenceDigest=digestUiFidelityReference(reference,original);
       emit({version:1,state:'draft',reference,referenceDigest,...(p.reviewer?{reviewer:p.reviewer,
         signingBytesBase64:uiFidelityReviewBytes(referenceDigest,p.reviewer).toString('base64')}:{})});
+      return ExitCode.Success;
+    }
+    if(command==='static-bundle'&&one&&two&&only(['digest'])&&p.digest){
+      const result=inspectStaticReferenceBundle(one,loadReviewFile(two,16384),p.digest);
+      emit({manifestDigest:result.manifestDigest,fileDigests:result.files.map(f=>f.digest),fileCount:result.files.length,
+        safeDraftCreated:!!result.safeDraft,componentCount:result.safeDraft?.componentIds.length??0,
+        draftDocumentDigest:result.safeDraft?.documentDigest??null,rawRenderingAuthorized:false,evidenceAuthorized:false});
       return ExitCode.Success;
     }
     if(command==='static-draft'&&one&&viewport(two)&&only(['digest'])&&p.digest){

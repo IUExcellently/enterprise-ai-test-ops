@@ -176,3 +176,8 @@
 ### f3acc8f 之后：四主线通用 Web、HTTP 隔离与 UI 联合呈现
 
 详见 [18 项交付对照和实证](alpha5-web-integration-checkpoint.md)。Node 自有端口隔离与 Chrome 直连、UI 联读与正式门禁均分开，不自动续接。
+
+
+### Alpha.5 本轮接续
+
+多资源中介、正式 UI 准入与联合门禁开发以此前已推送的 `09b89bd` 为基线。先看本轮 18 项实际交付及待验，再推进独立 UI 运行许可、原生证据和同源联合批次。 见[本轮交付及验收边界](alpha5-joint-admission-checkpoint.md)。

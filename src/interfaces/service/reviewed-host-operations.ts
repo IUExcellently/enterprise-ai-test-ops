@@ -3,7 +3,7 @@ import {join,relative,isAbsolute} from 'node:path';
 import {digestTableBytes} from '../../core/table-intake/review.js';
 import {loadReviewFile} from '../cli/review-bundle.js';
 import {inspectForegroundHostConfig} from './reviewed-foreground-host.js';
-export {inspectForegroundHostConfig,startReviewedForegroundHost} from './reviewed-foreground-host.js';
+export {inspectForegroundHostConfig,inspectReviewedHostReadiness,startReviewedForegroundHost} from './reviewed-foreground-host.js';
 export {callReviewedBatchService} from './reviewed-batch-service.js';
 export {inspectProvisionedDeployment} from './reviewed-deployment.js';
 export {prepareReviewedDispatchBatch} from '../cli/reviewed-dispatch-batch.js';
@@ -36,3 +36,4 @@ export function selectReviewedHostRevision(root:string,digest:string){
   const path=stagePath(root,digest);inspectForegroundHostConfig(path,digest);
   return {path,digest,started:false as const,productionTrustEstablished:false as const};
 }
+export {prepareV6CatalogReview,preflightReviewedV6Catalog} from '../../core/project-explorer/reviewed-v6-catalog.js';

@@ -8,7 +8,7 @@ AI 原生、可独立运行的企业级自动化测试基础设施。AI 负责�
 
 结构化提纲生成草案、追溯、合成表单计划以及交互/区域像素检查是独立切片，不代表任意需求自动执行、真实业务 SIT/UAT、整页视觉回归或代码沙箱。详见[路线图](https://github.com/IUExcellently/enterprise-ai-test-ops/blob/393b35bd29787bf15948f99c93a010595f010f97/docs/roadmap.md)。
 
-**v0.2 源码开发中。** 固定合成 Web 表单的双视口正式运行与证据边界已复验；多页面正式链路另有独立工程替身的记录、证据及门禁实测；这不是陌生项目自主盲测结果。冻结的 alpha.3 制品不回写，alpha.4 尚未准备。
+**v0.2 源码开发中。** 固定合成 Web 表单的双视口正式运行与证据边界已复验；多页面正式链路另有独立工程替身的记录、证据及门禁实测；这不是陌生项目自主盲测结果。Alpha.4 已本地冻结，另一台 Mac 的正式浏览器验收待完成；Alpha.5 是开发版本，未正式发布。
 
 ## 第一次安装：把这段话交给你的 AI
 
@@ -129,6 +129,11 @@ testops table-core-preflight ./input.json --json
 
 
 可用 `testops joint-report` 独立签署两个既有报告的联合查看；不生成联合正式门禁。需验证自有回环时用 `project-explore owned-http-lab --synthetic-only`；不接受真实网址。
+
+- `testops project-explore owned-resource-lab --synthetic-only --json`：只验证独立 Node 中介取回自有回环 HTML、CSS、JavaScript、JSON，浏览器不启动，不验证实际 Chrome HTTP。
+- `testops reviewed-batch host-readiness <托管配置> <独立摘要> <独立批次公钥> <批号>`：仅检查受信托管配置是否满足登记前置条件，不启动服务、不派发或授予权限。
+- `testops ui-fidelity-lab static-bundle <私有目录绝对路径> <清单文件> --digest <独立摘要>`：只核对静态资产摘要、路径、数量和容量；不加载或渲染任何原始文件。有限无属性 HTML 可转为惰性参考草案，不自动审核。
+- `ai-testops/ui-reference/formal-preflight` 仅核验 UI 参考签名、用例和结构化指标计划，`ai-testops/reviewed-host` 的 V6 目录预检不授予执行或采证。两条原生路径接入同一正式批次之前，不能把并列报告算作联合测试。
 
 受信托管方登记并启动固定合成批次后，安装用户可用 `testops reviewed-batch health|submit|status|report <私有接入凭据.json>` 查询、提交一次并报告。新 V5 人员搜索以实际输入文本、结果数量、有序名单分别断言，沿用原生证据与门禁。提交断开不重试；消费者不能注册任务或提供目标。见[随包契约](contracts/project-explorer.md)。
 
