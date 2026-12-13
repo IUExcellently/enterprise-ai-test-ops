@@ -74,3 +74,24 @@ it('真正抵达独立时间窗检查；预期作者无法兼作语义审核人�
     expect(()=>verifyMapping(m,bytes,mapping,receipt,{reviewerId:name,publicKeyPem:key.publicKey.export({format:'pem',type:'spki'}).toString()},120)).toThrow('signature');
   }
 });
+it('V3 独立签名展示业务动作、顺序、选中前置及参数；V2 原稿不被改写',()=>{
+  const operations=m.caseDraft.steps.map((s,i)=>({stepId:s.id,kind:'select-option',label:'交接方式',
+    fromOption:i===1?'配送':'自取',option:i===1?'自取':'配送'}));
+  const revised={...plan,version:3,maxOperations:operations.length+assertions.length,operations};
+  const pack=(value:unknown)=>Buffer.from(JSON.stringify(value));
+  const source=pack(revised),p=prepare(m,source,mapping,trust.reviewerId,100,130,'a'.repeat(32));
+  const receipt={...p.message,signature:sign(null,Buffer.from(p.signingBytesBase64,'base64'),pair.privateKey).toString('base64url')};
+  const checked=verifyMapping(m,source,mapping,receipt,trust,120);
+  expect(checked.steps.find(s=>s.stepId==='second')).toMatchObject({planStepIndex:1,operation:operations[1]});
+  expect(checked.steps.every(s=>s.assertions.length===2)).toBe(true);
+  expect(()=>verifyMapping(m,pack({...revised,operations:operations.map(o=>({...o,fromOption:'其他'}))}),mapping,receipt,trust,120)).toThrow();
+  for(const broken of [
+    {...revised,operations:[...operations].reverse()},
+    {...revised,operations:operations.map(o=>({...o,selector:'#other'}))},
+    {...revised,operations:operations.map(o=>({...o,kind:'submit'}))},
+    {...revised,maxOperations:revised.maxOperations-1},
+    {...revised,assertions:assertions.filter(a=>a.stepId!=='first')},
+    {...revised,assertions:[...assertions].reverse()}
+  ])expect(()=>prepare(m,pack(broken),mapping,trust.reviewerId,100,130,'a'.repeat(32))).toThrow();
+  expect(verifyMapping(m,bytes,mapping,signed(),trust,120).steps[0]).not.toHaveProperty('operation');
+});

@@ -1,6 +1,6 @@
 import { prepareStageEApproval, verifyStageEApproval } from '../../core/project-scope-review/stage-e-approval.js';
 import { prepareAssertionSemantics, verifyAssertionSemantics } from '../../core/project-explorer/assertion-semantics.js';
-import { runSyntheticLoopbackObservation } from '../../adapters/playwright/synthetic-loopback-observation.js';
+import { observeAndSaveSyntheticLoopback } from './project-explore-loopback.js';
 import { mergeBusinessExpectations } from '../../core/project-explorer/expectation-merge.js';
 import { inspectDeclarativePreflight } from '../../core/project-scope-review/declarative-preflight.js';
 import { prepareTargetObservationApproval, verifyTargetObservationApproval } from '../../core/project-explorer/target-observation-approval.js';
@@ -238,18 +238,7 @@ export async function runProjectExplore(argv, io, signal) {
     };
     try {
         if (op === 'loopback-lab' && !one && !two && parsed.values['synthetic-only'] === true) {
-            const sample = await runSyntheticLoopbackObservation(signal);
-            const { innerWidth, innerHeight } = sample.viewport;
-            const graph = buildBlackboxGraph({ version: 1, targetId: 'synthetic-loopback-dispatch', maxStates: 2, maxSteps: 1,
-                observations: sample.observations.map(x => ({ routeId: 'dispatch', roleId: 'synthetic-guest',
-                    viewportId: 'desktop-' + innerWidth + 'x' + innerHeight, regions: ['form'],
-                    controls: x.isVisible ? ['dispatch-method', 'delivery-place'] : ['dispatch-method'],
-                    facets: [x.isVisible ? 'field-visible' : 'field-hidden', x.required ? 'field-required' : 'field-optional'] })),
-                actions: ['choose-option-dispatch-method'] });
-            const origin = { observationTrust: 'synthetic-engineering-only', formal: false, source: sample.source,
-                browserVersion: sample.browserVersion, viewport: sample.viewport, documentDigest: sample.documentDigest,
-                sessionId: sample.sessionId, observations: sample.observations, transitions: sample.transitions };
-            const artifactId = save ? saveExplorerArtifact(project, 'state-graph', { ...graph, ...origin }) : undefined;
+            const { sample, graph, artifactId } = await observeAndSaveSyntheticLoopback(project, save === true, signal);
             emit({ kind: op, data: { ...sample, graph }, ...(artifactId ? { artifactId } : {}) });
         }
         else if (op === 'dynamic-lab' && one && !two && !save && parsed.values['synthetic-only'] === true && (one === 'workshop' || one === 'dispatch')) {

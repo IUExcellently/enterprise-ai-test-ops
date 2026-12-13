@@ -2,6 +2,8 @@ import {pathToFileURL} from 'node:url';
 import {createExplorerLabSession,labToolNames} from './explorer-lab-session.js';
 import type {Readable,Writable} from 'node:stream';
 
+import {createOptionSession,optionTools} from './explorer-option-session.js';
+
 const protocols=['2024-11-05','2025-03-26','2025-06-18'];
 const maxLine=16*1024;
 const empty={type:'object',properties:{},additionalProperties:false};
@@ -13,8 +15,8 @@ const types=['读取合成页面的有限结构；不是正式业务测试。','
 const record=(u:unknown):u is Record<string,unknown>=>!!u&&typeof u==='object'&&!Array.isArray(u);
 
 /** 单会话 stdio，不监听端口，不转发脚本、路径、URL、命令或模型配置。 */
-export function runExplorerLabMcp(input:Readable,output:Writable){
-  const session=createExplorerLabSession();
+export function runExplorerLabMcp(input:Readable,output:Writable,mode:'reading'|'option'='reading'){
+  const session=mode==='option'?createOptionSession():createExplorerLabSession();
   let remaining='';
   let initialized=false,ready=false,closed=false;
   const send=(value:unknown)=>{if(!closed)output.write(JSON.stringify(value)+'\n');};
@@ -34,7 +36,7 @@ export function runExplorerLabMcp(input:Readable,output:Writable){
       ok({protocolVersion,serverInfo:{name:'testops-explorer-lab',version:'0.1.0'},capabilities:{tools:{listChanged:false}}});
     }else if(req.method==='ping')ok({});
     else if(!ready)error(-32002,'lab-not-initialized');
-    else if(req.method==='tools/list')ok({tools:labToolNames.map((name,i)=>({name,description:types[i],inputSchema:i===0?empty:i===3?disclosure:args}))});
+    else if(req.method==='tools/list')ok({tools:mode==='option'?optionTools:labToolNames.map((name,i)=>({name,description:types[i],inputSchema:i===0?empty:i===3?disclosure:args}))});
     else if(req.method==='tools/call'&&record(req.params)&&Object.keys(req.params).every(key=>key==='name'||key==='arguments')){
       try{
         const result=await session.call(req.params.name,req.params.arguments??{});
@@ -60,7 +62,7 @@ export function runExplorerLabMcp(input:Readable,output:Writable){
   return {close};
 }
 const entry=process.argv[1];
-if(entry&&import.meta.url===pathToFileURL(entry).href&&process.argv.slice(2).join(' ')==='--synthetic-only'){
-  const mcp=runExplorerLabMcp(process.stdin,process.stdout);
+if(entry&&import.meta.url===pathToFileURL(entry).href&&process.argv.length===3&&['--synthetic-only','--synthetic-option-only'].includes(process.argv[2]!)){
+  const mcp=runExplorerLabMcp(process.stdin,process.stdout,process.argv[2]==='--synthetic-option-only'?'option':'reading');
   for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>{mcp.close();process.stdin.destroy();});
 }

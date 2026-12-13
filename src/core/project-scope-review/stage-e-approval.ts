@@ -34,7 +34,7 @@ export function prepareStageEApproval(preflight:unknown,semantics:unknown,execut
   if(!isLiveDeclarativePreflight(preflight)||!isVerifiedAssertionSemantics(semantics))return fail('live-proof');
   const p=preflight as Record<string,unknown>,s=semantics as Record<string,unknown>;
   const who=authority(trust),window=time(w,now);
-  if(p.planVersion!==2||p.verifiedAtMs!==now||s.verifiedAtMs!==now||s.allMapped!==true||
+  if((p.planVersion!==2&&p.planVersion!==3)||p.verifiedAtMs!==now||s.verifiedAtMs!==now||s.allMapped!==true||
     p.planDigest!==s.planDigest||p.mergeDigest!==s.mergeDigest)return fail('binding');
   if(!s.reviewerId||!p.scopeReviewerId||!s.reviewerKeyDigest||!p.scopeReviewerKeyDigest||
     s.reviewerId===p.scopeReviewerId||s.reviewerKeyDigest===p.scopeReviewerKeyDigest||
@@ -47,12 +47,16 @@ export function prepareStageEApproval(preflight:unknown,semantics:unknown,execut
     planDigest:digest(p.planDigest),executorDigest:digest(executorDigest),executionAuthorized:false as const});
 }
 const approvals=new WeakMap<object,string>();
+const upstreamIdentities=new WeakMap<object,ReadonlySet<string>>();
 export function verifyStageEApproval(preflight:unknown,semantics:unknown,executorDigest:string,trust:Trust,w:Window,sig:string,now:number){
   const {message}=prepareStageEApproval(preflight,semantics,executorDigest,trust,w,now);
   signature(message,sig,trust);
   const result={...message,approvalDigest:hash({message,signature:sig}),verifiedAtMs:now,evidenceAuthorized:false as const,
     executed:false as const,productionTrustEstablished:false as const};
-  approvals.set(result,hash(result));return result;
+  approvals.set(result,hash(result));
+  const pf=preflight as Record<string,unknown>,sm=semantics as Record<string,unknown>;
+  upstreamIdentities.set(result,new Set([pf.scopeReviewerId,pf.scopeReviewerKeyDigest,sm.reviewerId,sm.reviewerKeyDigest,result.reviewerId,result.reviewerKeyDigest].map(String)));
+  return result;
 }
 type Approval=ReturnType<typeof verifyStageEApproval>;
 /** 此许可只准向单机合成工程账本登记一次，不准派发运行。 */
@@ -75,4 +79,12 @@ export function stageEEngineeringConsumptionKey(p:EngineeringPermit,now:number){
   if(!p||permits.get(p)!==hash(p)||!Number.isSafeInteger(now)||p.verifiedAtMs>now||now>=p.expiresAtMs)return fail('permit');
   // 每份独立 E 审核最多消费一次，换许可方、随机数或签名均不重置。
   return digest(p.approvalDigest).slice(7);
+}
+
+/** 仅合成执行器使用；不修改既有工程许可登记的权限。 */
+export function assertLiveIndependentDispatchApproval(a:Approval,trust:Trust,now:number){
+  if(!a||approvals.get(a)!==hash(a)||!Number.isSafeInteger(now)||now<a.verifiedAtMs||now>=a.expiresAtMs)return fail('live-approval');
+  const upstream=upstreamIdentities.get(a),who=authority(trust);
+  if(!upstream||upstream.has(who.reviewerId)||upstream.has(who.reviewerKeyDigest))return fail('independence');
+  return who;
 }

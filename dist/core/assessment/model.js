@@ -1,3 +1,4 @@
+import { reviewedDispatchEvidenceName } from '../run/reviewed-dispatch-result.js';
 // 门禁和所有格式共用这一模型；业务断言失败与门禁拒绝、人工验收分别记录。
 import { compareText, indexAssets, printable, } from '../assets/index.js';
 import { evidenceInventory } from '../evidence-budget/index.js';
@@ -246,6 +247,19 @@ export function assess(scan) {
         }
         check("run:table-evidence", missingTableEvidence === 0, missingTableEvidence, 0, "逐视口必须有固定观测，失败视口须有许可截图");
         check("run:table-required-assertions", unavailable === 0, unavailable, 0, "已审核表格预期必须在每个运行配置中有一一对应的实际通过断言，脚本和配置须一致");
+    }
+    if (run.labels?.includes('reviewed-dispatch-core')) {
+        const declared = run.execution?.scripts?.filter(s => s.path === 'approved-dispatch-plan.txt') ?? [];
+        const anchor = declared.length === 1 && declared[0] && scan.inspectArtifact?.('', 'approved-dispatch-plan.txt', 65536);
+        const planBound = !!anchor && anchor.status === 'file' && anchor.size === declared[0]?.size && anchor.digest === declared[0]?.digest;
+        const approvedRows = rows.length === 1 && rows.every(row => {
+            const entries = evidence.get(row.executionId ?? '') ?? [];
+            return entries.length === 1 && entries[0]?.description === reviewedDispatchEvidenceName && entries[0]?.attempt === 1 &&
+                entries[0]?.mediaType === 'application/json' && entries[0]?.type === 'other' && entries[0]?.nature === 'derived';
+        });
+        const count = [...evidence.values()].flat().filter(e => e.run.id === run.id).length;
+        check('run:reviewed-dispatch-plan', planBound, planBound ? 'verified' : 'missing-or-mismatched', 'verified', '运行须保留已批准的计划原字节');
+        check('run:reviewed-dispatch-evidence', approvedRows && count === 1, count, 1, '仅允许本轮执行的一份逐断言合成观测');
     }
     if (run.execution?.reviewedApi) {
         const required = documents.filter((d) => d.kind === 'Evidence' && d.document.kind === 'Evidence' &&

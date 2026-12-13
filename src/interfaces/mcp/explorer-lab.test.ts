@@ -5,8 +5,8 @@ import { expect,it } from 'vitest';
 
 const cli=fileURLToPath(new URL('../../../bin/testops.js',import.meta.url));
 const server=fileURLToPath(new URL('../../../dist/interfaces/mcp/explorer-lab.js',import.meta.url));
-function wire(){
-  const child=spawn(process.execPath,[server,'--synthetic-only'],{stdio:['pipe','pipe','pipe']});
+function wire(mode='--synthetic-only'){
+  const child=spawn(process.execPath,[server,mode],{stdio:['pipe','pipe','pipe']});
   const lines=createInterface({input:child.stdout});let seq=0;
   const inflight=new Map<number,(message:Record<string,unknown>)=>void>();
   lines.on('line',line=>{
@@ -73,3 +73,24 @@ it.skipIf(process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('实际 MCP 客户端协
       result:{isError:true,content:[{text:'lab-stale-observation'}]}});
   }finally{await mcp.close();}
 },35000);
+
+it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('独立 stdio 在已核验合成表单选择一次真实选项；旧快照不重放',async()=>{
+  const mcp=wire('--synthetic-option-only');
+  try{
+    await mcp.start();
+    const tool=(name:string,args:object={})=>mcp.call('tools/call',{name,arguments:args});
+    const body=(r:Record<string,unknown>)=>JSON.parse((r.result as {content:[{text:string}]}).content[0].text) as Record<string,unknown>;
+    expect(await mcp.call('tools/list')).toMatchObject({result:{tools:[{name:'observe_option'},{name:'choose_observed_option'}]}});
+    expect(await tool('observe_option',{url:'https://example.invalid'})).toMatchObject({result:{isError:true}});
+    const first=body(await tool('observe_option'));
+    expect(first).toMatchObject({controlLabel:'交接方式',optionLabel:'配送',fieldLabel:'配送地点',visible:false,required:false,formal:false});
+    const ticket=first.ticket as Record<string,string>;
+    expect(await tool('choose_observed_option',{...ticket,sessionId:'different'})).toMatchObject({result:{isError:true}});
+    const [one,two]=await Promise.all([tool('choose_observed_option',ticket),tool('choose_observed_option',ticket)]);
+    expect(two).toMatchObject({result:{isError:true}});
+    expect(body(one)).toMatchObject({sessionId:ticket.sessionId,httpRequests:1,browserNetworkRequests:0,formal:false,closed:true,
+      observations:[{observationId:ticket.observationId,isVisible:false,required:false},{isVisible:true,required:true}],
+      transitions:[{from:ticket.observationId,optionLabel:'配送'}]});
+    expect(await tool('choose_observed_option',ticket)).toMatchObject({result:{isError:true}});
+  }finally{await mcp.close();}
+},30000);

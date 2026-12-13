@@ -98,3 +98,20 @@ it.skipIf(typeof process.getuid!=='function')('不派发运行；一次性占位
     await expect(consumeStageEEngineeringPermit(dir,permit({...kw,nonce:'g'.repeat(32)}),152)).rejects.toThrow('EEXIST');
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+it('合成运行许可签发者与 D/B/E 分离，复制的审批、过期及 V2 非操作计划均拒绝派发',async()=>{
+  const {assertLiveIndependentDispatchApproval}=await import('../../core/project-scope-review/stage-e-approval.js');
+  const {isReviewedDispatchResult,prepareSyntheticDispatchPermit}=await import('../playwright/reviewed-dispatch.js');
+  const a=approved();
+  expect(()=>assertLiveIndependentDispatchApproval({...a},k.principal,151)).toThrow('live-approval');
+  expect(()=>assertLiveIndependentDispatchApproval(a,k.principal,180)).toThrow('live-approval');
+  expect(()=>assertLiveIndependentDispatchApproval(a,e.principal,151)).toThrow('independence');
+  expect(()=>assertLiveIndependentDispatchApproval(a,b.principal,151)).toThrow('independence');
+  const dPem=pair.publicKey.export({format:'pem',type:'spki'}).toString();
+  expect(()=>assertLiveIndependentDispatchApproval(a,{reviewerId:'alias',publicKeyPem:dPem},151)).toThrow('independence');
+  expect(assertLiveIndependentDispatchApproval(a,k.principal,151).reviewerId).toBe(k.principal.reviewerId);
+  expect(isReviewedDispatchResult({runId:'run-false',assertions:[],passed:true})).toBe(false);
+  const spec={mode:'normal' as const,runId:'not-a-real-run',contextDigest:executor,evidencePolicyDigest:executor,ledgerDirectory:'/private/tmp'};
+  expect(()=>prepareSyntheticDispatchPermit(a,raw,spec,k.principal,w,151)).toThrow('plan-scope');
+  expect(()=>prepareSyntheticDispatchPermit(a,Buffer.concat([raw,Buffer.from(' ')]),spec,k.principal,w,151)).toThrow('plan-bytes');
+});

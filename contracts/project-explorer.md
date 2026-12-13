@@ -154,3 +154,7 @@ Qoder CLI 1.0.46 的工程预验：空白 HOME、项目级 Skill 安装、隔离
 - `assertion-semantics-signing <草案摘要> <材料JSON>` 和 `assertion-semantics-check <草案摘要> <回执JSON>` 需要与原计划相同的 `--plan-file`，以及 `--expectations`、`--expectations-digest`、`--expectation-reviewer`、`--expectation-key`。材料含 `mapping/reviewerId/issuedAtMs/expiresAtMs/nonce`；`mapping` 为 `{version:1,steps:[{stepId,expectationId,assertions:[{id,kind,label,expected,rationale}],uncovered:[]}]}`。验签材料是 `{mapping,receipt}`，显式指定审核者公钥。未覆盖的业务部分不得被误作完整自动化覆盖。
 - `stage-e-signing`、`stage-e-check` 复用 `stage-e-preflight` 的全部参数，另加 `--semantics <语义回执JSON> --semantic-reviewer <ID> --semantic-key <PEM> --e-review <JSON> --e-reviewer <ID> --e-key <PEM>`。E 材料包含 `executorDigest/issuedAtMs/expiresAtMs/nonce`，回验加 `signature`。D、B 语义、E 使用独立身份和公钥；验证时重新读取计划字节。执行器摘要仅为送审输入，并非验过实际执行器字节。
 - 单机许可消费仅为受限工程内部测试，不派发运行。合法 E 回执不可当作正式运行许可或采证许可。通用目标网关、可信 nonce 消费部署、浏览器实际网络放行、正式批次与门禁不在该入口。
+
+
+### 有序声明式计划的内部工程接线
+V3 增加 `operations`，每步为 `{stepId, kind:'select-option', label, fromOption, option}`；动作顺序必须与原生用例一致且每步均有必要断言。预算同时计算操作和断言。V1/V2 保持旧契约。此工程闭环仅内置可信固定合成页面、一个角色和一个视口；证据只批准逐断言结构化数据，不采截图、Trace、Video、DOM 或网络正文。E 审批本身不发运行权，仍须独立合成运行许可。没有公开目标访问或正式执行命令。

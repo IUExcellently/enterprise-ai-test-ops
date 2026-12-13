@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { createExplorerLabSession, labToolNames } from './explorer-lab-session.js';
+import { createOptionSession, optionTools } from './explorer-option-session.js';
 const protocols = ['2024-11-05', '2025-03-26', '2025-06-18'];
 const maxLine = 16 * 1024;
 const empty = { type: 'object', properties: {}, additionalProperties: false };
@@ -10,8 +11,8 @@ const disclosure = { ...args, properties: { ...args.properties, action: { type: 
 const types = ['读取合成页面的有限结构；不是正式业务测试。', '按当前快照检查一个已观察控件；不执行。', '仅在合成页面跟随本轮可见且获准的普通链接；不访问真实站点。', '仅展开或收起当前获准的合成原生折叠项；不点击业务按钮或输入。'];
 const record = (u) => !!u && typeof u === 'object' && !Array.isArray(u);
 /** 单会话 stdio，不监听端口，不转发脚本、路径、URL、命令或模型配置。 */
-export function runExplorerLabMcp(input, output) {
-    const session = createExplorerLabSession();
+export function runExplorerLabMcp(input, output, mode = 'reading') {
+    const session = mode === 'option' ? createOptionSession() : createExplorerLabSession();
     let remaining = '';
     let initialized = false, ready = false, closed = false;
     const send = (value) => { if (!closed)
@@ -52,7 +53,7 @@ export function runExplorerLabMcp(input, output) {
         else if (!ready)
             error(-32002, 'lab-not-initialized');
         else if (req.method === 'tools/list')
-            ok({ tools: labToolNames.map((name, i) => ({ name, description: types[i], inputSchema: i === 0 ? empty : i === 3 ? disclosure : args })) });
+            ok({ tools: mode === 'option' ? optionTools : labToolNames.map((name, i) => ({ name, description: types[i], inputSchema: i === 0 ? empty : i === 3 ? disclosure : args })) });
         else if (req.method === 'tools/call' && record(req.params) && Object.keys(req.params).every(key => key === 'name' || key === 'arguments')) {
             try {
                 const result = await session.call(req.params.name, req.params.arguments ?? {});
@@ -88,8 +89,8 @@ export function runExplorerLabMcp(input, output) {
     return { close };
 }
 const entry = process.argv[1];
-if (entry && import.meta.url === pathToFileURL(entry).href && process.argv.slice(2).join(' ') === '--synthetic-only') {
-    const mcp = runExplorerLabMcp(process.stdin, process.stdout);
+if (entry && import.meta.url === pathToFileURL(entry).href && process.argv.length === 3 && ['--synthetic-only', '--synthetic-option-only'].includes(process.argv[2])) {
+    const mcp = runExplorerLabMcp(process.stdin, process.stdout, process.argv[2] === '--synthetic-option-only' ? 'option' : 'reading');
     for (const signal of ['SIGINT', 'SIGTERM'])
         process.once(signal, () => { mcp.close(); process.stdin.destroy(); });
 }

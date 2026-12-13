@@ -34,7 +34,7 @@ export function prepareStageEApproval(preflight, semantics, executorDigest, trus
         return fail('live-proof');
     const p = preflight, s = semantics;
     const who = authority(trust), window = time(w, now);
-    if (p.planVersion !== 2 || p.verifiedAtMs !== now || s.verifiedAtMs !== now || s.allMapped !== true ||
+    if ((p.planVersion !== 2 && p.planVersion !== 3) || p.verifiedAtMs !== now || s.verifiedAtMs !== now || s.allMapped !== true ||
         p.planDigest !== s.planDigest || p.mergeDigest !== s.mergeDigest)
         return fail('binding');
     if (!s.reviewerId || !p.scopeReviewerId || !s.reviewerKeyDigest || !p.scopeReviewerKeyDigest ||
@@ -50,12 +50,15 @@ export function prepareStageEApproval(preflight, semantics, executorDigest, trus
         planDigest: digest(p.planDigest), executorDigest: digest(executorDigest), executionAuthorized: false });
 }
 const approvals = new WeakMap();
+const upstreamIdentities = new WeakMap();
 export function verifyStageEApproval(preflight, semantics, executorDigest, trust, w, sig, now) {
     const { message } = prepareStageEApproval(preflight, semantics, executorDigest, trust, w, now);
     signature(message, sig, trust);
     const result = { ...message, approvalDigest: hash({ message, signature: sig }), verifiedAtMs: now, evidenceAuthorized: false,
         executed: false, productionTrustEstablished: false };
     approvals.set(result, hash(result));
+    const pf = preflight, sm = semantics;
+    upstreamIdentities.set(result, new Set([pf.scopeReviewerId, pf.scopeReviewerKeyDigest, sm.reviewerId, sm.reviewerKeyDigest, result.reviewerId, result.reviewerKeyDigest].map(String)));
     return result;
 }
 /** 此许可只准向单机合成工程账本登记一次，不准派发运行。 */
@@ -83,4 +86,13 @@ export function stageEEngineeringConsumptionKey(p, now) {
         return fail('permit');
     // 每份独立 E 审核最多消费一次，换许可方、随机数或签名均不重置。
     return digest(p.approvalDigest).slice(7);
+}
+/** 仅合成执行器使用；不修改既有工程许可登记的权限。 */
+export function assertLiveIndependentDispatchApproval(a, trust, now) {
+    if (!a || approvals.get(a) !== hash(a) || !Number.isSafeInteger(now) || now < a.verifiedAtMs || now >= a.expiresAtMs)
+        return fail('live-approval');
+    const upstream = upstreamIdentities.get(a), who = authority(trust);
+    if (!upstream || upstream.has(who.reviewerId) || upstream.has(who.reviewerKeyDigest))
+        return fail('independence');
+    return who;
 }

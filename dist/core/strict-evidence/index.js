@@ -4,6 +4,7 @@ import { evidenceAdmission } from '../evidence-budget/index.js';
 const MiB = 1024 * 1024;
 const rules = Object.freeze({
     'table-core': { observationBytes: 4096, failureBytes: 8 * MiB, maxItems: 8, maxRunBytes: 16 * MiB + 16384 },
+    'reviewed-dispatch-core': { observationBytes: 32768, failureBytes: 0, maxItems: 1, maxRunBytes: 32768 },
     'scenario-core': { observationBytes: 65536, failureBytes: 8 * MiB, maxItems: 8, maxRunBytes: 32 * MiB + 262144 },
 });
 const reject = () => { throw new Error('strict-evidence-rejected'); };
@@ -12,7 +13,7 @@ export function strictEvidenceDigest(executor) {
     if (!Object.hasOwn(rules, executor))
         return reject();
     return sha(canonicalJson({ version: 1, executor, rules: rules[executor],
-        allow: ['observation', 'failed-viewport-png'], default: 'deny', storage: 'private-run-stage', unexpected: 'block' }));
+        allow: rules[executor].failureBytes ? ['observation', 'failed-viewport-png'] : ['observation'], default: 'deny', storage: 'private-run-stage', unexpected: 'block' }));
 }
 /** 同一轮共享预算；证据必须由已注册的受控执行器提供，不能把 Reporter 过滤当作准入。 */
 export function createStrictEvidence(executor, reviewDigest, expected) {
@@ -41,7 +42,7 @@ export function createStrictEvidence(executor, reviewDigest, expected) {
         return slots.size === outcomes.size && [...slots.keys()].every(id => {
             const outcome = outcomes.get(id);
             return (outcome === 'passed' || outcome === 'failed') && items.has(id + '/observation') &&
-                items.has(id + '/failed-viewport-png') === (outcome === 'failed');
+                items.has(id + '/failed-viewport-png') === (outcome === 'failed' && budget.failureBytes > 0);
         });
     }
     return { admit, complete };

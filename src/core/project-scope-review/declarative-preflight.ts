@@ -1,3 +1,4 @@
+import {parseOrderedOperations} from '../project-explorer/declarative-operations.js';
 import {isRecomputedExpectationMerge} from '../project-explorer/expectation-merge.js';
 import {canonicalJson} from '../assets/digest.js';
 import {parseAssetBytes} from '../assets/parse.js';
@@ -33,23 +34,28 @@ export function inspectDeclarativePreflight(prepared:ReturnType<typeof preparePr
   if(digestTableBytes(bytes)!==expectedPlanDigest)return fail('plan-bytes');
   const parsed=parseAssetBytes(bytes,'declarative-plan.json','json');
   if(!parsed.ok)return fail('plan-json');
-  const p=object(parsed.value,'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
+  const ordered=(parsed.value as {version?:unknown}|null)?.version===3;
+  const p=object(parsed.value,(ordered?'operations ':'')+'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
   if(!isRecomputedExpectationMerge(merge))return fail('merge-provenance');
   const {verifiedAtMs,mergeDigest,...body}=object(merge);
   if(verifiedAtMs!==now||mergeDigest!==hash(body)||p.mergeDigest!==mergeDigest||body.kind!=='merged-assertion-draft'||
     body.reviewStatus!=='draft-only'||list(body.missingStepIds).length)return fail('merge');
   const caseId=identifier(p.caseId),roleId=identifier(p.roleId),targetId=identifier(p.targetId),viewportId=identifier(p.viewportId);
   const draft=object(body.caseDraft);
-  if((p.version!==1&&p.version!==2)||p.packetId!==prepared.packetDigest||p.packetId!==body.packetId||body.caseAssetId!=='tc-'+caseId||
+  if((p.version!==1&&p.version!==2&&!ordered)||p.packetId!==prepared.packetDigest||p.packetId!==body.packetId||body.caseAssetId!=='tc-'+caseId||
     draft.id!==body.caseAssetId||typeof body.baseVersion!=='number'||!Number.isSafeInteger(body.baseVersion)||body.baseVersion<1||
     draft.version!==body.baseVersion+1||p.caseVersion!==draft.version)return fail('case');
   if(!scope.includedCases.includes(caseId)||!scope.roles.includes(roleId)||!scope.targets.includes(targetId)||
     !scope.operations.includes('assert')||scope.forbiddenOperations.includes('assert')||
     [scope.moduleIds,scope.pageIds,scope.priorities,scope.testTypes,scope.accountRefs,scope.apiRefs].some(f=>f.length)||
     (scope.devices.length&&!scope.devices.includes(viewportId)))return fail('scope');
-  if(list(p.evidence).length||canonicalJson(list(p.stopConditions).map(identifier).sort())!==canonicalJson(scope.stopConditions))return fail('boundaries');
+  const evidence=list(p.evidence).map(identifier);
+  if(ordered&&(!scope.operations.includes('select')||scope.forbiddenOperations.includes('select')||
+    !scope.evidence.includes('structured-observation')))return fail('scope-operation-evidence');
+  if((ordered?canonicalJson(evidence)!==canonicalJson(['structured-observation']):evidence.length>0)||canonicalJson(list(p.stopConditions).map(identifier).sort())!==canonicalJson(scope.stopConditions))return fail('boundaries');
   const budget=within(p.maxOperations,scope.maxOperations);within(p.maxDurationMs,scope.maxDurationMs);
   const assertions=list(p.assertions),steps=list(draft.steps),bindings=list(body.bindings).map(b=>object(b));
+  if(ordered)parseOrderedOperations(p,steps.map(s=>identifier(object(s).id)));
   if(!steps.length||!assertions.length||assertions.length>budget||
     new Set(bindings.map(b=>b.stepId)).size!==steps.length)return fail('coverage');
   const visited=new Set<string>(),assertionIds=new Set<string>();
@@ -80,11 +86,11 @@ export function inspectDeclarativePreflight(prepared:ReturnType<typeof preparePr
   }
   if(visited.size!==steps.length)return fail('coverage');
   const binding={scopeDigest:review.scopeDigest,scopeReceiptDigest:review.receiptDigest,packetId:prepared.packetDigest,mergeDigest,planDigest:expectedPlanDigest};
-  const intent=p.version===2?{planVersion:2 as const,targetId,roleId,viewportId,maxOperations:p.maxOperations,
-    maxDurationMs:p.maxDurationMs,stopConditions:scope.stopConditions,evidence:[] as string[],
+  const intent=p.version===2||ordered?{planVersion:ordered?3 as const:2 as const,targetId,roleId,viewportId,maxOperations:p.maxOperations,
+    maxDurationMs:p.maxDurationMs,stopConditions:scope.stopConditions,evidence,
     scopeReviewerId:review.reviewerId,scopeReviewerKeyDigest:digestTableBytes(trust.key.export({format:'der',type:'spki'})),
     scopeExpiresAtMs:review.expiresAtMs}:{};
-  const result={...binding,...intent,...(p.version===2?{verifiedAtMs:now}:{}),preflightDigest:hash({...binding,...intent}),caseId,
+  const result={...binding,...intent,...(p.version===2||ordered?{verifiedAtMs:now}:{}),preflightDigest:hash({...binding,...intent}),caseId,
     caseVersion:p.caseVersion,assertionCount:assertions.length,stage:'E-preflight-only',
 
     admission:'review-required',businessAssertionEquivalence:'requires-independent-review',locatorVerification:'not-observed',

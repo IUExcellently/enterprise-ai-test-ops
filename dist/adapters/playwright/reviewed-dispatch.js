@@ -1,0 +1,182 @@
+import { verify } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, resolve } from 'node:path';
+import { chromium } from 'playwright-core';
+import { canonicalJson } from '../../core/assets/digest.js';
+import { isValidAssetId } from '../../core/assets/ids.js';
+import { strictEvidenceDigest } from '../../core/strict-evidence/index.js';
+import { explicitScopePublicTrust } from '../../core/project-scope-review/detached.js';
+import { assertLiveIndependentDispatchApproval } from '../../core/project-scope-review/stage-e-approval.js';
+import { dispatchFixtureBytes } from './dispatch-fixture.js';
+import { dispatchArgs, dispatchHash, dispatchWrapper, inspectReviewedDispatchExecutor } from './reviewed-dispatch-executor.js';
+export { inspectReviewedDispatchExecutor } from './reviewed-dispatch-executor.js';
+const bad = (why) => { throw Error('reviewed-dispatch-' + why); };
+const sha = (s) => /^sha256:[a-f0-9]{64}$/u.test(s);
+function planFor(approval, raw) {
+    if (!(raw instanceof Uint8Array) || !raw.length || raw.length > 65536 || dispatchHash(raw) !== approval.planDigest)
+        return bad('plan-bytes');
+    // 上游已针对相同原始字节重验完整协议，此处再次收窄到执行器实际可以安全派发的一种夹具。
+    const p = JSON.parse(Buffer.from(raw).toString('utf8'));
+    if (p.version !== 3 || p.targetId !== 'synthetic-loopback-dispatch' || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
+        !isValidAssetId('TestCase', 'tc-' + p.caseId) || !Number.isSafeInteger(p.caseVersion) || p.caseVersion < 1 ||
+        !Array.isArray(p.evidence) || p.evidence.length !== 1 || p.evidence[0] !== 'structured-observation' ||
+        !Number.isSafeInteger(p.maxDurationMs) || p.maxDurationMs < 1 || p.maxDurationMs > 90000 || !Number.isSafeInteger(p.maxOperations) ||
+        !Array.isArray(p.operations) || p.operations.length !== 2 || !Array.isArray(p.assertions) || p.assertions.length !== 4 ||
+        p.operations.length + p.assertions.length > p.maxOperations)
+        return bad('plan-scope');
+    const labels = ['自取', '配送'];
+    let before = labels[0];
+    const issued = new Set(), ids = new Set();
+    for (const op of p.operations) {
+        if (!op || issued.has(op.stepId) || op.kind !== 'select-option' || op.label !== '交接方式' || op.fromOption !== before || !labels.includes(op.option))
+            return bad('operation');
+        before = op.option;
+        issued.add(op.stepId);
+        const aa = p.assertions.filter(a => a.stepId === op.stepId);
+        if (aa.length !== 2 || new Set(aa.map(a => a.kind)).size !== 2 || aa.some(a => !['visible', 'required'].includes(a.kind) || a.label !== '配送地点' || typeof a.expected !== 'boolean' || ids.has(a.id) || !ids.add(a.id)))
+            return bad('assertion-coverage');
+    }
+    return p;
+}
+export function prepareSyntheticDispatchPermit(approval, planBytes, spec, trust, w, now) {
+    const who = assertLiveIndependentDispatchApproval(approval, trust, now), plan = planFor(approval, planBytes);
+    if (Object.keys(spec).sort().join(',') !== 'contextDigest,evidencePolicyDigest,ledgerDirectory,mode,runId' || !['normal', 'fault', 'recovery'].includes(spec.mode) ||
+        !isValidAssetId('TestRun', spec.runId) || !sha(spec.contextDigest) || spec.evidencePolicyDigest !== strictEvidenceDigest('reviewed-dispatch-core') ||
+        !isAbsolute(spec.ledgerDirectory) || resolve(spec.ledgerDirectory) !== spec.ledgerDirectory || !Number.isSafeInteger(w.issuedAtMs) || !Number.isSafeInteger(w.expiresAtMs) ||
+        w.issuedAtMs < approval.issuedAtMs || w.issuedAtMs > now || now >= w.expiresAtMs || w.expiresAtMs > approval.expiresAtMs ||
+        !/^[A-Za-z0-9_-]{16,96}$/u.test(w.nonce))
+        return bad('permit-scope');
+    const message = { purpose: 'owned-synthetic-browser-dispatch-v1', ...who, issuedAtMs: w.issuedAtMs, expiresAtMs: w.expiresAtMs, nonce: w.nonce,
+        approvalDigest: approval.approvalDigest, planDigest: approval.planDigest, executorDigest: approval.executorDigest, caseId: 'tc-' + plan.caseId,
+        caseVersion: plan.caseVersion, roleId: plan.roleId, targetId: plan.targetId, viewportId: plan.viewportId, runId: spec.runId,
+        contextDigest: spec.contextDigest, evidencePolicyDigest: spec.evidencePolicyDigest, ledgerDigest: dispatchHash(spec.ledgerDirectory),
+        mode: spec.mode, documentDigest: dispatchHash(dispatchFixtureBytes(spec.mode)), maxDurationMs: plan.maxDurationMs, maxOperations: plan.maxOperations };
+    return { message, signingBytesBase64: Buffer.from(canonicalJson(message)).toString('base64') };
+}
+async function reserve(path, key, record) {
+    if (typeof process.getuid !== 'function' || await realpath(path) !== path)
+        return bad('ledger-path');
+    const dir = await lstat(path);
+    if (!dir.isDirectory() || dir.uid !== process.getuid() || (dir.mode & 0o777) !== 0o700)
+        return bad('ledger-private');
+    const h = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+        const stat = await h.stat();
+        if (stat.ino !== dir.ino || stat.dev !== dir.dev)
+            return bad('ledger-changed');
+        const file = await open(join(path, key), constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | constants.O_WRONLY, 0o600);
+        try {
+            await file.writeFile(JSON.stringify(record) + '\n');
+            await file.sync();
+        }
+        finally {
+            await file.close();
+        }
+        await h.sync();
+        const end = await lstat(path);
+        if (stat.ino !== end.ino || stat.dev !== end.dev)
+            return bad('ledger-changed');
+    }
+    finally {
+        await h.close();
+    }
+}
+const results = new WeakMap();
+export function isReviewedDispatchResult(v) {
+    if (!v || typeof v !== 'object' || !results.has(v))
+        return false;
+    try {
+        return results.get(v) === dispatchHash(canonicalJson(v));
+    }
+    catch {
+        return false;
+    }
+}
+/** 只能派发随产品交付的固定无网工程资产。不能向真实目标、外部站点或任意脚本签发许可。 */
+export async function runReviewedSyntheticDispatch(input) {
+    const raw = Buffer.from(input.planBytes), { approval, registerRun } = input, spec = { ...input.spec }, trust = { ...input.trust }, w = { ...input.window };
+    const { message, signingBytesBase64 } = prepareSyntheticDispatchPermit(approval, raw, spec, trust, w, Date.now());
+    const sig = Buffer.from(input.signature, 'base64url');
+    if (sig.length !== 64 || sig.toString('base64url') !== input.signature || !verify(null, Buffer.from(signingBytesBase64, 'base64'), explicitScopePublicTrust(trust).key, sig))
+        return bad('permit-signature');
+    const p = planFor(approval, raw), executor = await inspectReviewedDispatchExecutor(spec.mode);
+    if (executor.executorDigest !== message.executorDigest)
+        return bad('component-drift');
+    const permitDigest = dispatchHash(canonicalJson({ message, sig: input.signature }));
+    const check = () => { if (Date.now() >= w.expiresAtMs)
+        return bad('permit-expired'); };
+    check();
+    // 先占 E，之后即使登记、启动或中途失败也不释放占位，不重放未知结果。
+    await reserve(spec.ledgerDirectory, 'dispatch-' + message.approvalDigest.slice(7) + '.json', { version: 1, state: 'spent-no-replay', runId: spec.runId, permitDigest });
+    check();
+    await registerRun();
+    check();
+    const start = Date.now(), end = Math.min(w.expiresAtMs, start + p.maxDurationMs);
+    const remaining = () => { const t = end - Date.now(); if (t <= 0)
+        return bad('deadline'); return t; };
+    const dir = await mkdtemp('/private/tmp/testops-reviewed-dispatch-');
+    try {
+        const home = join(dir, 'home'), tmp = join(dir, 'tmp'), wrapper = join(dir, 'chrome');
+        await mkdir(home, { mode: 0o700 });
+        await mkdir(tmp, { mode: 0o700 });
+        await writeFile(wrapper, dispatchWrapper, { flag: 'wx', mode: 0o700 });
+        const browser = await chromium.launch({ executablePath: wrapper, timeout: Math.min(8000, remaining()), env: { HOME: home, TMPDIR: tmp, PATH: '/usr/bin:/bin' }, args: [...dispatchArgs] });
+        let timer;
+        try {
+            timer = setTimeout(() => { void browser.close().catch(() => { }); }, remaining());
+            timer.unref();
+            const browserVersion = browser.version();
+            if (browserVersion !== executor.manifest.chromeVersion)
+                return bad('browser-version');
+            const context = await browser.newContext({ offline: true, serviceWorkers: 'block', acceptDownloads: false, viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+            let violations = 0;
+            await context.route('**/*', r => { violations++; return r.abort(); });
+            await context.routeWebSocket('**/*', s => { violations++; return s.close(); });
+            const page = await context.newPage();
+            context.on('page', popup => { violations++; void popup.close().catch(() => { }); });
+            page.on('download', d => { violations++; void d.cancel().catch(() => { }); });
+            const url = 'data:text/html;base64,' + dispatchFixtureBytes(spec.mode).toString('base64');
+            await page.goto(url, { waitUntil: 'load', timeout: remaining() });
+            const viewport = await page.evaluate(() => { const w = globalThis; return { width: w.innerWidth, height: w.innerHeight, dpr: w.devicePixelRatio }; });
+            if (viewport.width !== 1280 || viewport.height !== 720 || viewport.dpr !== 1)
+                return bad('viewport');
+            const assertions = [];
+            for (const op of p.operations) {
+                remaining();
+                if (violations || page.url() !== url)
+                    return bad('boundary');
+                const control = page.getByLabel(op.label, { exact: true });
+                if (await control.count() !== 1 || await control.inputValue({ timeout: remaining() }) !== op.fromOption)
+                    return bad('precondition');
+                await control.selectOption({ label: op.option }, { timeout: remaining() });
+                if (await control.inputValue({ timeout: remaining() }) !== op.option)
+                    return bad('selection');
+                for (const a of p.assertions.filter(x => x.stepId === op.stepId)) {
+                    remaining();
+                    const target = page.getByLabel(a.label, { exact: true });
+                    if (await target.count() !== 1)
+                        return bad('field');
+                    const actual = a.kind === 'visible' ? await target.isVisible() : (await target.getAttribute('required', { timeout: remaining() })) !== null;
+                    assertions.push({ ...a, actual, passed: actual === a.expected, observedAt: new Date().toISOString() });
+                }
+            }
+            if (violations || page.url() !== url || assertions.length !== 4)
+                return bad('incomplete');
+            remaining();
+            const result = { runId: spec.runId, mode: spec.mode, caseId: message.caseId, caseVersion: p.caseVersion, planDigest: message.planDigest,
+                executorDigest: executor.executorDigest, contextDigest: spec.contextDigest, evidencePolicyDigest: spec.evidencePolicyDigest, startedAt: new Date(start).toISOString(),
+                finishedAt: new Date().toISOString(), browserVersion, viewport, assertions, networkRequests: 0, productionTrustEstablished: false };
+            results.set(result, dispatchHash(canonicalJson(result)));
+            return result;
+        }
+        finally {
+            if (timer)
+                clearTimeout(timer);
+            await browser.close();
+        }
+    }
+    finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}

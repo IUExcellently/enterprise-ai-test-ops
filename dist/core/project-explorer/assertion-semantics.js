@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
+import { parseOrderedOperations } from './declarative-operations.js';
 import { canonicalJson } from '../assets/digest.js';
 import { parseAssetBytes } from '../assets/parse.js';
 import { isRecomputedExpectationMerge } from './expectation-merge.js';
@@ -32,11 +33,13 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
     const parsed = parseAssetBytes(planBytes, 'plan.json', 'json');
     if (!parsed.ok)
         return fail('plan-json');
-    const p = obj(parsed.value, 'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
-    if (p.version !== 2 || p.packetId !== merge.packetId || p.mergeDigest !== merge.mergeDigest || !id(p.caseId) || 'tc-' + String(p.caseId) !== merge.caseAssetId ||
+    const ordered = parsed.value?.version === 3;
+    const p = obj(parsed.value, (ordered ? 'operations ' : '') + 'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
+    if ((p.version !== 2 && !ordered) || p.packetId !== merge.packetId || p.mergeDigest !== merge.mergeDigest || !id(p.caseId) || 'tc-' + String(p.caseId) !== merge.caseAssetId ||
         p.caseVersion !== merge.caseDraft.version || p.roleId !== merge.roleId || p.targetId !== merge.targetId || p.viewportId !== merge.viewportId ||
         !Array.isArray(p.assertions) || p.assertions.length === 0 || p.assertions.length > 128)
         return fail('plan-context');
+    const operations = ordered ? parseOrderedOperations(p, merge.caseDraft.steps.map(s => typeof s.id === 'string' ? s.id : fail('step-id'))) : [];
     const items = new Map();
     for (const raw of p.assertions) {
         const a = obj(raw, 'id stepId kind label expected');
@@ -67,7 +70,7 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
             used.add(String(a.id));
             return { ...plan, rationale: a.rationale };
         });
-        return { stepId: b.stepId, stepAction: b.stepAction, expectationId: b.expectationId, expectationAssetDigest: b.expectationAssetDigest,
+        return { ...(ordered ? { planStepIndex: operations.findIndex(o => o.stepId === b.stepId), operation: operations.find(o => o.stepId === b.stepId) } : {}), stepId: b.stepId, stepAction: b.stepAction, expectationId: b.expectationId, expectationAssetDigest: b.expectationAssetDigest,
             revision: b.revision, headDigest: b.headDigest, expected: b.expected, assertions, uncovered: s.uncovered.map((x) => String(x)) };
     });
     if (used.size !== items.size)
