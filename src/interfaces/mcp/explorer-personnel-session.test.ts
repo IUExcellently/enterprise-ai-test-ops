@@ -22,3 +22,11 @@ it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!==
     await expect(session.call('choose_personnel_candidate',ticket)).rejects.toThrow('budget-exhausted');
   }finally{session.close();}
 },30000);
+
+it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('同一浏览器生成匹配、无匹配、清空的可核对观测链',async()=>{
+  const {observePersonnelGraph}=await import('./explorer-personnel-session.js');
+  const {frames,graph}=await observePersonnelGraph();expect(graph.checkpoint.edges).toHaveLength(3);
+  expect(frames.map(f=>f.results.length)).toEqual([3,1,0,3]);
+  expect(new Set(frames.map(f=>f.sessionId)).size).toBe(1);
+  expect(frames[3]!.transitions.map(({from,to})=>[from,to])).toEqual(frames.slice(1).map((f,i)=>[frames[i]!.observationId,f.observationId]));
+},30000);

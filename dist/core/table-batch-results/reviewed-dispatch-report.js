@@ -1,3 +1,4 @@
+import { validAssertionValue } from '../project-explorer/personnel-v5.js';
 import { canonicalJson, isValidAssetId } from '../assets/index.js';
 import { digestTableBytes } from '../table-intake/review.js';
 import { csvCell } from '../table-results/index.js';
@@ -10,6 +11,7 @@ const id = (v, k) => typeof v === 'string' && isValidAssetId(k, v);
 // eslint-disable-next-line no-control-regex
 const text = (v, limit = 1024) => typeof v === 'string' && v.length <= limit && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(v);
 const bounded = (v, max = 1024) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
+const showValue = (v) => Array.isArray(v) ? JSON.stringify(v) : String(v);
 const fullStatuses = ['Passed', 'Failed', 'Blocked', 'Skipped', 'Not Run', 'Flaky', 'Error'];
 const xmlEscape = (s) => String(s).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
 /** 报告输入是已固化的本地投影；摘要由调用方独立固定，不是签名或运行授权。 */
@@ -58,7 +60,7 @@ export function validateReviewedBatchReport(value) {
             const q = exact(a, 'actual expectations expected id kind observedAt passed step stepId');
             if (![q.id, q.kind, q.stepId, q.observedAt].every(x => text(x, 128)) || aids.has(String(q.id)) ||
                 !text(q.step) || !text(q.expectations) || !Number.isFinite(Date.parse(String(q.observedAt))) ||
-                typeof q.expected !== 'boolean' || typeof q.actual !== 'boolean' || q.passed !== (q.expected === q.actual))
+                !validAssertionValue(q.kind, q.expected) || !validAssertionValue(q.kind, q.actual) || q.passed !== (canonicalJson(q.expected) === canonicalJson(q.actual)))
                 return deny();
             aids.add(String(q.id));
         }
@@ -90,7 +92,7 @@ export function reviewedBatchReportTables(value) {
     const assertions = [
         ['用例', '版本', 'Run', '步骤', '操作', '预期版本', '断言', '类型', '预期值', '实际值', '断言状态', '观测时间', '证据'],
         ...m.cases.flatMap(c => c.assertions.map(a => [c.caseId, c.caseVersion, c.runId ?? '', a.stepId, a.step, a.expectations, a.id, a.kind,
-            String(a.expected), String(a.actual), a.passed ? 'Passed' : 'Failed', a.observedAt, c.evidenceId ?? ''])),
+            showValue(a.expected), showValue(a.actual), a.passed ? 'Passed' : 'Failed', a.observedAt, c.evidenceId ?? ''])),
     ];
     return { overview, cases, assertions };
 }

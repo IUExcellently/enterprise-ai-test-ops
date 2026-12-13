@@ -1,3 +1,5 @@
+import { parsePersonnelOperations, sameAssertionValue, validAssertionValue } from '../../core/project-explorer/personnel-v5.js';
+import { personnelTarget } from './personnel-search-fixture.js';
 import { verify } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
@@ -19,13 +21,17 @@ function planFor(approval, raw) {
         return bad('plan-bytes');
     // 上游已针对相同原始字节重验完整协议，此处再次收窄到执行器实际可以安全派发的一种夹具。
     const p = JSON.parse(Buffer.from(raw).toString('utf8'));
-    if (![3, 4].includes(p.version) || !(p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
+    if (![3, 4, 5].includes(p.version) || !(p.version === 5 ? p.targetId === personnelTarget : p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
         !isValidAssetId('TestCase', 'tc-' + p.caseId) || !Number.isSafeInteger(p.caseVersion) || p.caseVersion < 1 ||
         !Array.isArray(p.evidence) || p.evidence.length !== 1 || p.evidence[0] !== 'structured-observation' ||
         !Number.isSafeInteger(p.maxDurationMs) || p.maxDurationMs < 1 || p.maxDurationMs > 90000 || !Number.isSafeInteger(p.maxOperations) ||
         !Array.isArray(p.operations) || (p.version === 3 ? p.operations.length !== 2 : p.operations.length < 1 || p.operations.length > 24) || !Array.isArray(p.assertions) || (p.version === 3 ? p.assertions.length !== 4 : p.assertions.length < 1 || p.assertions.length > 64) ||
         p.operations.length + p.assertions.length > p.maxOperations)
         return bad('plan-scope');
+    if (p.version === 5) {
+        parsePersonnelOperations(p, p.operations.map(o => o.stepId));
+        return p;
+    }
     if (p.version === 4) {
         const steps = new Set(), ids = new Set();
         for (const op of p.operations) {
@@ -136,6 +142,9 @@ export async function runReviewedSyntheticDispatch(input) {
         await mkdir(home, { mode: 0o700 });
         await mkdir(tmp, { mode: 0o700 });
         await writeFile(wrapper, dispatchWrapper, { flag: 'wx', mode: 0o700 });
+        // 跨进程对账用：先固定即将派发的事实。标记不证明浏览器已启动，更不授权重试。
+        check();
+        await reserve(spec.ledgerDirectory, 'dispatch-start-' + message.approvalDigest.slice(7) + '.json', { version: 1, state: 'dispatch-boundary-crossed', runId: spec.runId, permitDigest });
         const browser = await chromium.launch({ executablePath: wrapper, timeout: Math.min(8000, remaining()), env: { HOME: home, TMPDIR: tmp, PATH: '/usr/bin:/bin' }, args: [...dispatchArgs] });
         let timer;
         try {
@@ -161,6 +170,24 @@ export async function runReviewedSyntheticDispatch(input) {
                 remaining();
                 if (violations || page.url() !== url)
                     return bad('boundary');
+                if (op.kind !== 'select-option') {
+                    const box = page.getByRole('searchbox', { name: '人员查询', exact: true }), list = page.getByRole('list', { name: '查询结果', exact: true });
+                    if (p.version !== 5 || await box.count() !== 1 || await list.count() !== 1 || !await box.isVisible() || !await box.isEditable() || await box.inputValue({ timeout: remaining() }) !== op.fromText)
+                        return bad('precondition');
+                    if (op.kind === 'clear')
+                        await box.clear({ timeout: remaining() });
+                    else
+                        await box.fill(op.text, { timeout: remaining() });
+                    for (const a of p.assertions.filter(x => x.stepId === op.stepId)) {
+                        remaining();
+                        const rows = list.getByRole('listitem');
+                        const actual = a.kind === 'input-text' ? await box.inputValue({ timeout: remaining() }) : a.kind === 'item-count' ? await rows.count() : await rows.allTextContents();
+                        if (!validAssertionValue(a.kind, actual))
+                            return bad('observation-domain');
+                        assertions.push({ ...a, actual, passed: sameAssertionValue(a.expected, actual), observedAt: new Date().toISOString() });
+                    }
+                    continue;
+                }
                 const control = page.getByLabel(op.label, { exact: true });
                 if (await control.count() !== 1 || !await control.isVisible() || !await control.isEnabled() || await control.locator('option:checked').textContent({ timeout: remaining() }) !== op.fromOption || await control.getByRole('option', { name: op.option, exact: true }).count() !== 1)
                     return bad('precondition');

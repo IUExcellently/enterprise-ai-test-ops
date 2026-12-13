@@ -1,7 +1,7 @@
 import type { BlackboxCheckpoint } from '../project-blackbox-graph/index.js';
 import { prepareObservedBusinessMap } from './observed-business-map.js';
 
-const actions = ['navigate', 'expand-disclosure', 'collapse-disclosure', 'choose-option', 'inspect'] as const;
+const actions = ['navigate', 'expand-disclosure', 'collapse-disclosure', 'choose-option', 'fill-approved', 'clear', 'inspect'] as const;
 type Action = typeof actions[number];
 type Source = { edgeIndex:number; from:string; to:string; controlId:string; action:Action;
   observedChange:'route-changed'|'structure-changed'|'no-observed-change'; sourceDigest:string;
@@ -11,6 +11,8 @@ const questions:Record<Action,string> = {
   'expand-disclosure':'展开后应显示哪些业务信息？请确认可见内容与允许保留的上下文。',
   'collapse-disclosure':'收起后哪些内容应隐藏、哪些信息应保留？请给出验收标准。',
   'choose-option':'选择后哪些字段应该显隐或变为必填？请确认预期及校验规则，当前状态不代表正确行为。',
+  'fill-approved':'使用已批准的合成查询样本后，独立的结果数量及顺序预期是什么？',
+  clear:'清空合成查询后，原列表应如何恢复？',
   inspect:'该控件应在什么业务条件下出现？观察本身不能证明它可用或业务操作成功。',
 };
 

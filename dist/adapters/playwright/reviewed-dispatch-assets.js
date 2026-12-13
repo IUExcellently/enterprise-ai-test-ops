@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
+import { personnelSearchFixtureBytes, personnelTarget } from './personnel-search-fixture.js';
 import { dispatchFixtureBytes } from './dispatch-fixture.js';
 export const oldTarget = 'synthetic-loopback-dispatch', courseTarget = 'synthetic-training-session';
 /** 仅选取包内固定字节；目标标识不解释成路径、URL 或浏览器脚本。 */
 export function reviewedFixtureBytes(mode, target) {
+    if (target === personnelTarget)
+        return personnelSearchFixtureBytes(mode);
     if (target === oldTarget)
         return dispatchFixtureBytes(mode);
     if (target !== courseTarget || !['normal', 'fault', 'recovery'].includes(mode))

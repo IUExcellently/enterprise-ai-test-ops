@@ -164,3 +164,33 @@ V3 增加 `operations`，每步为 `{stepId, kind:'select-option', label, fromOp
 V4 保留有序原生选择，增加布尔 `enabled` 断言；旧 V3 不能使用该新断言。固定合成 MCP 可显式启用 `--synthetic-session-only`，使用当前票据执行最多三步。报告转换入口只接符合契约的可信本地投影和独立摘要，转换成功不构成门禁放行或执行批准。
 
 合成人员候选模式显式使用 `--synthetic-personnel-only`，只允许从当前职能观测中选择已登记固定检索或清空；不支持任意输入。普通 CLI `reviewed-runtime` 只接托管方预登记的本机可信合成任务。只有已有私有连接凭据且托管方持独立批准，才可提交；连接凭据不能增加任务或签批。只读 `inspect` 不清锁、不授予恢复和重放。
+
+### 固定合成人员 V5 与批准批次消费
+
+`testops project-explore unified-lab-config --json` 只生成本机独立 stdio MCP 配置，不启动进程、不调用模型。统一模式仅允许内置配送、培训、人员目录和工单夹具；当前观察和受控候选工具为 `observe_candidates`、`choose_candidate`。
+
+人员计划 V5 仅适用于软件包固定的离线合成人员目录。输入限当前候选绑定的合成值，清空是明确的已审动作；报告分别保存字符串、数量和有序名单，不能用列表可见替代。与既有版本一样，设计草案不授予运行。托管方必须独立核对原生用例、业务预期、语义、范围、阶段 E、实际执行器及一次性许可。
+
+普通安装用户只接收托管方发放的私有凭据，不接收签名私钥或目标数据。凭据不得提交、共享或打印。
+
+```sh
+testops reviewed-batch health ./private-endpoint.json
+testops reviewed-batch submit ./private-endpoint.json
+testops reviewed-batch status ./private-endpoint.json
+testops reviewed-batch report ./private-endpoint.json --out ./approved-result.json
+testops reviewed-batch-report ./approved-result.json --digest '<独立核实的报告摘要>' --format xlsx --out ./approved-result.xlsx
+```
+
+`submit` 只确认已接收，不表示成功或通过；断开后不可重试，只查询服务状态或请托管方独立对账。正式报告仍来自原生结果以及批次账本，未派发、显式排除、不明或受阻不得标为通过。`deployment-check <服务目录> <声明的客户端 UID>` 仅检查目录和声明用户身份，并保持生产部署阻断。它不建立独立信任根、不创建系统账户、不改权限或注册服务。浏览器直接 HTTP、任意脚本、真实企业目标和宿主模型联机不在本入口范围内。
+
+### UI 高保真参考（只读公共契约）
+
+安装包子路径 `ai-testops/ui-reference/fidelity` 提供 `digestUiFidelityReference`、`uiFidelityReviewBytes` 和 `compareUiFidelity`。`ui-fidelity-reference/v1` 保留 Figma、静态文档、参考截图、人工核准页面、组件规范五类来源及原件摘要；审核独立签名覆盖参考版本、上下文、目标映射、比较单位和容差。未来适配器只接收已提供的原件字节，此入口不包含联网抓取、OAuth 或基准覆写。正式证据仍由原生系统对账，调用方须独立持有参考/运行/证据摘要、公钥，以及该运行原始结构化观测。比较结果附原件及证据引用，不等于采集成功或正式门禁；草案、上下文漂移、目标映射不清或数据缺失不能作为通过依据。
+
+#### 托管方与中断恢复
+
+托管程式在私有 POSIX 目录内调用受信注册接口。注册签名绑定批次身份、账本目录、原生资产及配置的摘要、独立运行许可、用例依赖、预算和期限；运行重新校验，消费者 socket 无注册方法。托管程式由操作者启动、停止，不会创建系统服务。登记在同一账本中不覆盖；持有接入凭据不能自选审批公钥、待测地址或计划。
+
+强制退出后分开检查托管登记、接收标记、既有账本链头、一次性许可消耗、派发边界及原生证据。通过外部固定的托管审核公钥核验注册胶囊，不从项目文件接受新的信任根；历史证据不足仍不可判定。可证实已结束的运行才可经另一审核身份补写独立人工结论，既不补造账本事件也不重放。仅证明服务 PID 已不存在不足以证明它以前的所有后代进程都已退出。
+
+部署预检只为独立账户准备：待部署端要有独立服务 UID、审核根来源、私有账本、受保护的执行器和受控进程启停，客户端仅有提交和只读权限。现有同 UID 工程 socket 不是跨账户传输方案；永久启停、系统权限、升级和卸载的独立部署均未验收。

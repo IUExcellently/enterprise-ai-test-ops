@@ -65,6 +65,7 @@ const help = [
     '  browser-lab-start --synthetic-only            前台启动一次性本地浏览器实验服务',
     '  browser-capability                           只读探测本机合成浏览器组件；不联网、不运行',
     '  browser-lab-status <会话清单>                  检查清单有效期，不连接或使用会话',
+    '  unified-lab-config                            输出固定合成统一探索的 MCP 配置；不启动进程',
     '  qoder-lab-config [--lab-session <会话清单>]      输出合成实验的 MCP 配置；不启动进程',
     '  index [目录] [--save]                        只读有界源码索引；可显式保存',
     '  delta <索引摘要> [--project <目录>]            对照现在和保存的源码索引',
@@ -220,7 +221,7 @@ export async function runProjectExplore(argv, io, signal) {
     const semanticOptions = ['project', 'expectations', 'expectations-digest', 'expectation-reviewer', 'expectation-key', 'plan-file'];
     const preflightOptions = [...semanticOptions, 'reviewer', 'public-key', 'plan-digest'];
     const stageEOptions = [...preflightOptions, 'semantics', 'semantic-reviewer', 'semantic-key', 'e-review', 'e-reviewer', 'e-key'];
-    const optionSets = { 'browser-capability': [], 'form-lab': ['synthetic-only', 'project', 'save'], 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [], 'target-review': [], 'target-observation-signing': [], 'target-observation-check': ['reviewer', 'public-key'],
+    const optionSets = { 'browser-capability': [], 'form-lab': ['synthetic-only', 'project', 'save'], 'browser-lab-start': ['synthetic-only'], 'browser-lab-status': [], 'qoder-lab-config': ['lab-session'], 'unified-lab-config': [], route: ['inputs'], 'state-import': ['project', 'save'], 'state-resume': ['project'], 'state-append': ['project', 'save'], 'business-map': ['project', 'save'], 'observation-drafts': ['project', 'save'], 'interaction-drafts': ['project', 'save'], 'target-preview': [], 'target-review': [], 'target-observation-signing': [], 'target-observation-check': ['reviewer', 'public-key'],
         'loopback-lab': ['synthetic-only', 'save', 'project'], 'dynamic-lab': ['synthetic-only'], 'expectation-prepare': ['project', 'save', 'packet', 'step'], 'expectation-bind': ['project', 'save', 'packet', 'head', 'reviewer', 'public-key'],
         'expectation-merge': ['project', 'save', 'reviewer', 'public-key', 'expectations-digest'],
         'assertion-semantics-signing': semanticOptions, 'assertion-semantics-check': [...semanticOptions, 'reviewer', 'public-key'],
@@ -371,6 +372,10 @@ export async function runProjectExplore(argv, io, signal) {
             const checked = await readExplorerLabManifest(one);
             emit({ mode: 'synthetic-only', transport: 'private-unix-socket', manifest: 'valid', expiresAtMs: checked.expiresAtMs,
                 liveness: 'not-probed', formal: false });
+        }
+        else if (op === 'unified-lab-config' && !one && !two) {
+            const entry = fileURLToPath(new URL('../mcp/explorer-lab.js', import.meta.url));
+            io.stdout(JSON.stringify({ mcpServers: { 'testops-explorer-unified': { command: process.execPath, args: [entry, '--synthetic-unified-only'] } } }, null, parsed.values.json ? 0 : 2) + '\n');
         }
         else if (op === 'qoder-lab-config' && !one && !two) {
             // 不打印认证令牌；配置仅包含客户端路径和当前会话清单位置。

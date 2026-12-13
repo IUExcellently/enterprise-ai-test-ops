@@ -144,3 +144,18 @@ it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!==
     expect(await call('choose_personnel_candidate',ticket)).toMatchObject({result:{isError:true}});
   }finally{await mcp.close();}
 },40000);
+
+it.skipIf(process.platform!=='darwin'||process.env.TESTOPS_PROJECT_PAGE_PROBE!=='1')('统一 MCP：只能从同一当前工单观察选取候选，不接受任意目标',async()=>{
+  const mcp=wire('--synthetic-unified-only');
+  try{
+    await mcp.start();
+    expect(await mcp.call('tools/list')).toMatchObject({result:{tools:[{name:'read_checkpoint'},{name:'observe_candidates'},{name:'choose_candidate'}]}});
+    const tool=(name:string,args:object)=>mcp.call('tools/call',{name,arguments:args});
+    expect(await tool('observe_candidates',{target:'https://example.invalid'})).toMatchObject({result:{isError:true}});
+    const read=(r:Record<string,unknown>)=>JSON.parse((r.result as {content:[{text:string}]}).content[0].text) as {stateId:string;candidates:{candidateId:string}[]};
+    const first=read(await tool('observe_candidates',{target:'workorder'}));
+    const input={candidateId:first.candidates[0]!.candidateId};
+    expect(read(await tool('choose_candidate',input)).stateId).toBe('detail');
+    expect(await tool('choose_candidate',input)).toMatchObject({result:{isError:true}});
+  }finally{await mcp.close();}
+},30000);

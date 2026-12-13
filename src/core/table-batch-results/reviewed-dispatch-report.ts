@@ -1,8 +1,10 @@
+import {validAssertionValue} from '../project-explorer/personnel-v5.js';
 import {canonicalJson,isValidAssetId,type TestStatus} from '../assets/index.js';
 import {digestTableBytes} from '../table-intake/review.js';
 import {csvCell} from '../table-results/index.js';
 import {writeResultWorkbookSheets} from '../table-results/xlsx.js';
 
+type ObservationValue=boolean|string|number|readonly string[];
 export type ReviewedBatchReport={
   version:1;kind:'reviewed-synthetic-batch-report';batchId:string;ledgerHead:string;gate:'passed'|'blocked';
   budget:{consumedCases:number;remainingCases:number;consumedUnits:number;remainingUnits:number};
@@ -11,7 +13,7 @@ export type ReviewedBatchReport={
     reservedRunId:string|null;runId:string|null;caseGate:'passed'|'blocked'|null;
     evidenceId:string|null;evidenceDigest:string|null;candidateIds:readonly string[];
     browser:string|null;viewport:string|null;
-    assertions:readonly {stepId:string;step:string;expectations:string;id:string;kind:string;expected:boolean;actual:boolean;passed:boolean;observedAt:string}[];
+    assertions:readonly {stepId:string;step:string;expectations:string;id:string;kind:string;expected:ObservationValue;actual:ObservationValue;passed:boolean;observedAt:string}[];
   }[];
 };
 const deny=():never=>{throw Error('reviewed-batch-report-invalid');};
@@ -22,6 +24,7 @@ const id=(v:unknown,k:'TestCase'|'TestRun'|'Evidence'):v is string=>typeof v==='
 // eslint-disable-next-line no-control-regex
 const text=(v:unknown,limit=1024)=>typeof v==='string'&&v.length<=limit&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(v);
 const bounded=(v:unknown,max=1024)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=max;
+const showValue=(v:ObservationValue)=>Array.isArray(v)?JSON.stringify(v):String(v);
 const fullStatuses=['Passed','Failed','Blocked','Skipped','Not Run','Flaky','Error'];
 const xmlEscape=(s:string|number)=>String(s).replace(/[&<>"']/gu,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]??c));
 
@@ -63,7 +66,7 @@ export function validateReviewedBatchReport(value:unknown):ReviewedBatchReport{
       const q=exact(a,'actual expectations expected id kind observedAt passed step stepId');
       if(![q.id,q.kind,q.stepId,q.observedAt].every(x=>text(x,128))||aids.has(String(q.id))||
         !text(q.step)||!text(q.expectations)||!Number.isFinite(Date.parse(String(q.observedAt)))||
-        typeof q.expected!=='boolean'||typeof q.actual!=='boolean'||q.passed!==(q.expected===q.actual))return deny();
+        !validAssertionValue(q.kind,q.expected)||!validAssertionValue(q.kind,q.actual)||q.passed!==(canonicalJson(q.expected)===canonicalJson(q.actual)))return deny();
       aids.add(String(q.id));
     }
     const all=c.assertions.every(a=>object(a).passed===true);
@@ -92,7 +95,7 @@ export function reviewedBatchReportTables(value:ReviewedBatchReport){
   const assertions=[
     ['用例','版本','Run','步骤','操作','预期版本','断言','类型','预期值','实际值','断言状态','观测时间','证据'],
     ...m.cases.flatMap(c=>c.assertions.map(a=>[c.caseId,c.caseVersion,c.runId??'',a.stepId,a.step,a.expectations,a.id,a.kind,
-      String(a.expected),String(a.actual),a.passed?'Passed':'Failed',a.observedAt,c.evidenceId??''])),
+      showValue(a.expected),showValue(a.actual),a.passed?'Passed':'Failed',a.observedAt,c.evidenceId??''])),
   ];
   return {overview,cases,assertions};
 }

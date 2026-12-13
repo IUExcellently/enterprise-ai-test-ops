@@ -3,3 +3,7 @@
 
 ## Alpha.5 渲染适配切片
 `TESTOPS_UI_REFERENCE_PROBE=1 ./node_modules/.bin/vitest run src/core/ui-reference`：8 项通过，0 跳过。新增 3 项契约测试及 1 项真实 Chrome 合成工程测试。在新临时浏览器上下文加载内存静态 HTML，不监听服务、不访问业务目标、不取截图；正常、间距和颜色故障、重复、缺失、恢复依次得到预期状态，页面路由请求数为零。该计数仅针对工程页路由，不是系统级网络隔离证明。
+
+### Alpha.5 高保真公共契约
+
+五类参考来源、Ed25519 审批、来源字节、观测字节、映射、上下文和容差专项在本机验证。实装可导入 `ai-testops/ui-reference/fidelity`；草案、无效签名、来源漂移、观测歧义或证据失配不会判为通过。未运行 Figma OAuth 或真实设计比对，无正式门禁。

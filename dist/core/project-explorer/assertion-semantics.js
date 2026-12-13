@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
+import { parsePersonnelOperations, validAssertionValue, sameAssertionValue } from './personnel-v5.js';
 import { acceptsBooleanPredicate, parseOrderedOperations } from './declarative-operations.js';
 import { canonicalJson } from '../assets/digest.js';
 import { parseAssetBytes } from '../assets/parse.js';
@@ -34,17 +35,17 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
     if (!parsed.ok)
         return fail('plan-json');
     const version = parsed.value?.version;
-    const ordered = version === 3 || version === 4;
+    const ordered = version === 3 || version === 4 || version === 5;
     const p = obj(parsed.value, (ordered ? 'operations ' : '') + 'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
     if ((p.version !== 2 && !ordered) || p.packetId !== merge.packetId || p.mergeDigest !== merge.mergeDigest || !id(p.caseId) || 'tc-' + String(p.caseId) !== merge.caseAssetId ||
         p.caseVersion !== merge.caseDraft.version || p.roleId !== merge.roleId || p.targetId !== merge.targetId || p.viewportId !== merge.viewportId ||
         !Array.isArray(p.assertions) || p.assertions.length === 0 || p.assertions.length > 128)
         return fail('plan-context');
-    const operations = ordered ? parseOrderedOperations(p, merge.caseDraft.steps.map(s => typeof s.id === 'string' ? s.id : fail('step-id'))) : [];
+    const operations = ordered ? (version === 5 ? parsePersonnelOperations : parseOrderedOperations)(p, merge.caseDraft.steps.map(s => typeof s.id === 'string' ? s.id : fail('step-id'))) : [];
     const items = new Map();
     for (const raw of p.assertions) {
         const a = obj(raw, 'id stepId kind label expected');
-        if (!id(a.id) || !id(a.stepId) || !acceptsBooleanPredicate(p.version, a.kind) || !desc(a.label, 120) || typeof a.expected !== 'boolean' || items.has(String(a.id)))
+        if (!id(a.id) || !id(a.stepId) || (version === 5 ? !validAssertionValue(a.kind, a.expected) : !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean') || !desc(a.label, 120) || items.has(String(a.id)))
             return fail('plan-assertion');
         items.set(String(a.id), a);
     }
@@ -65,7 +66,7 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
         const group = new Set();
         const assertions = s.assertions.map((rawAssertion) => {
             const a = obj(rawAssertion, 'id kind label expected rationale'), plan = items.get(String(a.id));
-            if (!plan || group.has(String(a.id)) || plan.stepId !== b.stepId || plan.kind !== a.kind || plan.label !== a.label || plan.expected !== a.expected || !desc(a.rationale, 512))
+            if (!plan || group.has(String(a.id)) || plan.stepId !== b.stepId || plan.kind !== a.kind || plan.label !== a.label || !sameAssertionValue(plan.expected, a.expected) || !desc(a.rationale, 512))
                 return fail('assertion-mismatch');
             group.add(String(a.id));
             used.add(String(a.id));
@@ -85,8 +86,8 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
         steps: operations.map((op, i) => {
             const rows = steps.filter(s => s.stepId === op.stepId);
             return { position: i + 1, stepId: op.stepId,
-                precondition: { kind: 'selected-option', label: op.label, expected: op.fromOption },
-                action: { kind: op.kind, label: op.label, option: op.option },
+                precondition: op.kind !== 'select-option' ? { kind: 'input-text', label: op.label, expected: op.fromText } : { kind: 'selected-option', label: op.label, expected: op.fromOption },
+                action: op.kind !== 'select-option' ? { kind: op.kind, label: op.label, text: op.text } : { kind: op.kind, label: op.label, option: op.option },
                 requirements: rows.map(row => ({ expectationId: row.expectationId, revision: row.revision, expected: row.expected,
                     assertions: row.assertions.map(a => ({ ...a })), uncovered: [...row.uncovered] })) };
         }) } : undefined;

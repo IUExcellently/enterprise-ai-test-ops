@@ -86,6 +86,13 @@ export function prepareReviewedDispatchBatch(batch, root, trust, now = Date.now(
     createTableBatch(plan);
     return { message, plan, signingBytesBase64: Buffer.from(canonicalJson(message)).toString('base64') };
 }
+export function reviewedBatchLedgerBinding(request, signature, { message, plan }) {
+    const rows = message.rows;
+    return { batchId: request.batchId, sourceDigest: hash(rows.map(r => r.expected.casePin)), mappingDigest: plan.reviewDigest,
+        assetsDigest: hash(rows.map(r => [r.expected.casePin, r.gatePin])), scriptDigest: hash(rows.map(r => r.expected.planDigest)),
+        executorDigest: hash(rows.map(r => r.expected.executorDigest)), environmentDigest: hash(rows.map(r => [r.output, r.mode, r.ledger])),
+        browserDigest: hash(rows.map(r => r.policy)), authorizationDigest: hash([signature, ...rows.map(r => r.permitDigest)]) };
+}
 /** 仅供受信本机合成宿主调用。先持久化预留，再让单用例执行器自行验签/消费；恢复不补发任何在途动作。 */
 export async function superviseReviewedDispatchBatch(batch, root, signature, trust, mode, expectedHead) {
     if (mode !== 'create' && mode !== 'resume' || mode === 'resume' && !expectedHead || mode === 'create' && expectedHead !== undefined)
@@ -96,10 +103,7 @@ export async function superviseReviewedDispatchBatch(batch, root, signature, tru
     const { message, plan, signingBytesBase64 } = prepareReviewedDispatchBatch(request, root, trust);
     attest(Buffer.from(signingBytesBase64, 'base64'), signature, trust);
     const rows = message.rows;
-    const binding = { batchId: request.batchId, sourceDigest: hash(rows.map(r => r.expected.casePin)), mappingDigest: plan.reviewDigest,
-        assetsDigest: hash(rows.map(r => [r.expected.casePin, r.gatePin])), scriptDigest: hash(rows.map(r => r.expected.planDigest)),
-        executorDigest: hash(rows.map(r => r.expected.executorDigest)), environmentDigest: hash(rows.map(r => [r.output, r.mode, r.ledger])),
-        browserDigest: hash(rows.map(r => r.policy)), authorizationDigest: hash([signature, ...rows.map(r => r.permitDigest)]) };
+    const binding = reviewedBatchLedgerBinding(request, signature, { message, plan });
     return withTableBatchSession(root, binding.batchId, async () => {
         const ledger = await (mode === 'create' ? createTableLedger : openTableLedger)(root, binding, plan);
         let view = await ledger.read(expectedHead);

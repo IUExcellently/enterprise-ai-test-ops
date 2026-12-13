@@ -83,6 +83,14 @@ export function prepareReviewedDispatchBatch(batch:DispatchBatch,root:string,tru
   return {message,plan,signingBytesBase64:Buffer.from(canonicalJson(message)).toString('base64')};
 }
 
+export function reviewedBatchLedgerBinding(request:Pick<DispatchBatch,'batchId'>,signature:string,{message,plan}:Pick<ReturnType<typeof prepareReviewedDispatchBatch>,'message'|'plan'>){
+  const rows=message.rows;
+  return {batchId:request.batchId,sourceDigest:hash(rows.map(r=>r.expected.casePin)),mappingDigest:plan.reviewDigest,
+    assetsDigest:hash(rows.map(r=>[r.expected.casePin,r.gatePin])),scriptDigest:hash(rows.map(r=>r.expected.planDigest)),
+    executorDigest:hash(rows.map(r=>r.expected.executorDigest)),environmentDigest:hash(rows.map(r=>[r.output,r.mode,r.ledger])),
+    browserDigest:hash(rows.map(r=>r.policy)),authorizationDigest:hash([signature,...rows.map(r=>r.permitDigest)])};
+}
+
 /** 仅供受信本机合成宿主调用。先持久化预留，再让单用例执行器自行验签/消费；恢复不补发任何在途动作。 */
 export async function superviseReviewedDispatchBatch(batch:DispatchBatch,root:string,signature:string,trust:Trust,
   mode:'create'|'resume',expectedHead?:string){
@@ -93,10 +101,7 @@ export async function superviseReviewedDispatchBatch(batch:DispatchBatch,root:st
   const {message,plan,signingBytesBase64}=prepareReviewedDispatchBatch(request,root,trust);
   attest(Buffer.from(signingBytesBase64,'base64'),signature,trust);
   const rows=message.rows;
-  const binding={batchId:request.batchId,sourceDigest:hash(rows.map(r=>r.expected.casePin)),mappingDigest:plan.reviewDigest,
-    assetsDigest:hash(rows.map(r=>[r.expected.casePin,r.gatePin])),scriptDigest:hash(rows.map(r=>r.expected.planDigest)),
-    executorDigest:hash(rows.map(r=>r.expected.executorDigest)),environmentDigest:hash(rows.map(r=>[r.output,r.mode,r.ledger])),
-    browserDigest:hash(rows.map(r=>r.policy)),authorizationDigest:hash([signature,...rows.map(r=>r.permitDigest)])};
+  const binding=reviewedBatchLedgerBinding(request,signature,{message,plan});
   return withTableBatchSession(root,binding.batchId,async()=>{
     const ledger=await (mode==='create'?createTableLedger:openTableLedger)(root,binding,plan);
     let view=await ledger.read(expectedHead);

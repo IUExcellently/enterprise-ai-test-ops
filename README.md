@@ -126,12 +126,14 @@ testops table-core-preflight ./input.json --json
 由受信托管方以前台方式预注册固定合成任务后，安装包消费者可用 `testops reviewed-runtime health|submit|status <托管方提供的私有接入凭据.json>` 查询与提交。普通 CLI 不启动服务、不创建审批身份、不装后台服务，只支持同机同 UID 工程合成环境。若提交结果未知，不重发；由操作者独立核对原生 Run、许可账本和受理记录。
 
 
+受信托管方登记并启动固定合成批次后，安装用户可用 `testops reviewed-batch health|submit|status|report <私有接入凭据.json>` 查询、提交一次并报告。新 V5 人员搜索以实际输入文本、结果数量、有序名单分别断言，沿用原生证据与门禁。提交断开不重试；消费者不能注册任务或提供目标。见[随包契约](contracts/project-explorer.md)。
+
 已有受信合成批次投影可用 `testops reviewed-batch-report <快照.json> --digest <独立摘要> --format html|csv|xlsx` 转换，其中 XLSX 需要 `--out <新文件>`。这不是运行入口，不重开账本，不签名。批次内部派发仍需要受信宿主。
 
 
 `testops project-explore browser-capability --json` 只读核对本机合成浏览器组件，不启动 Chrome、不联网；组件可读也不改变浏览器直连和生产运行的阻断。
 
-固定合成路线另有两个隔离的工程切片：独立 stdio MCP 只选择当前观察到的原生选项；有序 V3 计划能将两步选择和四项必要断言交给内部 Playwright Core。该运行必须核对实际构件并消费独立合成许可，结果使用原生 RunStore、逐断言证据和门禁。普通 CLI 不开放该运行，也不能用于任意 URL。Chrome 对此合成应用不发 HTTP 请求；真实域名、生产账户、外部模型和真实业务验收仍未开放。
+固定合成路线另有两个隔离的工程切片：独立 stdio MCP 只选择当前观察到的原生选项；有序 V3 计划能将两步选择和四项必要断言交给内部 Playwright Core。该运行必须核对实际构件并消费独立合成许可，结果使用原生 RunStore、逐断言证据和门禁。消费者只可调用已由托管方登记的固定任务或批次，不能直接调用执行器，也不能用于任意 URL。Chrome 对此合成应用不发 HTTP 请求；真实域名、生产账户、外部模型和真实业务验收仍未开放。
 
 
 `loopback-lab --synthetic-only` 可验证工具自建的合成回环 HTTP 取件和禁 IP Chrome 实际观察；可保存状态图交给待审测试设计。多条必要断言可独立审签，并在阶段 E 绑定同一计划。没有开通浏览器直连目标或正式执行。

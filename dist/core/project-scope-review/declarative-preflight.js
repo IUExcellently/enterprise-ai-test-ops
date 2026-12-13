@@ -1,3 +1,4 @@
+import { parsePersonnelOperations, validAssertionValue } from '../project-explorer/personnel-v5.js';
 import { acceptsBooleanPredicate, parseOrderedOperations } from '../project-explorer/declarative-operations.js';
 import { isRecomputedExpectationMerge } from '../project-explorer/expectation-merge.js';
 import { canonicalJson } from '../assets/digest.js';
@@ -44,7 +45,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
     if (!parsed.ok)
         return fail('plan-json');
     const version = parsed.value?.version;
-    const ordered = version === 3 || version === 4;
+    const ordered = version === 3 || version === 4 || version === 5;
     const p = object(parsed.value, (ordered ? 'operations ' : '') + 'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
     if (!isRecomputedExpectationMerge(merge))
         return fail('merge-provenance');
@@ -64,7 +65,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
         (scope.devices.length && !scope.devices.includes(viewportId)))
         return fail('scope');
     const evidence = list(p.evidence).map(identifier);
-    if (ordered && (!scope.operations.includes('select') || scope.forbiddenOperations.includes('select') ||
+    if (ordered && (!scope.operations.includes(version === 5 ? 'search' : 'select') || scope.forbiddenOperations.includes(version === 5 ? 'search' : 'select') ||
         !scope.evidence.includes('structured-observation')))
         return fail('scope-operation-evidence');
     if ((ordered ? canonicalJson(evidence) !== canonicalJson(['structured-observation']) : evidence.length > 0) || canonicalJson(list(p.stopConditions).map(identifier).sort()) !== canonicalJson(scope.stopConditions))
@@ -73,7 +74,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
     within(p.maxDurationMs, scope.maxDurationMs);
     const assertions = list(p.assertions), steps = list(draft.steps), bindings = list(body.bindings).map(b => object(b));
     if (ordered)
-        parseOrderedOperations(p, steps.map(s => identifier(object(s).id)));
+        (version === 5 ? parsePersonnelOperations : parseOrderedOperations)(p, steps.map(s => identifier(object(s).id)));
     if (!steps.length || !assertions.length || assertions.length > budget ||
         new Set(bindings.map(b => b.stepId)).size !== steps.length)
         return fail('coverage');
@@ -102,7 +103,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
         }
         else {
             const aid = identifier(a.id);
-            if (assertionIds.has(aid) || !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean' ||
+            if (assertionIds.has(aid) || (version === 5 ? !validAssertionValue(a.kind, a.expected) : !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean') ||
                 typeof a.label !== 'string' || a.label.length < 1 || a.label.length > 80 || a.label !== a.label.trim() ||
                 !/^[\p{L}\p{N} ()_-]+$/u.test(a.label))
                 return fail('assertion');

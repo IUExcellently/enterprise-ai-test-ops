@@ -1,10 +1,11 @@
+import {validAssertionValue,sameAssertionValue,type PersonnelPredicate,type AssertionValue} from '../project-explorer/personnel-v5.js';
 import type {ExecutionRecord,ExecutionStep,PinnedRef} from '../assets/index.js';
 
 export type DispatchAssertionSpec=Readonly<{
-  id:string;stepId:string;kind:'visible'|'required'|'enabled';label:string;expected:boolean;
+  id:string;stepId:string;kind:'visible'|'required'|'enabled'|PersonnelPredicate;label:string;expected:AssertionValue;
 }>;
 export type DispatchAssertionFact=DispatchAssertionSpec & Readonly<{
-  actual:boolean;passed:boolean;observedAt:string;
+  actual:AssertionValue;passed:boolean;observedAt:string;
 }>;
 type ResultInput={
   runId:string;executionId:string;configuration:string;testCase:PinnedRef;
@@ -25,8 +26,8 @@ export function projectReviewedDispatchResult(input:ResultInput):ExecutionRecord
   for(const entry of input.actual){
     const idx=input.expected.findIndex(a=>a.id===entry.id),match=known.get(entry.id);
     if(!match||idx<=last||facts.has(entry.id)||match.stepId!==entry.stepId||match.kind!==entry.kind||
-      match.label!==entry.label||match.expected!==entry.expected||typeof entry.actual!=='boolean'||
-      entry.passed!==(match.expected===entry.actual)||!Number.isFinite(Date.parse(entry.observedAt))||
+      match.label!==entry.label||!sameAssertionValue(match.expected,entry.expected)||!validAssertionValue(entry.kind,entry.actual)||
+      entry.passed!==sameAssertionValue(match.expected,entry.actual)||!Number.isFinite(Date.parse(entry.observedAt))||
       entry.observedAt<startedAt||entry.observedAt>finishedAt){
       anomaly=true;continue;
     }
@@ -36,8 +37,8 @@ export function projectReviewedDispatchResult(input:ResultInput):ExecutionRecord
     const group=input.expected.filter(a=>a.stepId===step.id);
     const assertions=group.flatMap(a=>{
       const fact=facts.get(a.id);if(!fact)return [];
-      return [{id:a.id,description:(a.kind==='visible'?'可见：':a.kind==='enabled'?'可用：':'必填：')+a.label,expected:a.expected?'true':'false',
-        actual:fact.actual?'true':'false',passed:fact.passed}];
+      return [{id:a.id,description:(a.kind==='visible'?'可见：':a.kind==='enabled'?'可用：':a.kind==='input-text'?'输入文本：':a.kind==='item-count'?'条目数：':a.kind==='ordered-items'?'有序列表：':'必填：')+a.label,expected:JSON.stringify(a.expected),
+        actual:JSON.stringify(fact.actual),passed:fact.passed}];
     });
     const missing=assertions.length!==group.length||!group.length;
     if(missing)anomaly=true;

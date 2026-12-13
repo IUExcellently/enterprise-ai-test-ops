@@ -1,8 +1,10 @@
 import {createHash} from 'node:crypto';
+import {personnelSearchFixtureBytes,personnelTarget} from './personnel-search-fixture.js';
 import {dispatchFixtureBytes,type DispatchMode} from './dispatch-fixture.js';
 export const oldTarget='synthetic-loopback-dispatch',courseTarget='synthetic-training-session';
 /** 仅选取包内固定字节；目标标识不解释成路径、URL 或浏览器脚本。 */
 export function reviewedFixtureBytes(mode:DispatchMode,target:string):Buffer {
+  if(target===personnelTarget)return personnelSearchFixtureBytes(mode);
   if(target===oldTarget)return dispatchFixtureBytes(mode);
   if(target!==courseTarget||!['normal','fault','recovery'].includes(mode))throw Error('dispatch-fixture-scope');
   const script="const s=document.getElementById('where'),x=document.getElementById('desk');s.addEventListener('change',()=>{x.hidden=s.selectedIndex!==1;x.required=!x.hidden;x.disabled="+(mode==='fault'?'true':'x.hidden')+"});";

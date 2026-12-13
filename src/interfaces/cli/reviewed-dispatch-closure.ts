@@ -1,3 +1,4 @@
+import {validAssertionValue,sameAssertionValue} from '../../core/project-explorer/personnel-v5.js';
 import {createHash} from 'node:crypto';
 import {lstatSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
@@ -75,10 +76,10 @@ export function readReviewedDispatchClosure(runsDirectory:string,expectation:Rev
       q.expectations.length===0||q.expectations.length>64||q.expectations.some(x=>{
         const e=object(x);return !keys(e,'headDigest id revision')||typeof e.id!=='string'||typeof e.revision!=='number'||
           !Number.isSafeInteger(e.revision)||e.revision<1||typeof e.headDigest!=='string'||!digest(e.headDigest);
-      })||!expected||!row||q.id!==expected.id||q.stepId!==expected.stepId||q.kind!==expected.kind||q.expected!==expected.expected||
-      typeof q.actual!=='boolean'||q.passed!==(q.expected===q.actual)||typeof q.observedAt!=='string'||
+      })||!expected||!row||q.id!==expected.id||q.stepId!==expected.stepId||q.kind!==expected.kind||!sameAssertionValue(q.expected,expected.expected)||
+      !validAssertionValue(expected.kind,q.actual)||q.passed!==sameAssertionValue(q.expected,q.actual)||typeof q.observedAt!=='string'||
       !Number.isFinite(Date.parse(q.observedAt))||q.observedAt<attempt.startedAt||q.observedAt>attempt.finishedAt||
-      row.stepId!==q.stepId||row.q.id!==q.id||row.q.passed!==q.passed||row.q.expected!==String(q.expected)||row.q.actual!==String(q.actual))return fail();
+      row.stepId!==q.stepId||row.q.id!==q.id||row.q.passed!==q.passed||row.q.expected!==JSON.stringify(q.expected)||row.q.actual!==JSON.stringify(q.actual))return fail();
     return {id:expected.id,stepId:expected.stepId,kind:expected.kind,expected:expected.expected,actual:q.actual,passed:q.passed,observedAt:q.observedAt};
   });
   const outcome:'passed'|'failed'=results.every(q=>q.passed)?'passed':'failed';

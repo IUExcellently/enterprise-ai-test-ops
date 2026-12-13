@@ -27,7 +27,7 @@ import {
 } from './lib/install-harness.mjs';
 
 /** 仅明确允许公共 Playwright 子路径声明；其它 TypeScript 源码不发布。 */
-const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts']);
+const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts', 'types/ui-fidelity.d.ts']);
 /** 安装目录中不应出现的内容。 */
 const FORBIDDEN_IN_INSTALL = [/^openspec\//, /^examples\//, /^scripts\//, /^src\//, /^docs\//, /\.test\.[cm]?[jt]s$/, /__fixtures__/, /\.ts$/, /\.map$/];
 /** 随包分发的 Schema 文件。 */
@@ -40,6 +40,8 @@ const REQUIRED_IN_INSTALL = [
   'bin/node-version.js',
   'dist/interfaces/cli/main.js',
   'dist/interfaces/cli/task-snapshot.js',
+  'dist/interfaces/cli/reviewed-batch.js',
+  'dist/interfaces/service/reviewed-batch-service.js',
   'dist/core/assets/validate.js',
   'dist/adapters/playwright/ui-occlusion.js',
   'dist/adapters/playwright/ui-layout.js',
@@ -315,6 +317,9 @@ function main() {
         "import {measureHorizontalOverflow} from 'ai-testops/playwright/ui-layout'; if (typeof measureHorizontalOverflow !== 'function') process.exit(1);"],
       { cwd: packageDir, env });
       assert(publicUi.status === 0, '安装后无法使用公开横向溢出子路径');
+      const fidelity = run(process.execPath, ['--input-type=module', '-e',
+        "import {compareUiFidelity,uiFidelityReviewBytes} from 'ai-testops/ui-reference/fidelity'; if ([compareUiFidelity,uiFidelityReviewBytes].some(x => typeof x !== 'function')) process.exit(1);"], {cwd:packageDir,env});
+      assert(fidelity.status === 0, '安装后无法使用 UI 高保真公共契约');
       const apiContract = run(process.execPath, ['--input-type=module', '-e',
         "import {readFileSync} from 'node:fs'; const uri=import.meta.resolve('ai-testops/contracts/api-plan.schema.json'); const schema=JSON.parse(readFileSync(new URL(uri),'utf8')); if(schema.$id!=='urn:ai-testops:contract:api-plan:1'||schema.properties?.version?.const!==1) process.exit(1);"],
       { cwd: packageDir, env });
@@ -333,6 +338,8 @@ function main() {
         assert(result.status === 0, '安装包 setup 失败：' + (result.stderr || result.stdout).slice(0,1000));
         assert(existsSync(join(consumer,'.testops')) === apply, 'setup 预演或实际写入状态错误');
       }
+      const batchCli = run(cmd, ['reviewed-batch','--help'], {cwd:consumer,env});
+      assert(batchCli.status===0 && batchCli.stdout.includes('断开不得重发提交'), '实际安装的受控批次命令不可用');
       const explorerName='testops-project-explorer';
       for(const m of ['explorer-lab-broker.js','explorer-lab-client.js'])
         assert(existsSync(join(packageDir,'dist','interfaces','mcp',m)),'独立合成服务或客户端未进入实际安装包');
