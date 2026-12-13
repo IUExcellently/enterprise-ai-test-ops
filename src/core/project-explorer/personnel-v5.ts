@@ -7,7 +7,7 @@ const fail=():never=>{throw Error('personnel-v5-invalid');};
 const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:fail();
 const exact=(r:Record<string,unknown>,keys:string[])=>Object.keys(r).length===keys.length&&keys.every(k=>Object.hasOwn(r,k));
 export function validAssertionValue(kind:unknown,v:unknown):v is AssertionValue{
-  if(kind==='visible'||kind==='enabled'||kind==='required')return typeof v==='boolean';
+  if(kind==='checked'||kind==='readonly'||kind==='visible'||kind==='enabled'||kind==='required')return typeof v==='boolean';
   if(kind==='input-text')return typeof v==='string'&&tokens.includes(v);
   if(kind==='item-count')return typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=3;
   return kind==='ordered-items'&&Array.isArray(v)&&v.length<=3&&v.every(x=>typeof x==='string'&&names.includes(x));

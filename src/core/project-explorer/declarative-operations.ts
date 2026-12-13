@@ -4,7 +4,7 @@ export type OrderedSelectOperation = {
 };
 /** 仅显式 V4 可检查启用态；不得借用新版谓词解释已签署的旧计划。 */
 export function acceptsBooleanPredicate(version:unknown,kind:unknown):boolean{
-  return kind==='visible'||kind==='required'||(version===4&&kind==='enabled');
+  return kind==='visible'||kind==='required'||(version===4&&kind==='enabled')||(version===6&&(kind==='enabled'||kind==='checked'||kind==='readonly'));
 }
 function fail(reason:string):never{throw Error('declarative-operations-'+reason);}
 function record(value:unknown):Record<string,unknown>{

@@ -1,3 +1,4 @@
+import { parseReviewedV6 } from './bounded-v6.js';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { parsePersonnelOperations, validAssertionValue, sameAssertionValue } from './personnel-v5.js';
 import { acceptsBooleanPredicate, parseOrderedOperations } from './declarative-operations.js';
@@ -35,13 +36,13 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
     if (!parsed.ok)
         return fail('plan-json');
     const version = parsed.value?.version;
-    const ordered = version === 3 || version === 4 || version === 5;
+    const ordered = version === 3 || version === 4 || version === 5 || version === 6;
     const p = obj(parsed.value, (ordered ? 'operations ' : '') + 'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
     if ((p.version !== 2 && !ordered) || p.packetId !== merge.packetId || p.mergeDigest !== merge.mergeDigest || !id(p.caseId) || 'tc-' + String(p.caseId) !== merge.caseAssetId ||
         p.caseVersion !== merge.caseDraft.version || p.roleId !== merge.roleId || p.targetId !== merge.targetId || p.viewportId !== merge.viewportId ||
         !Array.isArray(p.assertions) || p.assertions.length === 0 || p.assertions.length > 128)
         return fail('plan-context');
-    const operations = ordered ? (version === 5 ? parsePersonnelOperations : parseOrderedOperations)(p, merge.caseDraft.steps.map(s => typeof s.id === 'string' ? s.id : fail('step-id'))) : [];
+    const operations = ordered ? (version === 6 ? parseReviewedV6 : version === 5 ? parsePersonnelOperations : parseOrderedOperations)(p, merge.caseDraft.steps.map(s => typeof s.id === 'string' ? s.id : fail('step-id'))) : [];
     const items = new Map();
     for (const raw of p.assertions) {
         const a = obj(raw, 'id stepId kind label expected');
@@ -86,8 +87,8 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
         steps: operations.map((op, i) => {
             const rows = steps.filter(s => s.stepId === op.stepId);
             return { position: i + 1, stepId: op.stepId,
-                precondition: op.kind !== 'select-option' ? { kind: 'input-text', label: op.label, expected: op.fromText } : { kind: 'selected-option', label: op.label, expected: op.fromOption },
-                action: op.kind !== 'select-option' ? { kind: op.kind, label: op.label, text: op.text } : { kind: op.kind, label: op.label, option: op.option },
+                precondition: op.kind === 'set-checked' ? { kind: 'checked', label: op.label, expected: op.fromChecked } : op.kind !== 'select-option' ? { kind: 'input-text', label: op.label, expected: op.fromText } : { kind: 'selected-option', label: op.label, expected: op.fromOption },
+                action: op.kind === 'set-checked' ? { kind: op.kind, label: op.label, checked: op.checked } : op.kind !== 'select-option' ? { kind: op.kind, label: op.label, text: op.text } : { kind: op.kind, label: op.label, option: op.option },
                 requirements: rows.map(row => ({ expectationId: row.expectationId, revision: row.revision, expected: row.expected,
                     assertions: row.assertions.map(a => ({ ...a })), uncovered: [...row.uncovered] })) };
         }) } : undefined;

@@ -89,7 +89,7 @@ function validated(v:unknown){
   if(b.kind!=='business-expectation'||b.version!==1||b.sourceTrust!=='unattested-observation'||b.initialStatus!=='pending')return reject();
   const o=object(b.originalObservation,'targetId routeId roleId viewportId edgeIndex from to controlId action observedChange sourceDigest change');
   const delta=object(o.change,'addedControls removedControls addedFacets removedFacets');
-  if(typeof o.action!=='string'||typeof o.observedChange!=='string'||!['inspect','navigate','expand-disclosure','collapse-disclosure','choose-option','fill-approved','clear'].includes(o.action)||
+  if(typeof o.action!=='string'||typeof o.observedChange!=='string'||!['inspect','navigate','expand-disclosure','collapse-disclosure','choose-option','set-checked','fill-approved','clear'].includes(o.action)||
     !['route-changed','structure-changed','no-observed-change'].includes(o.observedChange))return reject();
   const originalObservation={targetId:id(o.targetId),routeId:id(o.routeId),roleId:id(o.roleId),viewportId:id(o.viewportId),edgeIndex:integer(o.edgeIndex),
     from:digest(o.from),to:digest(o.to),controlId:id(o.controlId),action:o.action,observedChange:o.observedChange,sourceDigest:digest(o.sourceDigest),

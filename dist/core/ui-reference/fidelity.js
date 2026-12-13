@@ -4,9 +4,14 @@ import { digestUiReference } from './index.js';
 const sources = ['figma', 'static-document', 'screenshot', 'reviewed-page', 'component-spec'];
 const units = {
     x: 'css-px', y: 'css-px', width: 'css-px', height: 'css-px', gap: 'css-px', padding: 'css-px', margin: 'css-px',
+    'padding-top': 'css-px', 'padding-right': 'css-px', 'padding-bottom': 'css-px', 'padding-left': 'css-px',
+    'margin-top': 'css-px', 'margin-right': 'css-px', 'margin-bottom': 'css-px', 'margin-left': 'css-px',
+    'radius-top-left': 'css-px', 'radius-top-right': 'css-px', 'radius-bottom-left': 'css-px', 'radius-bottom-right': 'css-px',
+    'border-top': 'exact', 'border-right': 'exact', 'border-bottom': 'exact', 'border-left': 'exact',
+    display: 'exact', 'row-gap': 'css-px', 'column-gap': 'css-px',
     'font-family': 'exact', 'font-size': 'css-px', 'font-weight': 'number', 'line-height': 'css-px', color: 'exact',
     background: 'exact', radius: 'css-px', border: 'exact', shadow: 'exact', alignment: 'exact', visibility: 'boolean',
-    occlusion: 'boolean', overflow: 'css-px', truncation: 'boolean', breakpoint: 'exact', 'pixel-difference': 'pixels',
+    occlusion: 'boolean', 'out-of-viewport': 'boolean', overflow: 'css-px', truncation: 'boolean', breakpoint: 'exact', 'pixel-difference': 'pixels',
 };
 const check = (v) => { if (!v)
     throw Error('UI 参考资产、上下文或证据不匹配'); };

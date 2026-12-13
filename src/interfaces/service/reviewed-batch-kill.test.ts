@@ -1,14 +1,15 @@
 import {fork} from 'node:child_process';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import {once} from 'node:events';
-import {cpSync,existsSync,mkdirSync,mkdtempSync,symlinkSync,readdirSync,readFileSync,rmSync} from 'node:fs';
+import {cpSync,existsSync,mkdirSync,mkdtempSync,symlinkSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {setTimeout} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {expect,it} from 'vitest';
 import {canonicalJson} from '../../core/assets/index.js';
+import {runReviewedReconciliationReport} from '../cli/reviewed-reconciliation-report.js';
 import {callReviewedBatchService} from './reviewed-batch-service.js';
-import {inspectReviewedBatchRecovery,recordReviewedBatchRecovery} from './reviewed-batch-reconciliation.js';
+import {inspectReviewedBatchRecovery,readReviewedReconciliationReport,recordReviewedBatchRecovery} from './reviewed-batch-reconciliation.js';
 
 const enabled=process.platform==='darwin'&&process.env.TESTOPS_REVIEWED_KILL_PROBE==='1';
 it.skipIf(!enabled)('专用子进程六处真实强杀，不杀活动浏览器；已完成结果人工补登一次，未知绝不派发',async()=>{
@@ -26,8 +27,9 @@ it.skipIf(!enabled)('专用子进程六处真实强杀，不杀活动浏览器�
     try{
       const stop=setTimeout(90000,undefined,{ref:false}).then(()=>{throw Error('worker-ready-timeout');});stop.catch(()=>{});
       const [opts]=await Promise.race([once(worker,'message'),exited.then(a=>{throw Error('worker-exited-'+a.join(','));}),stop]) as [Omit<Parameters<typeof inspectReviewedBatchRecovery>[0],'expectedHead'>];
+      expect(await callReviewedBatchService('health',join(dir,'s','endpoint.json'))).toMatchObject({state:'ready'});
       if(phase!=='ready'){
-        const submitting=callReviewedBatchService('submit',join(dir,'endpoint')).catch(()=>null);
+        const submitting=callReviewedBatchService('submit',join(dir,'s','endpoint.json')).catch(()=>null);
         const barrier=phase==='settled'?join(dir,'s','settled.json'):join(dir,'barrier');
         for(let i=0;i<600&&!existsSync(barrier);i++)await setTimeout(50);
         expect(existsSync(barrier)).toBe(true);void submitting;
@@ -42,6 +44,16 @@ it.skipIf(!enabled)('专用子进程六处真实强杀，不杀活动浏览器�
       if(phase==='native'){
         expect((await recordReviewedBatchRecovery(input,review)).state).toBe('native-complete-manually-reconciled');
         expect((await inspectReviewedBatchRecovery(input)).state).toBe('manual-marker-present');
+        expect(await readReviewedReconciliationReport(input,review.trust)).toMatchObject({state:'native-complete-manually-reconciled',
+          batchId:input.batchId,runId:input.runId,outcome:before.notice.outcome,ledgerHead:expectedHead,batchGateUpdated:false,replayAllowed:false});
+        const {trust,...locator}=input,files=['locator.json','batch.pub','repair.pub'].map(f=>join(dir,f));
+        const contents=[JSON.stringify({version:1,...locator,batchReviewerId:trust.reviewerId,repairReviewerId:review.trust.reviewerId}),trust.publicKeyPem,review.trust.publicKeyPem];
+        for(const [i,f] of files.entries())writeFileSync(f,contents[i]!,{flag:'wx',mode:0o600});
+        let stdout='',stderr='';const io={stdout:(v:string)=>{stdout+=v;},stderr:(v:string)=>{stderr+=v;}};
+        expect(await runReviewedReconciliationReport(files,io)).toBe(0);
+        expect(JSON.parse(stdout)).toEqual(await readReviewedReconciliationReport(input,review.trust));expect(stderr).toBe('');
+        expect(await runReviewedReconciliationReport([files[0]!,files[1]!,files[1]!],io)).toBe(1);
+        await expect(readReviewedReconciliationReport(input,{...review.trust,publicKeyPem:opts.trust.publicKeyPem})).rejects.toThrow();
       }
       await expect(recordReviewedBatchRecovery(input,review)).rejects.toThrow();
       expect(readdirSync(join(dir,'runs')).length).toBe(['dispatch','native','settled'].includes(phase)?1:0);

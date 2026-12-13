@@ -194,3 +194,15 @@ testops reviewed-batch-report ./approved-result.json --digest '<独立核实的�
 强制退出后分开检查托管登记、接收标记、既有账本链头、一次性许可消耗、派发边界及原生证据。通过外部固定的托管审核公钥核验注册胶囊，不从项目文件接受新的信任根；历史证据不足仍不可判定。可证实已结束的运行才可经另一审核身份补写独立人工结论，既不补造账本事件也不重放。仅证明服务 PID 已不存在不足以证明它以前的所有后代进程都已退出。
 
 部署预检只为独立账户准备：待部署端要有独立服务 UID、审核根来源、私有账本、受保护的执行器和受控进程启停，客户端仅有提交和只读权限。现有同 UID 工程 socket 不是跨账户传输方案；永久启停、系统权限、升级和卸载的独立部署均未验收。
+
+### 固定合成高保真工程入口与 V6
+
+`testops ui-fidelity-lab prepare <desktop|mobile> --reviewer <审核人>` 在内置参考上读回几何和计算样式，输出参考摘要和待签原文。审核者独立审阅详情，使用独立 Ed25519 密钥签署 `signingBytesBase64` 解码所得原文。文件仅含 `version:1`、`referenceDigest`、`reviewer` 和规范 Base64 `signature`；公钥另由受信操作者提供。用 `testops ui-fidelity-lab compare normal desktop --approval <文件> --public-key <独立公钥.pem>` 对比。模式还可为 `fault` 或 `recovery`；`--format json|html|csv|xlsx` 可输出，XLSX 必须配 `--out <新文件>`。通过返回 0，差异、不可判定或验签拒绝返回 1，参数错误返回 2。
+
+未适用截图采证授权时不加 `--pixels`。获准后，准备与比较都显式指定 `--pixels`；此基准与未开启像素的参考不通用。内存中比较固定组件、相同剪裁和渲染条件；仅输出差异像素数、摘要及矩形，不落盘图片、差异图或生产证据。工程通过不是正式 RunStore 或生产门禁，不自动更新参考。
+
+`figma-draft <本地节点.json> --digest <独立 sha256:摘要> --file-key <标识> --node-id <节点> --revision <版本>` 解析本地 Figma 文件节点的有限结构。保留源摘要、父子节点、框、布局、样式数值和未解析变量字段；既不访问 Figma 也不自动建立页面元素映射。
+
+V6 声明式操作只接受流经独立 B/D/E 审核、且处于内置能力表的原生控件、测试值、前置状态和必要断言。当前课程和会议室预约复用同一受信处理器。历史人员 V5 审批保留原协议，不能通过改写版本或换目标迁移许可。
+
+`testops reviewed-batch host-preflight <私有托管配置> <独立给定摘要>` 只读核对。实际前台托管 SDK 仍需由可信适配者传入独立审核链重建的进程内对象；没有消费者注册入口。人工报告命令 `reviewed-batch reconciliation-report <定位文件> <批次公钥> <补登公钥>` 仅重验已经签署的补登，不触发执行。

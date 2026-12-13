@@ -1,9 +1,10 @@
 import { prepareObservedBusinessMap } from './observed-business-map.js';
-const actions = ['navigate', 'expand-disclosure', 'collapse-disclosure', 'choose-option', 'fill-approved', 'clear', 'inspect'];
+const actions = ['navigate', 'expand-disclosure', 'collapse-disclosure', 'choose-option', 'set-checked', 'fill-approved', 'clear', 'inspect'];
 const questions = {
     navigate: '该入口应进入哪个业务页面？请确认目标页面的业务标识和可判定的成功条件。',
     'expand-disclosure': '展开后应显示哪些业务信息？请确认可见内容与允许保留的上下文。',
     'collapse-disclosure': '收起后哪些内容应隐藏、哪些信息应保留？请给出验收标准。',
+    'set-checked': '请确认勾选操作与字段状态的业务预期。',
     'choose-option': '选择后哪些字段应该显隐或变为必填？请确认预期及校验规则，当前状态不代表正确行为。',
     'fill-approved': '使用已批准的合成查询样本后，独立的结果数量及顺序预期是什么？',
     clear: '清空合成查询后，原列表应如何恢复？',

@@ -41,6 +41,7 @@ const REQUIRED_IN_INSTALL = [
   'dist/interfaces/cli/main.js',
   'dist/interfaces/cli/task-snapshot.js',
   'dist/interfaces/cli/reviewed-batch.js',
+  'dist/interfaces/cli/ui-fidelity-lab.js',
   'dist/interfaces/service/reviewed-batch-service.js',
   'dist/core/assets/validate.js',
   'dist/adapters/playwright/ui-occlusion.js',
@@ -340,6 +341,8 @@ function main() {
       }
       const batchCli = run(cmd, ['reviewed-batch','--help'], {cwd:consumer,env});
       assert(batchCli.status===0 && batchCli.stdout.includes('断开不得重发提交'), '实际安装的受控批次命令不可用');
+      const fidelityCli = run(cmd, ['ui-fidelity-lab','--help'], {cwd:consumer,env});
+      assert(fidelityCli.status===0 && fidelityCli.stdout.includes('内置离线合成'), '实际安装的高保真工程命令不可用');
       const explorerName='testops-project-explorer';
       for(const m of ['explorer-lab-broker.js','explorer-lab-client.js'])
         assert(existsSync(join(packageDir,'dist','interfaces','mcp',m)),'独立合成服务或客户端未进入实际安装包');

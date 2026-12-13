@@ -2,7 +2,7 @@ import {validAssertionValue,sameAssertionValue,type PersonnelPredicate,type Asse
 import type {ExecutionRecord,ExecutionStep,PinnedRef} from '../assets/index.js';
 
 export type DispatchAssertionSpec=Readonly<{
-  id:string;stepId:string;kind:'visible'|'required'|'enabled'|PersonnelPredicate;label:string;expected:AssertionValue;
+  id:string;stepId:string;kind:'visible'|'required'|'enabled'|'checked'|'readonly'|PersonnelPredicate;label:string;expected:AssertionValue;
 }>;
 export type DispatchAssertionFact=DispatchAssertionSpec & Readonly<{
   actual:AssertionValue;passed:boolean;observedAt:string;

@@ -3,6 +3,7 @@ import { withFixedDocument } from '../../adapters/playwright/synthetic-fixed-doc
 import { createUnifiedSession } from './unified-explorer-session.js';
 const css = 'section{display:none} main:has(#expedite:checked) section{display:block}';
 const html = '<!doctype html><html lang="zh"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'sha256-' + createHash('sha256').update(css).digest('base64') + '\';form-action \'none\';base-uri \'none\'"><style>' + css + '</style><main><h1>合成工单列表</h1><ul><li><details><summary>工单甲</summary><nav aria-label="面包屑">列表 / 工单甲</nav><label><input type="checkbox" id="expedite">加急</label><section><label>说明<textarea required maxlength="24"></textarea></label></section><label>件数<input type="number" min="1" max="8" readonly></label><label>日期<input type="date" disabled></label></details></li></ul></main>';
+export const workorderBytes = () => Buffer.from(html);
 const fields = ['candidateId'];
 async function run(signal, advance) {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(45000)]), sessionId = randomUUID();

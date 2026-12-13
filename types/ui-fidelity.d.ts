@@ -5,7 +5,11 @@ export type ReferenceKind = 'figma' | 'static-document' | 'screenshot' | 'review
 export type FidelityMetric = 'x' | 'y' | 'width' | 'height' | 'gap' | 'padding' | 'margin'
   | 'font-family' | 'font-size' | 'font-weight' | 'line-height' | 'color' | 'background'
   | 'radius' | 'border' | 'shadow' | 'alignment' | 'visibility' | 'occlusion' | 'overflow'
-  | 'truncation' | 'breakpoint' | 'pixel-difference';
+  | 'out-of-viewport' | 'truncation' | 'breakpoint' | 'pixel-difference' | 'display' | 'row-gap' | 'column-gap'
+  | 'padding-top' | 'padding-right' | 'padding-bottom' | 'padding-left'
+  | 'margin-top' | 'margin-right' | 'margin-bottom' | 'margin-left'
+  | 'radius-top-left' | 'radius-top-right' | 'radius-bottom-left' | 'radius-bottom-right'
+  | 'border-top' | 'border-right' | 'border-bottom' | 'border-left';
 type Value = number|string|boolean;
 type Severity = 'info'|'minor'|'major'|'critical';
 type Mapping = 'reviewed-exact'|'ambiguous'|'unmapped';

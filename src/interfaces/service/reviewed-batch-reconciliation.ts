@@ -3,7 +3,7 @@ import {closeSync,fsyncSync,lstatSync,openSync,realpathSync,writeFileSync} from 
 import {join} from 'node:path';
 import {dispatchHash} from '../../adapters/playwright/reviewed-dispatch-executor.js';
 import type {prepareSyntheticDispatchPermit} from '../../adapters/playwright/reviewed-dispatch.js';
-import {canonicalJson,isValidAssetId} from '../../core/assets/index.js';
+import {canonicalJson,isValidAssetId,parseAssetBytes} from '../../core/assets/index.js';
 import {encodeReviewedBatchReport,validateReviewedBatchReport} from '../../core/table-batch-results/reviewed-dispatch-report.js';
 import {openTableLedger} from '../../core/table-batch/ledger.js';
 import {explicitScopePublicTrust} from '../../core/project-scope-review/detached.js';
@@ -20,7 +20,9 @@ const hash=(v:unknown)=>dispatchHash(canonicalJson(v));
 function read(path:string,max=4096){
   try{const s=lstatSync(path);
     if(!s.isFile()||s.uid!==process.getuid?.()||(s.mode&0o077)!==0)return deny();
-    return JSON.parse(loadReviewFile(path,max).toString('utf8')) as Record<string,unknown>;
+    const v=parseAssetBytes(loadReviewFile(path,max),'record.json','json');
+    if(!v.ok||!v.value||typeof v.value!=='object'||Array.isArray(v.value))return deny();
+    return v.value as Record<string,unknown>;
   }catch(e){if(e instanceof Error&&'code' in e&&e.code==='ENOENT')return null;throw e;}
 }
 function signed(signature:string,trust:Trust,bytes:Buffer){
@@ -97,12 +99,31 @@ export async function inspectReviewedBatchRecovery(o:Input){
 /** 只写独立、不可覆盖的单 Run 人工结论；保留原账本及锁。绝不派发或补写虚假历史。 */
 export async function recordReviewedBatchRecovery(o:Input,review:{trust:Trust;signature:string}){
   const result=await inspectReviewedBatchRecovery(o),r=result.notice;
-  const key=explicitScopePublicTrust(review.trust).key.export({type:'spki',format:'der'});
-  if(result.state!=='native-complete-unreconciled'||!r.workerExited||r.permitReviewerId===review.trust.reviewerId||
-    r.permitKeyDigest===dispatchHash(key)||o.trust.reviewerId===review.trust.reviewerId||explicitScopePublicTrust(o.trust).key.export({type:'spki',format:'der'}).equals(key))return deny();
+  if(result.state!=='native-complete-unreconciled')return deny();
+  checkIndependent(o,r,review.trust);
   signed(review.signature,review.trust,Buffer.from(canonicalJson(r)));
   const fd=openSync(join(o.directory,'reconciled-'+o.runId+'.json'),'wx',0o600);
   try{writeFileSync(fd,JSON.stringify({notice:r,reviewerId:review.trust.reviewerId,signature:review.signature})+'\n');fsyncSync(fd);}finally{closeSync(fd);}
   const d=openSync(o.directory,'r');try{fsyncSync(d);}finally{closeSync(d);}
   return {state:'native-complete-manually-reconciled',nativeDigest:r.nativeDigest,runId:r.runId,head:r.head,replayAllowed:false};
+}
+
+function checkIndependent(o:Input,r:Awaited<ReturnType<typeof inspectReviewedBatchRecovery>>['notice'],repairTrust:Trust){
+  const key=explicitScopePublicTrust(repairTrust).key.export({type:'spki',format:'der'});
+  if(!r.workerExited||!r.nativeDigest||!r.outcome||r.permitReviewerId===repairTrust.reviewerId||
+    r.permitKeyDigest===dispatchHash(key)||o.trust.reviewerId===repairTrust.reviewerId||
+    explicitScopePublicTrust(o.trust).key.export({type:'spki',format:'der'}).equals(key))return deny();
+}
+/** 独立审核公钥来自操作员。每次报告读取均重验原生证据、账本、原签署通知和签名；不改变运行、门禁或账本。 */
+export async function readReviewedReconciliationReport(o:Input,repairTrust:Trust){
+  const result=await inspectReviewedBatchRecovery(o),r=result.notice;
+  if(result.state!=='manual-marker-present')return deny();
+  checkIndependent(o,r,repairTrust);
+  const marker=read(join(o.directory,'reconciled-'+o.runId+'.json'));
+  if(!marker||Object.keys(marker).sort().join(',')!=='notice,reviewerId,signature'||
+    marker.reviewerId!==repairTrust.reviewerId||typeof marker.signature!=='string'||canonicalJson(marker.notice)!==canonicalJson(r))return deny();
+  signed(marker.signature,repairTrust,Buffer.from(canonicalJson(r)));
+  return {version:1,state:'native-complete-manually-reconciled' as const,batchId:r.batchId,runId:r.runId,
+    nativeDigest:r.nativeDigest,outcome:r.outcome,ledgerHead:r.head,noticeDigest:result.noticeDigest,
+    reviewerId:repairTrust.reviewerId,batchGateUpdated:false,replayAllowed:false};
 }

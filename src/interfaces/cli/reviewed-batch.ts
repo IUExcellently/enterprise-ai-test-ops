@@ -2,14 +2,23 @@ import {writeFileSync} from 'node:fs';
 import {encodeReviewedBatchReport,validateReviewedBatchReport} from '../../core/table-batch-results/reviewed-dispatch-report.js';
 import {ExitCode} from '../../shared/exit-codes.js';
 import {callReviewedBatchService} from '../service/reviewed-batch-service.js';
+import {inspectForegroundHostConfig} from '../service/reviewed-foreground-host.js';
 import {inspectDeploymentBoundary} from '../service/reviewed-deployment.js';
 import type {CliIo} from './io.js';
 
-const HELP='用法：testops reviewed-batch health|submit|status|report <托管方提供的私有接入凭据.json>\n可用 report <凭据> --out <新文件> 导出供 reviewed-batch-report 使用的原始快照。\n可用 deployment-check <服务目录> <声明的客户端 UID> 进行只读部署预检。\n仅限已审核的固定合成批次；断开不得重发提交。\n';
+const HELP='用法：testops reviewed-batch health|submit|status|report <托管方提供的私有接入凭据.json>\n可用 report <凭据> --out <新文件> 导出供 reviewed-batch-report 使用的原始快照。\n可用 deployment-check <服务目录> <声明的客户端 UID> 进行只读部署预检。\n可用 host-preflight <托管配置> <独立给定摘要> 只读检查配置。\n可用 reconciliation-report <定位文件> <批次公钥> <补登公钥> 只读核验既有补登。\n仅限已审核的固定合成批次；断开不得重发提交。\n';
 const PRINT_BOUNDARY={mode:'same-uid-local-synthetic-service',productionTrustEstablished:false};
 export async function runReviewedBatch(argv:readonly string[],io:CliIo):Promise<ExitCode>{
   const [op,file,arg,out]=argv;
   if(argv.length===1&&(op==='--help'||op==='-h')){io.stdout(HELP);return ExitCode.Success;}
+  if(op==='reconciliation-report')return import('./reviewed-reconciliation-report.js').then(m=>m.runReviewedReconciliationReport(argv.slice(1),io));
+  if(op==='host-preflight'&&argv.length===3&&file&&arg&&/^sha256:[a-f0-9]{64}$/u.test(arg)){
+    try{
+      const view=inspectForegroundHostConfig(file,arg);
+      io.stdout(JSON.stringify({status:'local-config-checked',ttlMs:view.ttlMs,serviceStarted:false,productionTrustEstablished:false})+'\n');
+      return ExitCode.Success;
+    }catch{io.stderr('托管配置或独立摘要不符合要求。\n');return ExitCode.Failure;}
+  }
   if(op==='deployment-check'&&argv.length===3&&file&&arg&&/^(?:0|[1-9][0-9]{0,9})$/u.test(arg)){
     try{
       io.stdout(JSON.stringify(inspectDeploymentBoundary({serviceDirectory:file,clientUid:Number(arg)}))+'\n');

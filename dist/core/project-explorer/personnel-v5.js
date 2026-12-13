@@ -3,7 +3,7 @@ const fail = () => { throw Error('personnel-v5-invalid'); };
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) ? v : fail();
 const exact = (r, keys) => Object.keys(r).length === keys.length && keys.every(k => Object.hasOwn(r, k));
 export function validAssertionValue(kind, v) {
-    if (kind === 'visible' || kind === 'enabled' || kind === 'required')
+    if (kind === 'checked' || kind === 'readonly' || kind === 'visible' || kind === 'enabled' || kind === 'required')
         return typeof v === 'boolean';
     if (kind === 'input-text')
         return typeof v === 'string' && tokens.includes(v);

@@ -123,6 +123,8 @@ testops table-core-preflight ./input.json --json
 
 ## 项目探索与黑盒待审（Alpha.5 开发）
 
+`testops ui-fidelity-lab` 可在固定离线 Chrome 采集与比较已独立签审的合成 UI 参考，输出双视口工程差异、候选缺陷和 JSON、HTML、CSV、XLSX；默认不截图，不写正式门禁。课程和预约的 V6 声明式能力及只读托管/对账入口见[随包契约](contracts/project-explorer.md)。
+
 由受信托管方以前台方式预注册固定合成任务后，安装包消费者可用 `testops reviewed-runtime health|submit|status <托管方提供的私有接入凭据.json>` 查询与提交。普通 CLI 不启动服务、不创建审批身份、不装后台服务，只支持同机同 UID 工程合成环境。若提交结果未知，不重发；由操作者独立核对原生 Run、许可账本和受理记录。
 
 

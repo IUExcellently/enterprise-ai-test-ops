@@ -7,7 +7,8 @@ import {createAssetId} from '../../../core/assets/index.js';
 import {buildReviewedDispatch} from '../../cli/__fixtures__/reviewed-dispatch-approvals.js';
 import {assembleReviewedDispatchRun} from '../../cli/reviewed-dispatch-run.js';
 import {prepareReviewedDispatchBatch} from '../../cli/reviewed-dispatch-batch.js';
-import {startReviewedBatchService} from '../reviewed-batch-service.js';
+import {startReviewedForegroundHost} from '../reviewed-foreground-host.js';
+import {digestTableBytes} from '../../../core/table-intake/review.js';
 /** 仅测试：只接收父进程新建的工程临时目录，不随发行包分发。 */
 export async function bootDisposableBatch(dir:string){
     const socketDirectory=join(dir,'s'),assetsDirectory=join(dir,'assets'),runsDirectory=join(dir,'runs'),ledgerDirectory=join(dir,'ledger');
@@ -44,7 +45,9 @@ export async function bootDisposableBatch(dir:string){
     const batch={batchId:'owned-crash-test',entries:[{input,runtime:{approval,planBytes,spec,trust,window,signature},dependsOn:[]}],maxCases:1,maxUnits:6,deadlineMs:approval.expiresAtMs};
     const k=generateKeyPairSync('ed25519'),batchTrust={reviewerId:'separate-batch-reviewer',publicKeyPem:k.publicKey.export({format:'pem',type:'spki'}).toString()};
     const sig=sign(null,Buffer.from(prepareReviewedDispatchBatch(batch,ledgerRoot,batchTrust).signingBytesBase64,'base64'),k.privateKey).toString('base64url');
-    const service=await startReviewedBatchService({directory:socketDirectory,batch,ledgerRoot,trust:batchTrust,signature:sig});
-    writeFileSync(join(dir,'endpoint'),JSON.stringify({version:1,batchId:service.batchId,socketPath:service.socketPath,token:service.token}),{mode:0o600,flag:'wx'});
+    const path=join(dir,'host.json'),config=Buffer.from(JSON.stringify({version:1,directory:socketDirectory,ledgerRoot,ttlMs:90000,
+      batchReviewerDigest:digestTableBytes(k.publicKey.export({format:'der',type:'spki'}))}));
+    writeFileSync(path,config,{mode:0o600,flag:'wx'});
+    await startReviewedForegroundHost(path,digestTableBytes(config),{batch,trust:batchTrust,signature:sig});
     return {runId:spec.runId,batchId:batch.batchId,trust:batchTrust,ledgerRoot,directory:socketDirectory};
 }

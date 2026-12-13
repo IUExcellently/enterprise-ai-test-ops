@@ -40,7 +40,7 @@ export function assembleReviewedDispatchRun(input:DispatchRunInput,proof:Assembl
   const parsed=parseAssetBytes(planBytes,'dispatch-plan.json','json');
   if(!parsed.ok||hash(planBytes)!==proof.approval.planDigest||proof.approval.mergeDigest!==input.merge.mergeDigest)return deny();
   const plan=parsed.value as {version:number;caseId:string;caseVersion:number;assertions:DispatchAssertionSpec[];maxDurationMs:number};
-  if(![3,4,5].includes(plan.version)||'tc-'+plan.caseId!==input.merge.caseAssetId||plan.caseVersion!==input.merge.caseDraft.version||
+  if(![3,4,5,6].includes(plan.version)||'tc-'+plan.caseId!==input.merge.caseAssetId||plan.caseVersion!==input.merge.caseDraft.version||
     !Array.isArray(plan.assertions)||!Number.isSafeInteger(plan.maxDurationMs))return deny();
   const scan=scanAssetPath(assets),collection=indexAssets(scan);
   if(scan.mode!=='collection'||!collection.report.ok||scan.issues.length)return deny();
@@ -80,7 +80,7 @@ export async function runReviewedDispatchInStore(input:DispatchRunInput,runtime:
     runtime.spec.contextDigest!==a.contextDigest||runtime.spec.evidencePolicyDigest!==a.evidencePolicyDigest)return deny();
   const runId=runtime.spec.runId,configId=viewport.id,manifestPath=runId+'.json';
   const startedAt=new Date().toISOString();
-  const manifest:TestRun={schemaVersion:1,kind:'TestRun',id:runId,title:a.plan.version===3?'受信合成交接方式':a.plan.version===5?'受信合成人员查询':'受信合成选择计划',purpose:'formal',state:'running',
+  const manifest:TestRun={schemaVersion:1,kind:'TestRun',id:runId,title:a.plan.version===6?'受信有限控件计划':a.plan.version===3?'受信合成交接方式':a.plan.version===5?'受信合成人员查询':'受信合成选择计划',purpose:'formal',state:'running',
     createdAt:startedAt,startedAt,recordedBy:reviewedDispatchActor,trigger:{type:'manual',by:reviewedDispatchActor},
     environment:{id:'trusted-synthetic',name:'仅本机禁网合成文档'},
     configurations:[{id:configId,browser:{name:'chromium'},os:{name:platform(),version:release()+' '+arch()},

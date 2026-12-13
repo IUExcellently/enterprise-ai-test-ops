@@ -11,19 +11,21 @@ import {assembleReviewedDispatchRun,runReviewedDispatchInStore} from './reviewed
 import {buildReviewedDispatch} from './__fixtures__/reviewed-dispatch-approvals.js';
 
 const enabled=process.platform==='darwin'&&process.env.TESTOPS_PROJECT_PAGE_PROBE==='1';
-it.skipIf(!enabled)('第二合成业务：V4 经 B/D/E、单次许可、真实禁网 Chrome、RunStore 和证据门禁',async()=>{
+it.skipIf(!enabled).each(['course-v4','course-v6','room-v6'])('%s：经 B/D/E、单次许可、真实禁网 Chrome、RunStore 和证据门禁',async(scenario)=>{
+  const room=scenario==='room-v6';
   const dir=realpathSync(mkdtempSync(join(tmpdir(),'testops-dispatch-closure-')));
   const assetsDirectory=join(dir,'assets'),runsDirectory=join(dir,'runs'),ledgerDirectory=join(dir,'ledger');
+  let retained=false;
   try{
     for(const p of [assetsDirectory,runsDirectory,ledgerDirectory])mkdirSync(p,{mode:0o700});
     // 审核来源为独立工程替身，不将此图冒充现场探索结果；断言结果来自真实禁网 Chrome。
-    const target='synthetic-training-session',common={routeId:'training',roleId:'synthetic-guest',viewportId:'desktop-1280x720',regions:['form']};
+    const target=room?'synthetic-room-booking':'synthetic-training-session',common={routeId:room?'room':'training',roleId:'synthetic-guest',viewportId:'desktop-1280x720',regions:['form']};
     const graph=buildBlackboxGraph({version:1,targetId:target,maxStates:2,maxSteps:1,observations:[
-      {...common,controls:['training-method'],facets:['field-hidden','field-optional']},
-      {...common,controls:['training-method','seat-number'],facets:['field-visible','field-required']}
-    ],actions:['choose-option-training-method']});
+      {...common,controls:room?['equipment','note']:['training-method'],facets:room?['unchecked','readonly']:['field-hidden','field-optional']},
+      {...common,controls:room?['equipment','note']:['training-method','seat-number'],facets:room?['checked','editable']:['field-visible','field-required']}
+    ],actions:[room?'set-checked-equipment':'choose-option-training-method']});
     const normalIdentity=await inspectReviewedDispatchExecutor('normal',target);
-    const initial=buildReviewedDispatch(graph.checkpoint,graph.digest,normalIdentity.executorDigest,Date.now(),'training-choice');
+    const initial=buildReviewedDispatch(graph.checkpoint,graph.digest,normalIdentity.executorDigest,Date.now(),room?'room-choice':'training-choice',scenario!=='course-v4');
     const {merge,planBytes}=initial;
     const at=new Date(initial.now).toISOString();
     const review={status:'approved',approval:{by:{type:'human',id:'fixture-asset-review'},at,scope:'single'}};
@@ -42,7 +44,7 @@ it.skipIf(!enabled)('第二合成业务：V4 经 B/D/E、单次许可、真实�
     const signer=generateKeyPairSync('ed25519'),trust={reviewerId:'fixture-permit',
       publicKeyPem:signer.publicKey.export({format:'pem',type:'spki'}).toString()};
     const output=[];
-    for(const mode of ['normal','fault'] as const){
+    for(const mode of ['normal','fault','recovery'] as const){
       const runner=mode==='normal'?normalIdentity:await inspectReviewedDispatchExecutor(mode,target);
       const approval=mode==='normal'?initial.approval:initial.approveForExecutor(runner.executorDigest);
       const {contextDigest,evidencePolicyDigest}=assembleReviewedDispatchRun(input,{planBytes,approval});
@@ -60,10 +62,16 @@ it.skipIf(!enabled)('第二合成业务：V4 经 B/D/E、单次许可、真实�
         stageEApprovalDigest:approval.approvalDigest};
       const readback=readReviewedDispatchClosure(runsDirectory,expectation);
       expect(readback).toMatchObject({outcome:mode==='fault'?'failed':'passed',gate:mode==='fault'?'blocked':'passed'});
-      expect(readback.assertions).toHaveLength(3);
-      expect(completed.record.attempts[0]?.steps[0]?.assertions?.find(x=>x.id==='onsite-enabled')).toMatchObject({expected:'true',actual:mode==='fault'?'false':'true',passed:mode!=='fault'});
+      expect(readback.assertions).toHaveLength(room?2:3);
+      expect(completed.record.attempts[0]?.steps[0]?.assertions?.find(x=>x.id===(room?'equipment-readonly':'onsite-enabled'))).toMatchObject({expected:String(!room),actual:String(room?mode==='fault':mode!=='fault'),passed:mode!=='fault'});
       output.push(readback);
     }
-    expect(output.map(x=>x.gate)).toEqual(['passed','blocked']);
-  }finally{rmSync(dir,{recursive:true,force:true});}
+    expect(output.map(x=>x.gate)).toEqual(['passed','blocked','passed']);
+    if(scenario!=='course-v4'&&process.env.TESTOPS_REVIEWED_V6_KEEP==='1'){
+      // 只保留原生运行目录；临时许可账本和工程审核资产仍清理，所有私钥只在内存中。
+      rmSync(ledgerDirectory,{recursive:true});rmSync(assetsDirectory,{recursive:true});
+      retained=true;
+      process.stdout.write(JSON.stringify({scenario,runsDirectory,rounds:output.map(x=>({runId:x.runId,gate:x.gate}))})+'\n');
+    }
+  }finally{if(!retained)rmSync(dir,{recursive:true,force:true});}
 },180000);

@@ -8,3 +8,17 @@ export function inspectDeploymentBoundary({serviceDirectory,clientUid}:{serviceD
   return {privateOwned,runtimeUid,declaredClientUid:clientUid,distinctDeclaredUid:runtimeUid!==null&&runtimeUid!==clientUid,
     status:'blocked-unverified-cross-account-deployment' as const,productionTrustEstablished:false,changedSystem:false};
 }
+
+/** 部署方预先准备两个账户和三处独立目录。本检查仅核对现有 POSIX 元数据，不读取密钥，不改变系统。 */
+export function inspectProvisionedDeployment(o:{serviceUid:number;reviewerUid:number;clientUid:number;serviceRoot:string;reviewRoot:string;clientRoot:string}){
+  const owners=[o.serviceUid,o.reviewerUid,o.clientUid],paths=[o.serviceRoot,o.reviewRoot,o.clientRoot];
+  if(owners.some(v=>!Number.isSafeInteger(v)||v<1)||new Set(owners).size!==3)throw Error('distinct-nonroot-uids-required');
+  if(paths.some((p,i)=>paths.some((q,j)=>i!==j&&(p===q||p.startsWith(q+'/')))))throw Error('separate-account-roots-required');
+  const pathsVerified=paths.map((p,i)=>{
+    try{const st=lstatSync(p);return st.isDirectory()&&realpathSync.native(p)===p&&st.uid===owners[i]&&(st.mode&0o777)===0o700;}
+    catch{return false;}
+  });
+  return {version:1,serviceRootVerified:pathsVerified[0],reviewRootVerified:pathsVerified[1],clientRootVerified:pathsVerified[2],
+    status:pathsVerified.every(Boolean)?'directory-metadata-only':'blocked-missing-or-mismatched-provisioning',
+    productionTrustEstablished:false,crossUidTransportVerified:false,changedSystem:false} as const;
+}

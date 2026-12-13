@@ -1,3 +1,4 @@
+import {parseReviewedV6,type NativeStep} from '../../core/project-explorer/bounded-v6.js';
 import {parsePersonnelOperations,sameAssertionValue,validAssertionValue,type AssertionValue,type PersonnelOperation} from '../../core/project-explorer/personnel-v5.js';
 import type {DispatchAssertionSpec} from '../../core/run/reviewed-dispatch-result.js';
 import {personnelTarget} from './personnel-search-fixture.js';
@@ -21,19 +22,20 @@ type Window={issuedAtMs:number;expiresAtMs:number;nonce:string};
 export type DispatchSpec={mode:DispatchMode;runId:string;contextDigest:string;evidencePolicyDigest:string;ledgerDirectory:string};
 type Operation={stepId:string;kind:'select-option';label:string;fromOption:string;option:string};
 type Assertion=DispatchAssertionSpec;
-type Plan={version:number;caseId:string;caseVersion:number;maxOperations:number;maxDurationMs:number;roleId:string;targetId:string;viewportId:string;evidence:string[];operations:(Operation|PersonnelOperation)[];assertions:Assertion[]};
+type Plan={version:number;caseId:string;caseVersion:number;maxOperations:number;maxDurationMs:number;roleId:string;targetId:string;viewportId:string;evidence:string[];operations:(Operation|PersonnelOperation|NativeStep)[];assertions:Assertion[]};
 const bad=(why:string):never=>{throw Error('reviewed-dispatch-'+why);};
 const sha=(s:string)=>/^sha256:[a-f0-9]{64}$/u.test(s);
 function planFor(approval:Approval,raw:Uint8Array){
   if(!(raw instanceof Uint8Array)||!raw.length||raw.length>65536||dispatchHash(raw)!==approval.planDigest)return bad('plan-bytes');
   // 上游已针对相同原始字节重验完整协议，此处再次收窄到执行器实际可以安全派发的一种夹具。
   const p=JSON.parse(Buffer.from(raw).toString('utf8')) as Plan;
-  if(![3,4,5].includes(p.version)||!(p.version===5?p.targetId===personnelTarget:p.targetId===oldTarget||p.version===4&&p.targetId===courseTarget)||p.roleId!=='synthetic-guest'||p.viewportId!=='desktop-1280x720'||
+  if(![3,4,5,6].includes(p.version)||!(p.version===6?(p.targetId==='synthetic-room-booking'||p.targetId===courseTarget):p.version===5?p.targetId===personnelTarget:p.targetId===oldTarget||p.version===4&&p.targetId===courseTarget)||p.roleId!=='synthetic-guest'||p.viewportId!=='desktop-1280x720'||
     !isValidAssetId('TestCase','tc-'+p.caseId)||!Number.isSafeInteger(p.caseVersion)||p.caseVersion<1||
     !Array.isArray(p.evidence)||p.evidence.length!==1||p.evidence[0]!=='structured-observation'||
     !Number.isSafeInteger(p.maxDurationMs)||p.maxDurationMs<1||p.maxDurationMs>90000||!Number.isSafeInteger(p.maxOperations)||
     !Array.isArray(p.operations)||(p.version===3?p.operations.length!==2:p.operations.length<1||p.operations.length>24)||!Array.isArray(p.assertions)||(p.version===3?p.assertions.length!==4:p.assertions.length<1||p.assertions.length>64)||
     p.operations.length+p.assertions.length>p.maxOperations)return bad('plan-scope');
+  if(p.version===6){parseReviewedV6(p,p.operations.map(o=>o.stepId));return p;}
   if(p.version===5){parsePersonnelOperations(p,p.operations.map(o=>o.stepId));return p;}
   if(p.version===4){
     const steps=new Set<string>(),ids=new Set<string>();
@@ -130,6 +132,28 @@ export async function runReviewedSyntheticDispatch(input:DispatchInput):Promise<
       const assertions:ReviewedDispatchResult['assertions']=[];
       for(const op of p.operations){
         remaining();if(violations||page.url()!==url)return bad('boundary');
+        if(p.version===6){
+          const control=page.getByLabel(op.label,{exact:true}),timeout=remaining();
+          if(await control.count()!==1||!await control.isVisible()||!await control.isEnabled())return bad('precondition');
+          if(op.kind==='set-checked'){
+            if(await control.getAttribute('type')!=='checkbox'||await control.isChecked()!==op.fromChecked)return bad('precondition');
+            await control.setChecked(op.checked,{timeout});
+          }else if(op.kind==='select-option'){
+            if(await control.locator('option:checked').textContent({timeout})!==op.fromOption||await control.getByRole('option',{name:op.option,exact:true}).count()!==1)return bad('precondition');
+            await control.selectOption({label:op.option},{timeout});
+          }else{
+            if(!await control.isEditable()||await control.inputValue({timeout})!==op.fromText)return bad('precondition');
+            if(op.kind==='clear')await control.clear({timeout});else await control.fill(op.text,{timeout});
+          }
+          for(const a of p.assertions.filter(x=>x.stepId===op.stepId)){
+            const t=page.getByLabel(a.label,{exact:true});if(await t.count()!==1)return bad('field');
+            const actual=a.kind==='visible'?await t.isVisible():a.kind==='enabled'?await t.isEnabled():a.kind==='checked'?await t.isChecked({timeout:remaining()}):
+              await t.getAttribute(a.kind==='required'?'required':'readonly',{timeout:remaining()})!==null;
+            assertions.push({...a,actual,passed:actual===a.expected,observedAt:new Date().toISOString()});
+          }
+          continue;
+        }
+        if(op.kind==='set-checked')return bad('operation');
         if(op.kind!=='select-option'){
           const box=page.getByRole('searchbox',{name:'人员查询',exact:true}),list=page.getByRole('list',{name:'查询结果',exact:true});
           if(p.version!==5||await box.count()!==1||await list.count()!==1||!await box.isVisible()||!await box.isEditable()||await box.inputValue({timeout:remaining()})!==op.fromText)return bad('precondition');

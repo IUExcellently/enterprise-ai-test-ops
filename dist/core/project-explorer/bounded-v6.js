@@ -1,0 +1,77 @@
+const reject = (reason) => { throw Error('bounded-v6-' + reason); };
+const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) ? v : reject('shape');
+const exact = (v, keys) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k));
+const id = (v) => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/u.test(v);
+export function parseBoundedV6(plan, ids, catalog) {
+    const p = obj(plan), ops = p.operations, aa = p.assertions;
+    if (p.version !== 6 || !Array.isArray(ops) || !Array.isArray(aa) || ids.length < 1 || ids.length > 32 || ops.length !== ids.length ||
+        aa.length < 1 || aa.length > 64 || !ids.every(id) || ids.length !== new Set(ids).size || !Number.isSafeInteger(p.maxOperations) ||
+        Number(p.maxOperations) < ops.length + aa.length || Number(p.maxOperations) > 128)
+        return reject('budget-or-steps');
+    const capability = (label) => {
+        if (typeof label !== 'string' || !Object.hasOwn(catalog, label))
+            return reject('unknown-control');
+        return catalog[label];
+    };
+    const covered = new Set(), names = new Set(), predicates = new Set();
+    let last = -1;
+    for (const value of aa) {
+        const a = obj(value), c = capability(a.label), i = ids.indexOf(String(a.stepId));
+        if (!exact(a, ['id', 'stepId', 'label', 'kind', 'expected']) || !id(a.id) || names.has(a.id) || !id(a.stepId) || i < 0 || i < last ||
+            typeof a.expected !== 'boolean' || !(['visible', 'enabled', 'required'].includes(String(a.kind)) ||
+            (a.kind === 'checked' && c.kind === 'checkbox') || (a.kind === 'readonly' && c.kind === 'text')))
+            return reject('assertion');
+        const key = JSON.stringify([a.stepId, a.label, a.kind]);
+        if (predicates.has(key))
+            return reject('duplicate');
+        predicates.add(key);
+        covered.add(a.stepId);
+        names.add(a.id);
+        last = i;
+    }
+    if (covered.size !== ids.length)
+        return reject('unobserved-step');
+    const state = new Map();
+    return ops.map((value, i) => {
+        const o = obj(value), c = capability(o.label), label = String(o.label), stepId = ids[i];
+        if (o.stepId !== stepId)
+            return reject('step');
+        let from, to, result;
+        if (c.kind === 'checkbox' && o.kind === 'set-checked' && exact(o, ['stepId', 'kind', 'label', 'fromChecked', 'checked']) &&
+            typeof o.fromChecked === 'boolean' && typeof o.checked === 'boolean') {
+            from = o.fromChecked;
+            to = o.checked;
+            result = { stepId, label, kind: o.kind, fromChecked: from, checked: to };
+        }
+        else if (c.kind === 'select' && o.kind === 'select-option' && exact(o, ['stepId', 'kind', 'label', 'fromOption', 'option']) &&
+            typeof o.fromOption === 'string' && typeof o.option === 'string' && c.options.includes(o.fromOption) && c.options.includes(o.option)) {
+            from = o.fromOption;
+            to = o.option;
+            result = { stepId, label, kind: o.kind, fromOption: from, option: to };
+        }
+        else if (c.kind === 'text' && (o.kind === 'fill-approved' || o.kind === 'clear') && exact(o, ['stepId', 'kind', 'label', 'fromText', 'text']) &&
+            typeof o.fromText === 'string' && typeof o.text === 'string' && c.tokens.includes(o.fromText) && c.tokens.includes(o.text) &&
+            (o.kind === 'clear' ? o.text === '' : o.text !== '')) {
+            from = o.fromText;
+            to = o.text;
+            result = { stepId, label, kind: o.kind, fromText: from, text: to };
+        }
+        else
+            return reject('operation');
+        if (state.has(label) && state.get(label) !== from)
+            return reject('discontinuous');
+        state.set(label, to);
+        return result;
+    });
+}
+/** 固定第一方准入清单；计划内不能声明数据来源、目标或注入新的可执行能力。 */
+const profiles = {
+    'synthetic-training-session': { '参加方式': { kind: 'select', options: ['远程', '到场'] }, '座位号': { kind: 'text', tokens: [] } },
+    'synthetic-room-booking': { '需要设备': { kind: 'checkbox' }, '设备说明': { kind: 'text', tokens: ['', '投影'] } }
+};
+export function parseReviewedV6(plan, ids) {
+    const target = obj(plan).targetId;
+    if (typeof target !== 'string' || !Object.hasOwn(profiles, target))
+        return reject('target');
+    return parseBoundedV6(plan, ids, profiles[target]);
+}

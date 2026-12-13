@@ -52,6 +52,7 @@ const HELP_TEXT = (ctx: CliContext): string =>
     '  gate <run-dir> [--json]     对运行快照执行质量门禁',
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
     '  task-snapshot prepare|resume [--json]   建立或只读恢复待审核任务',
+    '  ui-fidelity-lab         固定离线合成 UI 高保真工程测试',
     '  reviewed-runtime        查询或提交托管方已登记的本机合成任务',
     '  reviewed-batch           查询或提交托管方已登记的本机合成批次',
     '  reviewed-batch-report    核对并导出已固定的合成批次投影，不执行',
@@ -94,6 +95,7 @@ export function runCli(argv: readonly string[], ctx: CliContext, io: CliIo, sign
   if (argv[0] === 'evidence-hold') return runEvidenceHold(argv.slice(1), io);
   if (argv[0] === 'evidence-retention') return runEvidenceRetention(argv.slice(1), io);
   if (argv[0] === 'task-snapshot') return runTaskSnapshot(argv.slice(1), io);
+  if (argv[0] === 'ui-fidelity-lab') return import('./ui-fidelity-lab.js').then(m=>m.runUiFidelityLab(argv.slice(1),io,signal));
   if (argv[0] === 'reviewed-runtime') return import('./reviewed-runtime.js').then(m=>m.runReviewedRuntime(argv.slice(1),io));
   if (argv[0] === 'reviewed-batch') return import('./reviewed-batch.js').then(m=>m.runReviewedBatch(argv.slice(1),io));
   if (argv[0] === 'reviewed-batch-report') return import('./reviewed-batch-report.js').then(m=>m.runReviewedBatchReport(argv.slice(1),io));
