@@ -10,29 +10,38 @@ const deny=():never=>{throw Error('native-api-evidence-rejected');};
 const stepIds=['find','detail','related','independent'];
 const keys=(v:unknown,fields:string):v is Record<string,unknown>=>
   !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(' ')===fields;
-/** 只核对固定只读 API 当前格式，逐项对照原生 ExecutionRecord；未知或不一致不投影为成功。 */
-export function verifyNativeApiObservations(bytes:Uint8Array,runId:string,row:Row){
-  if(!bytes.length||bytes.length>2048||row.attempts.length!==1)return deny();
+export interface ApiReadbackContract {
+  readonly stepExpectations: readonly {id:string;assertions:number}[];
+  readonly maxRequests:number;
+}
+const legacyContract:ApiReadbackContract={stepExpectations:stepIds.map(id=>({id,assertions:2})),maxRequests:4};
+/** 新目录必须从独立签署所绑定的原始字节派生；历史默认使用固定四步契约。 */
+export function verifyNativeApiObservations(bytes:Uint8Array,runId:string,row:Row,contract:ApiReadbackContract=legacyContract){
+  const approved=contract.stepExpectations;
+  if(!bytes.length||bytes.length>2048||row.attempts.length!==1||
+    !approved.length||approved.length>12||!Number.isSafeInteger(contract.maxRequests)||contract.maxRequests<1||contract.maxRequests>12)return deny();
   const original=parseAssetBytes(bytes,'observation.json','json');
   const v=original.ok?original.value:null;
   const native=row.attempts[0]?.steps;
   if(!keys(v,'requestCount runId steps version')||v.version!==1||v.runId!==runId||!Array.isArray(v.steps)||
-    v.steps.length!==4||native?.length!==4)return deny();
+    v.steps.length!==approved.length||native?.length!==approved.length)return deny();
   const observations=v.steps.map((s:unknown,i)=>{
-    if(!keys(s,'assertions passedAssertions status step')||s.step!==stepIds[i]||s.step!==native[i]?.id||s.status!==native[i]?.status||
-      (s.status!=='Passed'&&s.status!=='Failed'&&s.status!=='Blocked')||s.assertions!==2||
-      (s.passedAssertions!==0&&s.passedAssertions!==1&&s.passedAssertions!==2)||
-      (s.status==='Passed')!==(s.passedAssertions===2)||(s.status==='Blocked'&&s.passedAssertions!==0)||
+    const binding=approved[i];
+    if(!binding||!keys(s,'assertions passedAssertions status step')||s.step!==binding.id||s.step!==native[i]?.id||s.status!==native[i]?.status||
+      (s.status!=='Passed'&&s.status!=='Failed'&&s.status!=='Blocked')||s.assertions!==binding.assertions||
+      !Number.isSafeInteger(binding.assertions)||binding.assertions<1||binding.assertions>17||
+      typeof s.passedAssertions!=='number'||!Number.isSafeInteger(s.passedAssertions)||s.passedAssertions<0||s.passedAssertions>binding.assertions||
+      (s.status==='Passed')!==(s.passedAssertions===binding.assertions)||(s.status==='Blocked'&&s.passedAssertions!==0)||
       (s.status!=='Blocked'&&(native[i]?.assertions.length!==1||native[i]?.assertions[0]?.passed!==(s.status==='Passed'))))return deny();
-    return {id:s.step as string,status:s.status,passing:s.passedAssertions,total:s.assertions};
+    return {id:binding.id,status:s.status,passing:s.passedAssertions,total:binding.assertions};
   });
   const requests=observations.filter(s=>s.status!=='Blocked').length;
-  if(v.requestCount!==requests)return deny();
+  if(v.requestCount!==requests||requests>contract.maxRequests)return deny();
   return {requests,observations};
 }
 
 /** 既读取原生评估，也检验独立观测的归属、原始字节和计数。不能凭投影 JSON 声称通过。 */
-export function readNativeApiClosure(directory:string,runId:string,caseId:string){
+export function readNativeApiClosure(directory:string,runId:string,caseId:string,contract:ApiReadbackContract=legacyContract){
   if(realpathSync.native(directory)!==directory)return deny();
   const scan=scanAssetPath(directory),a=assess(scan);
   if(!a.valid||a.run.id!==runId||a.run.purpose!=='formal'||a.run.state!=='completed'||a.run.environment!=='synthetic-loopback'||
@@ -50,9 +59,9 @@ export function readNativeApiClosure(directory:string,runId:string,caseId:string
   const raw=readReviewFile(file,2048);
   const digest='sha256:'+createHash('sha256').update(raw).digest('hex');
   if(raw.length!==e.size||digest!==e.digest)return deny();
-  const observation=verifyNativeApiObservations(raw,runId,row);
+  const observation=verifyNativeApiObservations(raw,runId,row,contract);
   const record=records[0],native=record?.attempts[0]?.steps;
-  if(records.length!==1||!record||record.id!==row.executionId||record.attempts.length!==1||native?.length!==4||
+  if(records.length!==1||!record||record.id!==row.executionId||record.attempts.length!==1||native?.length!==observation.observations.length||
     observation.observations.some((o,i)=>{
       const step=native[i], assertion=step?.assertions?.[0];
       return step?.id!==o.id||step.status!==o.status|| (o.status==='Blocked'?!!step.assertions?.length:

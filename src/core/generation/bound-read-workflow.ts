@@ -27,7 +27,7 @@ function select(v:unknown,p:string):unknown {
   for(const k of p.slice(1).split('/')){if(!rec(v)||!Object.hasOwn(v,k))return undefined;v=v[k];}return v;
 }
 /** 预检先于第一笔调用；变量只在单次内存运行内存在，只能传给允许该有限值域的操作。 */
-export async function runBoundReadWorkflow(plan:ReadWorkflow,catalog:readonly RegisteredReadOperation[],send:WorkflowReadTransport){
+export function prepareBoundReadWorkflow(plan:ReadWorkflow,catalog:readonly RegisteredReadOperation[]){
   if(!exact(plan,['id','steps'])||!ident(plan.id)||!Array.isArray(plan.steps)||!plan.steps.length||plan.steps.length>12||
       !Array.isArray(catalog)||!catalog.length||catalog.length>32)bad();
   // 锁定普通数据副本，确保等待传输的同时外部修改不会改变已准入的计划。
@@ -58,6 +58,11 @@ export async function runBoundReadWorkflow(plan:ReadWorkflow,catalog:readonly Re
     }
     seen.set(s.id,op);
   }
+  return {workflow,steps,ops};
+}
+
+export async function runBoundReadWorkflow(plan:ReadWorkflow,catalog:readonly RegisteredReadOperation[],send:WorkflowReadTransport){
+  const {workflow,steps,ops}=prepareBoundReadWorkflow(plan,catalog);
   const values=new Map<string,Map<string,Scalar>>();
   const results:{step:string;status:'Passed'|'Failed'|'Blocked'|'Error';assertions:number;passedAssertions:number}[]=[];
   let requests=0,transportStopped=false;

@@ -18,7 +18,7 @@ function select(v, p) {
     return v;
 }
 /** 预检先于第一笔调用；变量只在单次内存运行内存在，只能传给允许该有限值域的操作。 */
-export async function runBoundReadWorkflow(plan, catalog, send) {
+export function prepareBoundReadWorkflow(plan, catalog) {
     if (!exact(plan, ['id', 'steps']) || !ident(plan.id) || !Array.isArray(plan.steps) || !plan.steps.length || plan.steps.length > 12 ||
         !Array.isArray(catalog) || !catalog.length || catalog.length > 32)
         bad();
@@ -66,6 +66,10 @@ export async function runBoundReadWorkflow(plan, catalog, send) {
         }
         seen.set(s.id, op);
     }
+    return { workflow, steps, ops };
+}
+export async function runBoundReadWorkflow(plan, catalog, send) {
+    const { workflow, steps, ops } = prepareBoundReadWorkflow(plan, catalog);
     const values = new Map();
     const results = [];
     let requests = 0, transportStopped = false;

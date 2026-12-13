@@ -7,7 +7,7 @@ import {isJointPersonnelMode} from '../../core/ui-reference/personnel-scenario.j
 import {ownedPersonnelScenarioBytes} from '../../adapters/playwright/personnel-joint-fixture.js';
 import {reviewedFixtureBytes} from '../../adapters/playwright/reviewed-dispatch-assets.js';
 import {withFixedDocument} from '../../adapters/playwright/synthetic-fixed-document.js';
-import {observeOwnedPersonnelMetrics} from '../../adapters/playwright/formal-ui-metrics.js';
+import {observeLiveUiSession} from '../../adapters/playwright/ui-live-session.js';
 import {consumeFormalUiPermit,verifyFormalUiSignatures,type UiAuthority,type UiRunScope,type UiSignatures} from './formal-ui-permit.js';
 
 const collected=new WeakSet<object>();
@@ -28,7 +28,7 @@ export async function collectFormalUiNative(input:FormalUiInputs,scope:UiRunScop
   if(Date.now()>=deadline)throw Error('formal-ui-permit-expired');
   const signal=AbortSignal.timeout(Math.max(1,deadline-Date.now()));
   const result=await withFixedDocument(bytes,signal,async(page,version,view,boundary)=>{
-    const metrics=await observeOwnedPersonnelMetrics(page,input,boundary);
+    const metrics=await observeLiveUiSession(page,signal,boundary,input);
     const render={...p.context.render,width:view.width,height:view.height,dpr:view.dpr,browser:'chromium-'+version};
     const observed=Buffer.from(canonicalJson({protocol:'ui-fidelity-observation/v1',runId:scope.runId,context:{...p.context,render},
       values:metrics.observed.map(({actualId,metric,actual})=>({actualId,metric,actual}))}));

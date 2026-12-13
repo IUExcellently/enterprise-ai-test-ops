@@ -22,3 +22,16 @@ describe('只读 API 证据逐步回查',()=>{
     expect(()=>verifyNativeApiObservations(bytes(value),runId,row)).toThrow();
   });
 });
+
+it('按独立目录约束回查二步合同，不信任证据自报的断言分母',()=>{
+  const approved={stepExpectations:[{id:'list',assertions:2},{id:'detail',assertions:3}],maxRequests:2};
+  const dynamic={...source,requestCount:2,steps:[
+    {step:'list',status:'Passed',assertions:2,passedAssertions:2},
+    {step:'detail',status:'Passed',assertions:3,passedAssertions:3},
+  ]};
+  const native={attempts:[{steps:dynamic.steps.map(s=>({id:s.step,status:s.status,assertions:[{passed:true}]}))}]} as unknown as Row;
+  expect(verifyNativeApiObservations(bytes(dynamic),runId,native,approved).requests).toBe(2);
+  expect(()=>verifyNativeApiObservations(bytes(dynamic),runId,native)).toThrow();
+  const changed={...dynamic,steps:[dynamic.steps[0],{...dynamic.steps[1],assertions:2,passedAssertions:2}]};
+  expect(()=>verifyNativeApiObservations(bytes(changed),runId,native,approved)).toThrow();
+});

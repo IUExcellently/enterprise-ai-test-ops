@@ -4,7 +4,7 @@ const reject = () => { throw new Error('只读合成夹具的登记行与操作�
 const key = (operation, argument) => JSON.stringify([operation, argument]);
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** 同一组预期断言可以对不同独立数据集运行；只有登记的有限输入才能取到响应。 */
-export async function runRegisteredFixtureRead(plan, catalog, rows) {
+export function compileRegisteredFixtureResponses(catalog, rows) {
     if (!Array.isArray(catalog) || !catalog.length || catalog.length > 32 ||
         !Array.isArray(rows) || !rows.length || rows.length > 256)
         return reject();
@@ -54,5 +54,9 @@ export async function runRegisteredFixtureRead(plan, catalog, rows) {
         if (args.length > 32 || args.some(arg => !responses.has(key(op.id, arg))))
             return reject();
     }
-    return runBoundReadWorkflow(plan, catalog, (operation, argument) => Promise.resolve(responses.get(key(operation, argument)) ?? reject()));
+    return (operation, argument) => structuredClone(responses.get(key(operation, argument)) ?? reject());
+}
+export async function runRegisteredFixtureRead(plan, catalog, rows) {
+    const respond = compileRegisteredFixtureResponses(catalog, rows);
+    return runBoundReadWorkflow(plan, catalog, (op, arg) => Promise.resolve(respond(op, arg)));
 }

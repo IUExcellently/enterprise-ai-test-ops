@@ -29,14 +29,19 @@ export async function startNativeApiLocalHost(options:{
       return readActualResult(result.dir,scope);
     },
   });
-  const endpoint=join(options.directory,'endpoint.json');
+  return publishApiRuntimeEndpoint(options.directory,service);
+}
+
+/** 本机信任活动只向消费者发布私有令牌；不添加审批和任务创建选项。 */
+export async function publishApiRuntimeEndpoint(directoryPath:string,service:Awaited<ReturnType<typeof startRegisteredLocalRuntime>>){
+  const endpoint=join(directoryPath,'endpoint.json');
   try{
     const file=openSync(endpoint,'wx',0o600);
     try{
       writeFileSync(file,JSON.stringify({version:1,socketPath:service.socketPath,taskId:service.taskId,token:service.token})+'\n');
       fsyncSync(file);
     }finally{closeSync(file);}
-    const directory=openSync(options.directory,'r');
+    const directory=openSync(directoryPath,'r');
     try{fsyncSync(directory);}finally{closeSync(directory);}
   }catch(e){await service.close();throw e;}
   return {endpoint,taskId:service.taskId,close:service.close};

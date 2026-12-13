@@ -4,8 +4,8 @@ import { csvCell } from '../../core/table-results/index.js';
 import { writeResultWorkbookSheets } from '../../core/table-results/xlsx.js';
 const escape = (s) => String(s).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
 /** 宿主从同一真实原生目录重新核验后才渲染；不接受消费端提交的 JSON 结果。 */
-export function renderNativeApiReports(directory, runId, caseId) {
-    const { assessment: a, row, evidence, requests, observations } = readNativeApiClosure(directory, runId, caseId);
+export function renderNativeApiReports(directory, runId, caseId, contract) {
+    const { assessment: a, row, evidence, requests, observations } = readNativeApiClosure(directory, runId, caseId, contract);
     const tables = [
         { name: '运行', rows: [['Run', '用例', '版本', '执行状态', '质量门禁', '实际请求数', '证据', '证据摘要', '候选缺陷'],
                 [runId, caseId, row.version, row.status, a.gate.outcome, requests, evidence.id, evidence.digest, a.candidates.map(c => c.id).join('；')]] },

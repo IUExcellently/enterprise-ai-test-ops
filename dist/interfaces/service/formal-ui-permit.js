@@ -18,7 +18,8 @@ export function inspectFormalUiComponents() {
         ? [readFileSync(chrome), readFileSync('/usr/bin/sandbox-exec')]
         : [Buffer.from('platform-without-browser-runtime:' + process.platform)];
     const components = [file('./formal-ui-permit.js'), file('./formal-ui-native.js'), file('./formal-ui-store.js'),
-        file('../../core/strict-evidence/index.js'), file('../../adapters/playwright/synthetic-fixed-document.js'), ...platform];
+        file('../../core/strict-evidence/index.js'), file('../../adapters/playwright/synthetic-fixed-document.js'),
+        file('../../adapters/playwright/ui-live-session.js'), ...platform];
     return { collectorDigest: hash(file('../../adapters/playwright/formal-ui-metrics.js')),
         executorDigest: hash(canonicalJson(components.map(hash))), evidencePolicyDigest: strictEvidenceDigest('formal-ui-numeric') };
 }
