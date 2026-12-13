@@ -77,7 +77,7 @@ export function verifyProjectScopeReview(prepared, receipt, trust, now) {
         bytes.toString('base64url') !== signature || !verify(null, Buffer.from(canonicalJson(signed)), trust.key, bytes))
         return reject();
     return { stage: 'D', scopeReview: 'verified', scopeDigest: signed.scopeDigest, reviewerId: signed.reviewerId,
-        receiptDigest: hash(r), executionAuthorization: 'not-granted', evidenceAuthorization: 'not-granted' };
+        receiptDigest: hash(r), expiresAtMs: signed.expiresAtMs, executionAuthorization: 'not-granted', evidenceAuthorization: 'not-granted' };
 }
 /** 仅交接已审核范围的更小子集。停止条件必须完全保留，脚本本身仍要独立审阅。 */
 export function bindProjectScopeHandoff(prepared, receipt, trust, plan, now) {

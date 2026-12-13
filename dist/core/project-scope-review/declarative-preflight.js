@@ -18,6 +18,18 @@ function list(v) { return Array.isArray(v) && v.length <= 64 ? v : fail('list');
 function identifier(v) { return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u.test(v) ? v : fail('identifier'); }
 function within(v, max) { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= max ? v : fail('budget'); }
 function hash(v) { return digestTableBytes(Buffer.from(canonicalJson(v))); }
+// 只表示本进程重算过，签署与一次性运行许可仍各自独立。
+const livePreflights = new WeakMap();
+export function isLiveDeclarativePreflight(value) {
+    if (!value || typeof value !== 'object' || !livePreflights.has(value))
+        return false;
+    try {
+        return livePreflights.get(value) === hash(value);
+    }
+    catch {
+        return false;
+    }
+}
 /** merge 仅允许调用方在同一进程通过原始资产、回执和独立链头重建；自报摘要不构成来源认证。 */
 export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actualPlan, expectedPlanDigest, merge, now) {
     const review = verifyProjectScopeReview(prepared, scopeReceipt, trust, now);
@@ -39,7 +51,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
         return fail('merge');
     const caseId = identifier(p.caseId), roleId = identifier(p.roleId), targetId = identifier(p.targetId), viewportId = identifier(p.viewportId);
     const draft = object(body.caseDraft);
-    if (p.version !== 1 || p.packetId !== prepared.packetDigest || p.packetId !== body.packetId || body.caseAssetId !== 'tc-' + caseId ||
+    if ((p.version !== 1 && p.version !== 2) || p.packetId !== prepared.packetDigest || p.packetId !== body.packetId || body.caseAssetId !== 'tc-' + caseId ||
         draft.id !== body.caseAssetId || typeof body.baseVersion !== 'number' || !Number.isSafeInteger(body.baseVersion) || body.baseVersion < 1 ||
         draft.version !== body.baseVersion + 1 || p.caseVersion !== draft.version)
         return fail('case');
@@ -53,13 +65,19 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
     const budget = within(p.maxOperations, scope.maxOperations);
     within(p.maxDurationMs, scope.maxDurationMs);
     const assertions = list(p.assertions), steps = list(draft.steps), bindings = list(body.bindings).map(b => object(b));
-    if (!steps.length || steps.length !== assertions.length || new Set(bindings.map(b => b.stepId)).size !== steps.length || steps.length > budget)
+    if (!steps.length || !assertions.length || assertions.length > budget ||
+        new Set(bindings.map(b => b.stepId)).size !== steps.length)
         return fail('coverage');
-    const visited = new Set();
-    for (const [i, s] of steps.entries()) {
-        const step = object(s), a = object(assertions[i], 'stepId kind locator expected'), id = identifier(a.stepId);
-        const bound = bindings.filter(b => b.stepId === id);
-        if (id !== step.id || visited.has(id) || !bound.length)
+    const visited = new Set(), assertionIds = new Set();
+    let previousIndex = -1;
+    for (const raw of assertions) {
+        const a = object(raw, p.version === 1 ? 'stepId kind locator expected' : 'id stepId kind label expected'), id = identifier(a.stepId);
+        const i = steps.findIndex(s => object(s).id === id);
+        if (i < 0 || i < previousIndex || (p.version === 1 && visited.has(id)))
+            return fail('coverage');
+        previousIndex = i;
+        const step = object(steps[i]), bound = bindings.filter(b => b.stepId === id);
+        if (!bound.length)
             return fail('coverage');
         visited.add(id);
         for (const b of bound) {
@@ -68,12 +86,31 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
                 o.roleId !== roleId || o.targetId !== targetId || o.viewportId !== viewportId)
                 return fail('binding');
         }
-        const l = object(a.locator, 'by value');
-        if (a.kind !== 'visible' || a.expected !== true || l.by !== 'test-id' || typeof l.value !== 'string' || !(/^[a-z][a-z0-9-]{0,63}$/u.test(l.value)))
-            return fail('assertion');
+        if (p.version === 1) {
+            const l = object(a.locator, 'by value');
+            if (a.kind !== 'visible' || a.expected !== true || l.by !== 'test-id' || typeof l.value !== 'string' || !(/^[a-z][a-z0-9-]{0,63}$/u.test(l.value)))
+                return fail('assertion');
+        }
+        else {
+            const aid = identifier(a.id);
+            if (assertionIds.has(aid) || (a.kind !== 'visible' && a.kind !== 'required') || typeof a.expected !== 'boolean' ||
+                typeof a.label !== 'string' || a.label.length < 1 || a.label.length > 80 || a.label !== a.label.trim() ||
+                !/^[\p{L}\p{N} ()_-]+$/u.test(a.label))
+                return fail('assertion');
+            assertionIds.add(aid);
+        }
     }
+    if (visited.size !== steps.length)
+        return fail('coverage');
     const binding = { scopeDigest: review.scopeDigest, scopeReceiptDigest: review.receiptDigest, packetId: prepared.packetDigest, mergeDigest, planDigest: expectedPlanDigest };
-    return { ...binding, preflightDigest: hash(binding), caseId, caseVersion: p.caseVersion, assertionCount: visited.size, stage: 'E-preflight-only',
+    const intent = p.version === 2 ? { planVersion: 2, targetId, roleId, viewportId, maxOperations: p.maxOperations,
+        maxDurationMs: p.maxDurationMs, stopConditions: scope.stopConditions, evidence: [],
+        scopeReviewerId: review.reviewerId, scopeReviewerKeyDigest: digestTableBytes(trust.key.export({ format: 'der', type: 'spki' })),
+        scopeExpiresAtMs: review.expiresAtMs } : {};
+    const result = { ...binding, ...intent, ...(p.version === 2 ? { verifiedAtMs: now } : {}), preflightDigest: hash({ ...binding, ...intent }), caseId,
+        caseVersion: p.caseVersion, assertionCount: assertions.length, stage: 'E-preflight-only',
         admission: 'review-required', businessAssertionEquivalence: 'requires-independent-review', locatorVerification: 'not-observed',
         independentStageEApproval: 'not-granted', executionAuthorization: 'not-granted', executionAuthorized: false, evidenceAuthorization: 'not-granted', networkRequests: 0, executed: false };
+    livePreflights.set(result, hash(result));
+    return result;
 }

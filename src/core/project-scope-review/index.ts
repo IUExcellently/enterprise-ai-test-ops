@@ -69,7 +69,7 @@ export function verifyProjectScopeReview(prepared:Prepared,receipt:Uint8Array,tr
   if(now<signed.issuedAtMs||now>=signed.expiresAtMs||canonicalJson(unsigned)!==canonicalJson(signed)||
     bytes.toString('base64url')!==signature||!verify(null,Buffer.from(canonicalJson(signed)),trust.key,bytes))return reject();
   return {stage:'D' as const,scopeReview:'verified' as const,scopeDigest:signed.scopeDigest,reviewerId:signed.reviewerId,
-    receiptDigest:hash(r),executionAuthorization:'not-granted' as const,evidenceAuthorization:'not-granted' as const};
+    receiptDigest:hash(r),expiresAtMs:signed.expiresAtMs,executionAuthorization:'not-granted' as const,evidenceAuthorization:'not-granted' as const};
 }
 
 /** 仅交接已审核范围的更小子集。停止条件必须完全保留，脚本本身仍要独立审阅。 */
