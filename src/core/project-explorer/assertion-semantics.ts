@@ -1,0 +1,79 @@
+import {createHash,createPublicKey,verify} from 'node:crypto';
+import {canonicalJson} from '../assets/digest.js';
+import {parseAssetBytes} from '../assets/parse.js';
+import {isRecomputedExpectationMerge,type mergeBusinessExpectations} from './expectation-merge.js';
+
+type Merge=ReturnType<typeof mergeBusinessExpectations>;
+type Obj=Record<string,unknown>;
+const fail=(why:string):never=>{throw Error('assertion-semantics-'+why);};
+const sha=(value:string|Uint8Array)=>'sha256:'+createHash('sha256').update(value).digest('hex');
+function obj(v:unknown,keys:string):Obj {
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join(' ')!==keys.split(' ').sort().join(' '))return fail('shape');
+  return v as Obj;
+}
+const id=(v:unknown)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
+const desc=(v:unknown,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\p{Cc}]/u.test(v);
+const produced=new WeakMap<object,string>();
+export function isVerifiedAssertionSemantics(value:unknown):boolean {
+  if(!value||typeof value!=='object'||!produced.has(value))return false;
+  try{return produced.get(value)===sha(canonicalJson(value));}catch{return false;}
+}
+
+/** 绑定原始计划字节及逐断言人工解释，绝不自行推定自然语言语义等价。 */
+export function prepareAssertionSemantics(merge:Merge,planBytes:Uint8Array,mapping:unknown,reviewerId:string,issuedAtMs:number,expiresAtMs:number,nonce:string){
+  if(!isRecomputedExpectationMerge(merge)||!id(reviewerId)||!Number.isSafeInteger(issuedAtMs)||issuedAtMs<0||
+    !Number.isSafeInteger(expiresAtMs)||expiresAtMs<=issuedAtMs||expiresAtMs-issuedAtMs>86400000||!/^[a-f0-9]{32}$/.test(nonce))return fail('context');
+  if(!(planBytes instanceof Uint8Array)||planBytes.length>65536)return fail('plan-budget');
+  const parsed=parseAssetBytes(planBytes,'plan.json','json');
+  if(!parsed.ok)return fail('plan-json');
+  const p=obj(parsed.value,'version packetId mergeDigest caseId caseVersion roleId targetId viewportId maxDurationMs maxOperations evidence stopConditions assertions');
+  if(p.version!==2||p.packetId!==merge.packetId||p.mergeDigest!==merge.mergeDigest||!id(p.caseId)||'tc-'+String(p.caseId)!==merge.caseAssetId||
+    p.caseVersion!==merge.caseDraft.version||p.roleId!==merge.roleId||p.targetId!==merge.targetId||p.viewportId!==merge.viewportId||
+    !Array.isArray(p.assertions)||p.assertions.length===0||p.assertions.length>128)return fail('plan-context');
+  const items=new Map<string,Obj>();
+  for(const raw of p.assertions){
+    const a=obj(raw,'id stepId kind label expected');
+    if(!id(a.id)||!id(a.stepId)||!['visible','required'].includes(String(a.kind))||!desc(a.label,120)||typeof a.expected!=='boolean'||items.has(String(a.id)))return fail('plan-assertion');
+    items.set(String(a.id),a);
+  }
+  const m=obj(mapping,'version steps');
+  if(m.version!==1||!Array.isArray(m.steps)||m.steps.length!==merge.bindings.length)return fail('mapping');
+  const seen=new Set<string>(),used=new Set<string>();
+  let allMapped=merge.missingStepIds.length===0;
+  const steps=m.steps.map((row:unknown)=>{
+    const s=obj(row,'stepId expectationId assertions uncovered');
+    const b=merge.bindings.find(x=>x.stepId===s.stepId&&x.expectationId===s.expectationId);
+    if(!b||seen.has(b.expectationId)||!Array.isArray(s.uncovered)||s.uncovered.length>32||s.uncovered.some(x=>!desc(x,256))||
+      !Array.isArray(s.assertions)||s.assertions.length>128||(!s.assertions.length&&!s.uncovered.length))return fail('step');
+    seen.add(b.expectationId);
+    if(s.uncovered.length)allMapped=false;
+    const group=new Set<string>();
+    const assertions=s.assertions.map((rawAssertion:unknown)=>{
+      const a=obj(rawAssertion,'id kind label expected rationale'),plan=items.get(String(a.id));
+      if(!plan||group.has(String(a.id))||plan.stepId!==b.stepId||plan.kind!==a.kind||plan.label!==a.label||plan.expected!==a.expected||!desc(a.rationale,512))return fail('assertion-mismatch');
+      group.add(String(a.id));used.add(String(a.id));return {...plan,rationale:a.rationale};
+    });
+    return {stepId:b.stepId,stepAction:b.stepAction,expectationId:b.expectationId,expectationAssetDigest:b.expectationAssetDigest,
+      revision:b.revision,headDigest:b.headDigest,expected:b.expected,assertions,uncovered:s.uncovered.map((x:unknown)=>String(x))};
+  });
+  if(used.size!==items.size)return fail('orphan');
+  const message={kind:'assertion-semantics-review-v1',reviewerId,issuedAtMs,expiresAtMs,nonce,mergeDigest:merge.mergeDigest,
+    packetId:merge.packetId,baseCaseDigest:merge.baseCaseDigest,caseId:merge.caseAssetId,caseVersion:merge.caseDraft.version,
+    roleId:merge.roleId,targetId:merge.targetId,viewportId:merge.viewportId,planDigest:sha(planBytes),steps,missingStepIds:[...merge.missingStepIds],allMapped};
+  return {message,signingBytesBase64:Buffer.from(canonicalJson(message)).toString('base64')};
+}
+export function verifyAssertionSemantics(merge:Merge,planBytes:Uint8Array,mapping:unknown,receipt:unknown,trust:{reviewerId:string;publicKeyPem:string},now:number){
+  if(!isRecomputedExpectationMerge(merge)||merge.verifiedAtMs!==now||!Number.isSafeInteger(now))return fail('fresh-merge');
+  const r=obj(receipt,'kind reviewerId issuedAtMs expiresAtMs nonce mergeDigest packetId baseCaseDigest caseId caseVersion roleId targetId viewportId planDigest steps missingStepIds allMapped signature');
+  if(typeof r.issuedAtMs!=='number'||typeof r.expiresAtMs!=='number'||typeof r.nonce!=='string'||now<r.issuedAtMs||now>=r.expiresAtMs||
+    typeof r.signature!=='string'||!/^[A-Za-z0-9_-]{86}$/.test(r.signature))return fail('time-signature');
+  const {message}=prepareAssertionSemantics(merge,planBytes,mapping,trust.reviewerId,r.issuedAtMs,r.expiresAtMs,r.nonce);
+  const {signature,...signed}=r;
+  const key=createPublicKey(trust.publicKeyPem);
+  const fingerprint=sha(key.export({format:'der',type:'spki'}));
+  if(key.asymmetricKeyType!=='ed25519'||merge.bindings.some(b=>b.keyFingerprint===fingerprint||b.reviewerId===trust.reviewerId)||
+    canonicalJson(message)!==canonicalJson(signed)||!verify(null,Buffer.from(canonicalJson(message)),key,Buffer.from(signature,'base64url')))return fail('signature');
+  const result={...message,reviewerKeyDigest:fingerprint,semanticsDigest:sha(canonicalJson({message,fingerprint})),verifiedAtMs:now,
+    executionAuthorization:'not-granted',evidenceAuthorization:'not-granted',productionTrustEstablished:false,executed:0,passed:0};
+  produced.set(result,sha(canonicalJson(result)));return result;
+}
