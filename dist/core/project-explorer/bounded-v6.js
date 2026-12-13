@@ -18,8 +18,11 @@ export function parseBoundedV6(plan, ids, catalog) {
     for (const value of aa) {
         const a = obj(value), c = capability(a.label), i = ids.indexOf(String(a.stepId));
         if (!exact(a, ['id', 'stepId', 'label', 'kind', 'expected']) || !id(a.id) || names.has(a.id) || !id(a.stepId) || i < 0 || i < last ||
-            typeof a.expected !== 'boolean' || !(['visible', 'enabled', 'required'].includes(String(a.kind)) ||
-            (a.kind === 'checked' && c.kind === 'checkbox') || (a.kind === 'readonly' && c.kind === 'text')))
+            !((typeof a.expected === 'boolean' && (['visible', 'enabled', 'required'].includes(String(a.kind)) ||
+                (a.kind === 'checked' && c.kind === 'checkbox') || (a.kind === 'readonly' && c.kind === 'text'))) ||
+                (a.kind === 'input-text' && c.kind === 'text' && typeof a.expected === 'string' && c.tokens.includes(a.expected)) ||
+                (a.kind === 'item-count' && c.kind === 'list' && typeof a.expected === 'number' && Number.isSafeInteger(a.expected) && a.expected >= 0 && a.expected <= c.items.length) ||
+                (a.kind === 'ordered-items' && c.kind === 'list' && Array.isArray(a.expected) && a.expected.length <= c.items.length && new Set(a.expected).size === a.expected.length && a.expected.every((v) => typeof v === 'string' && c.items.includes(v)))))
             return reject('assertion');
         const key = JSON.stringify([a.stepId, a.label, a.kind]);
         if (predicates.has(key))
@@ -67,6 +70,7 @@ export function parseBoundedV6(plan, ids, catalog) {
 /** 固定第一方准入清单；计划内不能声明数据来源、目标或注入新的可执行能力。 */
 const profiles = {
     'synthetic-training-session': { '参加方式': { kind: 'select', options: ['远程', '到场'] }, '座位号': { kind: 'text', tokens: [] } },
+    'synthetic-personnel-search': { '人员查询': { kind: 'text', tokens: ['', '合成甲', '无匹配'] }, '查询结果': { kind: 'list', items: ['合成甲', '合成乙', '合成丙'] } },
     'synthetic-room-booking': { '需要设备': { kind: 'checkbox' }, '设备说明': { kind: 'text', tokens: ['', '投影'] } }
 };
 export function parseReviewedV6(plan, ids) {

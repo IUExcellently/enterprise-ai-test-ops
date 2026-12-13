@@ -27,7 +27,7 @@ import {
 } from './lib/install-harness.mjs';
 
 /** 仅明确允许公共 Playwright 子路径声明；其它 TypeScript 源码不发布。 */
-const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts', 'types/ui-fidelity.d.ts']);
+const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts', 'types/ui-fidelity.d.ts', 'types/reviewed-host.d.ts']);
 /** 安装目录中不应出现的内容。 */
 const FORBIDDEN_IN_INSTALL = [/^openspec\//, /^examples\//, /^scripts\//, /^src\//, /^docs\//, /\.test\.[cm]?[jt]s$/, /__fixtures__/, /\.ts$/, /\.map$/];
 /** 随包分发的 Schema 文件。 */
@@ -42,6 +42,7 @@ const REQUIRED_IN_INSTALL = [
   'dist/interfaces/cli/task-snapshot.js',
   'dist/interfaces/cli/reviewed-batch.js',
   'dist/interfaces/cli/ui-fidelity-lab.js',
+  'dist/interfaces/cli/joint-report.js',
   'dist/interfaces/service/reviewed-batch-service.js',
   'dist/core/assets/validate.js',
   'dist/adapters/playwright/ui-occlusion.js',
@@ -343,6 +344,11 @@ function main() {
       assert(batchCli.status===0 && batchCli.stdout.includes('断开不得重发提交'), '实际安装的受控批次命令不可用');
       const fidelityCli = run(cmd, ['ui-fidelity-lab','--help'], {cwd:consumer,env});
       assert(fidelityCli.status===0 && fidelityCli.stdout.includes('内置离线合成'), '实际安装的高保真工程命令不可用');
+      const jointCli = run(cmd, ['joint-report','--help'], {cwd:consumer,env});
+      assert(jointCli.status===0 && jointCli.stdout.includes('不授予或重算任何门禁'), '实装联合报告命令不可用');
+      const reviewedHost = run(process.execPath, ['--input-type=module', '-e',
+        "import {readReviewedBatchHandoff,startReviewedForegroundHost} from 'ai-testops/reviewed-host'; if ([readReviewedBatchHandoff,startReviewedForegroundHost].some(x=>typeof x!=='function')) process.exit(1);"], {cwd:packageDir,env});
+      assert(reviewedHost.status===0, '安装后无法导入受信前台宿主 SDK');
       const explorerName='testops-project-explorer';
       for(const m of ['explorer-lab-broker.js','explorer-lab-client.js'])
         assert(existsSync(join(packageDir,'dist','interfaces','mcp',m)),'独立合成服务或客户端未进入实际安装包');

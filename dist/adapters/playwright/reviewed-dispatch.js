@@ -22,7 +22,7 @@ function planFor(approval, raw) {
         return bad('plan-bytes');
     // 上游已针对相同原始字节重验完整协议，此处再次收窄到执行器实际可以安全派发的一种夹具。
     const p = JSON.parse(Buffer.from(raw).toString('utf8'));
-    if (![3, 4, 5, 6].includes(p.version) || !(p.version === 6 ? (p.targetId === 'synthetic-room-booking' || p.targetId === courseTarget) : p.version === 5 ? p.targetId === personnelTarget : p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
+    if (![3, 4, 5, 6].includes(p.version) || !(p.version === 6 ? (p.targetId === 'synthetic-room-booking' || p.targetId === personnelTarget || p.targetId === courseTarget) : p.version === 5 ? p.targetId === personnelTarget : p.targetId === oldTarget || p.version === 4 && p.targetId === courseTarget) || p.roleId !== 'synthetic-guest' || p.viewportId !== 'desktop-1280x720' ||
         !isValidAssetId('TestCase', 'tc-' + p.caseId) || !Number.isSafeInteger(p.caseVersion) || p.caseVersion < 1 ||
         !Array.isArray(p.evidence) || p.evidence.length !== 1 || p.evidence[0] !== 'structured-observation' ||
         !Number.isSafeInteger(p.maxDurationMs) || p.maxDurationMs < 1 || p.maxDurationMs > 90000 || !Number.isSafeInteger(p.maxOperations) ||
@@ -201,9 +201,11 @@ export async function runReviewedSyntheticDispatch(input) {
                         const t = page.getByLabel(a.label, { exact: true });
                         if (await t.count() !== 1)
                             return bad('field');
-                        const actual = a.kind === 'visible' ? await t.isVisible() : a.kind === 'enabled' ? await t.isEnabled() : a.kind === 'checked' ? await t.isChecked({ timeout: remaining() }) :
+                        const actual = a.kind === 'input-text' ? await t.inputValue({ timeout: remaining() }) : a.kind === 'item-count' ? await t.getByRole('listitem').count() : a.kind === 'ordered-items' ? await t.getByRole('listitem').allTextContents() : a.kind === 'visible' ? await t.isVisible() : a.kind === 'enabled' ? await t.isEnabled() : a.kind === 'checked' ? await t.isChecked({ timeout: remaining() }) :
                             await t.getAttribute(a.kind === 'required' ? 'required' : 'readonly', { timeout: remaining() }) !== null;
-                        assertions.push({ ...a, actual, passed: actual === a.expected, observedAt: new Date().toISOString() });
+                        if (!validAssertionValue(a.kind, actual))
+                            return bad('observation-domain');
+                        assertions.push({ ...a, actual, passed: sameAssertionValue(actual, a.expected), observedAt: new Date().toISOString() });
                     }
                     continue;
                 }

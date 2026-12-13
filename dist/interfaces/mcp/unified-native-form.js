@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { readWidgetInventory } from '../../adapters/playwright/explorer-widget-inventory.js';
 import { inspectNativeControls } from '../../adapters/playwright/explorer-native-controls.js';
-import { bookingFormBytes, nativePolicies } from '../../adapters/playwright/explorer-native-fixtures.js';
+import { accessFormBytes, bookingFormBytes, nativePolicies } from '../../adapters/playwright/explorer-native-fixtures.js';
 import { withFixedDocument } from '../../adapters/playwright/synthetic-fixed-document.js';
 import { workorderBytes } from './unified-explorer-workorder.js';
 import { createUnifiedSession } from './unified-explorer-session.js';
@@ -8,12 +9,12 @@ const key = (s) => createHash('sha256').update(JSON.stringify([s.fields, s.candi
 export function createNativeFormSession(target) {
     return createUnifiedSession({ observe: 'observe_candidates', choose: 'choose_candidate', fields: ['candidateId'], tickets: f => f.candidates, run: async (signal, advance) => {
             const bounded = AbortSignal.any([signal, AbortSignal.timeout(45000)]), sessionId = randomUUID();
-            return withFixedDocument(target === 'booking-form' ? bookingFormBytes() : workorderBytes(), bounded, async (page, _v, _p, boundary) => {
+            return withFixedDocument(target === 'access-form' ? accessFormBytes() : target === 'booking-form' ? bookingFormBytes() : workorderBytes(), bounded, async (page, _v, _p, boundary) => {
                 for (let generation = 0; generation <= 8; generation++) {
                     boundary();
                     const s = await inspectNativeControls(page, nativePolicies[target]), stateId = key(s), observationId = randomUUID(), remaining = 8 - generation;
                     const candidates = (remaining ? s.candidates : []).map(c => ({ controlId: c.controlId, action: c.action, label: c.label, candidateId: randomUUID(), sessionId, targetId: target, stateId, observationId, generation, remaining, authorization: 'fixed-synthetic-only', risk: 'bounded-local' }));
-                    const chosen = await advance({ target, stateId, observationId, generation, remaining, formal: false, networkRequests: 0, observation: { fields: s.fields }, candidates }, bounded);
+                    const chosen = await advance({ target, stateId, observationId, generation, remaining, formal: false, networkRequests: 0, observation: { fields: s.fields, widgets: await readWidgetInventory(page) }, candidates }, bounded);
                     if (!remaining)
                         return;
                     const i = candidates.findIndex(c => c.candidateId === chosen?.candidateId);

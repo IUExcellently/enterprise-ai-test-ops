@@ -17,7 +17,7 @@ function identity(reviewerId:string){
 }
 const nonce=()=>randomBytes(16).toString('hex');
 /** 仅用于本机合成工程验收；业务规则来自显式设计，不从观察值学习正确答案。 */
-export function buildReviewedPersonnel(checkpoint:BlackboxCheckpoint,graphId:string,executorDigest:string,now=Date.now(),caseId='personnel-search',sourceArtifactId=graphId){
+export function buildReviewedPersonnel(checkpoint:BlackboxCheckpoint,graphId:string,executorDigest:string,now=Date.now(),caseId='personnel-search',sourceArtifactId=graphId,version:5|6=5){
   resumeBlackboxGraph(checkpoint,graphId);
   const targetId='synthetic-personnel-search',roleId='synthetic-guest',viewportId='desktop-1280x720';
   const steps=[
@@ -59,7 +59,7 @@ export function buildReviewedPersonnel(checkpoint:BlackboxCheckpoint,graphId:str
     {id:s.id+'-order',stepId:s.id,kind:'ordered-items' as const,label:'查询结果',expected:s.items}
   ]);
   const budget=steps.length+assertions.length;
-  const plan={version:5,packetId:packet.id,caseId,caseVersion:merge.caseDraft.version,mergeDigest:merge.mergeDigest,roleId,targetId,viewportId,
+  const plan={version,packetId:packet.id,caseId,caseVersion:merge.caseDraft.version,mergeDigest:merge.mergeDigest,roleId,targetId,viewportId,
     maxOperations:budget,maxDurationMs:90000,evidence:['structured-observation'],stopConditions:['before-write'],
     operations:steps.map(s=>({stepId:s.id,kind:s.kind,label:'人员查询',fromText:s.fromText,text:s.text})),assertions};
   const planBytes=Buffer.from(JSON.stringify(plan)),map={version:1,steps:merge.bindings.map(bound=>({stepId:bound.stepId,expectationId:bound.expectationId,

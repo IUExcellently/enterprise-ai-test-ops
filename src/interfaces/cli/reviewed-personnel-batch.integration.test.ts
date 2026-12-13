@@ -21,7 +21,8 @@ import {assembleReviewedDispatchRun} from './reviewed-dispatch-run.js';
 import {prepareReviewedDispatchBatch,type DispatchBatch} from './reviewed-dispatch-batch.js';
 
 const exec=promisify(execFile),bin=process.env.TESTOPS_REVIEWED_RUNTIME_BIN??fileURLToPath(new URL('../../../bin/testops.js',import.meta.url));
-const enabled=process.platform==='darwin'&&process.env.TESTOPS_REVIEWED_PERSONNEL_PROBE==='1';
+const version=process.env.TESTOPS_REVIEWED_PERSONNEL_V6_PROBE==='1'?6:5;
+const enabled=process.platform==='darwin'&&(version===6||process.env.TESTOPS_REVIEWED_PERSONNEL_PROBE==='1');
 function freeze(path:string){
   return readdirSync(path,{recursive:true,withFileTypes:true}).filter(e=>e.isFile()).map(e=>{
     const file=join(e.parentPath,e.name);return [file.slice(path.length+1),createHash('sha256').update(readFileSync(file)).digest('hex')];
@@ -33,8 +34,8 @@ function signer(reviewerId:string){
     sign:(material:{signingBytesBase64:string})=>sign(null,Buffer.from(material.signingBytesBase64,'base64'),privateKey).toString('base64url')};
 }
 
-it.skipIf(!enabled)('同一真实探索来源、同一已审资产和 V5 原字节走三个独立已安装消费者合成批次',async()=>{
-  const dir=realpathSync(mkdtempSync('/private/tmp/testops-v5-'));
+it.skipIf(!enabled)(`同一真实探索来源、同一已审资产和 V${version} 原字节走三个独立消费者合成批次`,async()=>{
+  const dir=realpathSync(mkdtempSync(`/private/tmp/testops-v${version}-`));
   const keep=process.env.TESTOPS_REVIEWED_PERSONNEL_KEEP==='1';
   let verified=false;
   try{
@@ -50,8 +51,8 @@ it.skipIf(!enabled)('同一真实探索来源、同一已审资产和 V5 原字�
     const modes=['normal','fault','recovery'] as const;
     const components=await Promise.all(modes.map(mode=>inspectReviewedDispatchExecutor(mode,personnelTarget)));
     // 审批密钥由独立的工程测试角色临时生成，不是用户或生产审批凭据。
-    const draft=buildReviewedPersonnel(graph.checkpoint,graph.digest,components[0]!.executorDigest,Date.now(),'personnel-search',artifactId);
-    const {planBytes,merge}=draft,gateId='gate-reviewed-v5';
+    const draft=buildReviewedPersonnel(graph.checkpoint,graph.digest,components[0]!.executorDigest,Date.now(),'personnel-search',artifactId,version);
+    const {planBytes,merge}=draft,gateId=`gate-reviewed-v${version}`;
     const timestamp=new Date(draft.now).toISOString();
     const review={status:'approved',approval:{by:{type:'human',id:'personnel-fixture-asset-review'},at:timestamp,scope:'single'}};
     const write=<T extends {id:string}>(a:T)=>writeFileSync(join(assetsDirectory,a.id+'.json'),JSON.stringify(a)+'\n',{mode:0o600,flag:'wx'});
@@ -76,7 +77,7 @@ it.skipIf(!enabled)('同一真实探索来源、同一已审资产和 V5 原字�
       const now=Date.now(),window={issuedAtMs:now,expiresAtMs:approval.expiresAtMs,nonce:randomBytes(16).toString('hex')};
       const runtime={approval,planBytes,spec,trust:runSigner.trust,window,
         signature:runSigner.sign(prepareSyntheticDispatchPermit(approval,planBytes,spec,runSigner.trust,window,now))};
-      const batch:DispatchBatch={batchId:'v5-personnel-'+mode,deadlineMs:approval.expiresAtMs,maxCases:1,maxUnits:12,
+      const batch:DispatchBatch={batchId:`v${version}-personnel-`+mode,deadlineMs:approval.expiresAtMs,maxCases:1,maxUnits:12,
         entries:[{input,runtime,dependsOn:[]}]};
       const signature=batchSigner.sign(prepareReviewedDispatchBatch(batch,ledgerRoot,batchSigner.trust));
       const received=await startReviewedBatchService({directory,batch,ledgerRoot,signature,trust:batchSigner.trust});

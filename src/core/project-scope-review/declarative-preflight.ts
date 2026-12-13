@@ -85,7 +85,7 @@ export function inspectDeclarativePreflight(prepared:ReturnType<typeof preparePr
       if(a.kind!=='visible'||a.expected!==true||l.by!=='test-id'||typeof l.value!=='string'||!(/^[a-z][a-z0-9-]{0,63}$/u.test(l.value)))return fail('assertion');
     }else{
       const aid=identifier(a.id);
-      if(assertionIds.has(aid)||(version===5?!validAssertionValue(a.kind,a.expected):!acceptsBooleanPredicate(p.version,a.kind)||typeof a.expected!=='boolean')||
+      if(assertionIds.has(aid)||((version===5||version===6)?!validAssertionValue(a.kind,a.expected):!acceptsBooleanPredicate(p.version,a.kind)||typeof a.expected!=='boolean')||
         typeof a.label!=='string'||a.label.length<1||a.label.length>80||a.label!==a.label.trim()||
         !/^[\p{L}\p{N} ()_-]+$/u.test(a.label))return fail('assertion');
       assertionIds.add(aid);

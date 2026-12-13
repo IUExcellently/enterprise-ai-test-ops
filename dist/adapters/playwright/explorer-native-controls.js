@@ -14,6 +14,8 @@ export async function inspectNativeControls(page, policy) {
             const opts = Array.from(e.options ?? []);
             return { name: (name ?? '').trim(), kind: kind ?? 'unknown', required: !!e.required, disabled: !!e.disabled, readOnly: !!e.readOnly,
                 min: e.getAttribute('min'), max: e.getAttribute('max'), maxLength: e.getAttribute('maxlength'),
+                formName: e.form?.getAttribute('aria-label') ?? null, placeholder: e.getAttribute('placeholder'), minLength: e.getAttribute('minlength'), pattern: e.getAttribute('pattern'),
+                selectedOptions: opts.filter(o => o.selected).map(o => o.label), focused: e.ownerDocument?.activeElement === el, validationSource: e.validity ? 'native-html' : null,
                 checked: kind === 'radio' || kind === 'checkbox' ? !!e.checked : null, open: tag === 'summary' ? !!e.parentElement?.open : null,
                 valid: e.validity?.valid ?? null, missing: e.validity?.valueMissing ?? null, options: opts.filter(o => !o.disabled).map(o => o.label),
                 current: tag === 'select' ? opts.filter(o => o.selected).map(o => o.label).join(',') : e.value ?? '' };
@@ -38,10 +40,17 @@ export async function inspectNativeControls(page, policy) {
         else if (f.kind === 'select')
             for (const v of f.options.filter(x => permitted.includes(x) && x !== current))
                 add('select-option', f.name + '：' + v, v);
-        else if (['text', 'textarea', 'number'].includes(f.kind)) {
+        else if (f.kind === 'multiselect') {
+            if (f.selectedOptions.every(v => permitted.includes(v)))
+                for (const v of f.options.filter(v => permitted.includes(v)))
+                    add('toggle-option', (f.selectedOptions.includes(v) ? '移除' : '添加') + f.name + '：' + v, v);
+        }
+        else if (['text', 'search', 'textarea', 'number', 'date'].includes(f.kind)) {
             for (const v of permitted)
-                if (v !== current && v.length <= 32 && (f.maxLength === null || v.length <= Number(f.maxLength)))
+                if (v !== current && (f.kind !== 'date' || (/^\d{4}-\d{2}-\d{2}$/u.test(v) && (!f.min || v >= f.min) && (!f.max || v <= f.max))) && v.length <= 32 && (f.maxLength === null || v.length <= Number(f.maxLength)))
                     add('fill-approved', f.name + '：' + v, v);
+            if (f.kind === 'search' && permitted.length)
+                add(f.focused ? 'blur' : 'focus', (f.focused ? '移出' : '聚焦') + f.name);
             if (current && permitted.includes(current))
                 add('clear', '清空' + f.name);
         }
@@ -66,6 +75,17 @@ export async function inspectNativeControls(page, policy) {
                     break;
                 case 'select-option':
                     await l.selectOption({ label: c.value });
+                    break;
+                case 'toggle-option': {
+                    const values = e.meta.selectedOptions.includes(c.value) ? e.meta.selectedOptions.filter(v => v !== c.value) : [...e.meta.selectedOptions, c.value];
+                    await l.selectOption(values.map(label => ({ label })));
+                    break;
+                }
+                case 'focus':
+                    await l.focus();
+                    break;
+                case 'blur':
+                    await l.blur();
                     break;
                 case 'fill-approved':
                     await l.fill(c.value);

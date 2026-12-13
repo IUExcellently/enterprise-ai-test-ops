@@ -1,9 +1,10 @@
+import {createNavigationSession} from './unified-semantic-navigation.js';
 import {createNativeFormSession} from './unified-native-form.js';
 import {createWorkorderSession} from './unified-explorer-workorder.js';
 import {randomUUID} from 'node:crypto';
 import {createPersonnelSession} from './explorer-personnel-session.js';
 import {createBoundedSession} from './explorer-bounded-session.js';
-const targets=['personnel','delivery','course','workorder','workorder-form','booking-form'] as const;
+const targets=['personnel','delivery','course','workorder','workorder-form','booking-form','semantic-menu','semantic-tree','access-form'] as const;
 type Target=typeof targets[number];
 export const unifiedTools=[
   {name:'read_checkpoint',description:'读取本次观察状态路径；不含操作凭据，不授予恢复执行权限。',inputSchema:{type:'object',properties:{},additionalProperties:false}},
@@ -14,6 +15,7 @@ export function createUnifiedTools(){
   let target:Target|undefined,session:ReturnType<typeof createPersonnelSession>|ReturnType<typeof createBoundedSession>|undefined,closed=false,busy=false;
   let workorder:ReturnType<typeof createWorkorderSession>|undefined;
   let native:ReturnType<typeof createNativeFormSession>|undefined;
+  let nav:ReturnType<typeof createNavigationSession>|undefined;
   const grants=new Map<string,object>();
   const history:{observationId:string;stateId:string;generation:number}[]=[];
   const edges:{from:string;to:string;fromState:string;toState:string;action:string;relation?:string}[]=[];
@@ -28,25 +30,32 @@ export function createUnifiedTools(){
         if(!chosen||prev.generation+1!==frame.generation)throw Error('lab-transition-missing');
         const {action}=chosen;
         for(const [candidateId,known] of actions)if(candidateId!==id)unexplored.push(known);
-        edges.push({from:prev.observationId,to:frame.observationId,fromState:prev.stateId,toState:frame.stateId,action,...(action==='open-detail'?{relation:'into-detail'}:action==='close-detail'?{relation:'back-to-parent'}:{})});
+        edges.push({from:prev.observationId,to:frame.observationId,fromState:prev.stateId,toState:frame.stateId,action,...(action==='open-detail'?{relation:'into-detail'}:action==='close-detail'||action==='collapse-menu'?{relation:'back-to-parent'}:action==='expand-menu'?{relation:'into-menu'}:action==='switch-tab'?{relation:'sibling-tab'}:{})});
       }
       history.push({observationId:frame.observationId,stateId:frame.stateId,generation:frame.generation});
     }
     actions=new Map(frame.candidates.map(c=>[c.candidateId,{observationId:frame.observationId,controlId:c.controlId,action:c.action,label:c.label}]));
     return {...frame,transitions:edges.map(e=>({...e}))};
   }
-  const close=()=>{closed=true;grants.clear();session?.close();workorder?.close();native?.close();};
+  const close=()=>{closed=true;grants.clear();session?.close();workorder?.close();native?.close();nav?.close();};
   async function call(name:unknown,args:unknown){
     if(closed||busy)throw Error('lab-session-unavailable');
     if(name==='read_checkpoint'){
       if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length||!history.length)throw Error('lab-checkpoint-unavailable');
-      return {version:1,target,states:history.map(x=>({...x})),transitions:edges.map(x=>({...x})),unexplored:[...unexplored,...actions.values()].map(x=>({...x})),authorization:'not-inherited',formal:false};
+      return {version:1,target,states:history.map(x=>({...x})),transitions:edges.map(x=>({...x})),unexplored:[...unexplored,...actions.values()].map(x=>({...x})),uniqueStateCount:new Set(history.map(x=>x.stateId)).size,authorization:'not-inherited',formal:false};
     }
     if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==1)throw Error('lab-invalid-arguments');
     busy=true;
     try{
       const requested=name==='observe_candidates'&&'target' in args?args.target:target;
-      if(requested==='booking-form'||requested==='workorder-form'){
+      if(requested==='semantic-menu'||requested==='semantic-tree'){
+        if(target&&requested!==target)throw Error('lab-target-mismatch');
+        if(name==='observe_candidates'&&(!('target' in args)||args.target!==requested))throw Error('lab-target-mismatch');
+        target=requested;nav??=createNavigationSession(requested);
+        const f=await nav.call(name,name==='observe_candidates'?{}:args);
+        return remember(f,'candidateId' in args?args.candidateId:undefined);
+      }
+      if(requested==='access-form'||requested==='booking-form'||requested==='workorder-form'){
         if(name==='observe_candidates'&&(!('target' in args)||args.target!==requested))throw Error('lab-target-mismatch');
         if(target&&requested!==target)throw Error('lab-target-mismatch');
         target=requested;native??=createNativeFormSession(requested);

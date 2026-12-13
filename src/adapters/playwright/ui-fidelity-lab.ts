@@ -6,8 +6,8 @@ import type {UiFidelityReference,FidelityObservation,FidelityMetric} from '../..
 import {withFixedDocument} from './synthetic-fixed-document.js';
 
 type Mode='normal'|'fault'|'recovery';
-type Viewport='desktop'|'mobile';
-const sizes={desktop:{width:1440,height:900},mobile:{width:390,height:844}};
+type Viewport='desktop'|'tablet'|'mobile';
+const sizes={desktop:{width:1440,height:900},tablet:{width:768,height:1024},mobile:{width:390,height:844}};
 const ids=['stage','panel','caption','action','navigation','search','form','list'] as const;
 const hash=(v:Buffer)=>'sha256:'+createHash('sha256').update(v).digest('hex');
 const css='*{box-sizing:border-box}html{color-scheme:light;font:16px/24px Arial,sans-serif}body{margin:0}main{padding:32px;display:grid;gap:16px}section{display:flex;gap:12px;align-items:center;padding:12px 16px;border:1px solid #aab;border-radius:8px;background:#fff}h2{margin:0;font:600 18px/24px Arial,sans-serif}button{margin-left:auto;font:600 16px/24px Arial,sans-serif;color:#fff;background:#2356ab;padding:8px 16px;border:1px solid #124;border-radius:6px}@media(max-width:600px){main{padding:12px}section{gap:8px}}';
@@ -25,14 +25,15 @@ type Clip={x:number;y:number;width:number;height:number};
 type Raster={data:Buffer;width:number;height:number};
 const loader=createRequire(import.meta.url);
 async function read(side:'reference'|'actual',bytes:Buffer,v:Viewport,signal:AbortSignal,pixels:boolean,approvedClip?:Clip){
-  check(v==='desktop'||v==='mobile');
+  check(v==='desktop'||v==='tablet'||v==='mobile');
   return withFixedDocument(bytes,signal,async(page,browser,_initial,boundary)=>{
     await page.setViewportSize(sizes[v]);await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});boundary();
     const snapshot=await page.evaluate(({side,ids})=>{
       const w=globalThis as unknown as {innerWidth:number;innerHeight:number;devicePixelRatio:number;scrollX:number;scrollY:number;visualViewport:{scale:number};matchMedia:(q:string)=>{matches:boolean};getComputedStyle:(e:ElementView)=>Style;document:{documentElement:{lang:string;scrollWidth:number};querySelectorAll:(s:string)=>ElementView[];elementFromPoint:(x:number,y:number)=>ElementView|null}};
       const values:{actualId:string;metric:FidelityMetric;actual:string|number|boolean}[]=[];
       for(const id of ids){
-        const matches=w.document.querySelectorAll('[data-'+side+'="'+id+'"]');
+        const selectors={stage:'main',panel:'form section',caption:'form section h2',action:'form section button[type="button"]',navigation:'nav',search:'[role="search"]',form:'form',list:'main ul'};
+        const matches=w.document.querySelectorAll(selectors[id]);
         if(matches.length!==1){if(side==='reference')throw Error('参考映射非唯一');continue;}
         const e=matches[0]!,r=e.getBoundingClientRect(),s=w.getComputedStyle(e),style=(k:string)=>s.getPropertyValue(k);
         const add=(metric:FidelityMetric,actual:string|number|boolean)=>values.push({actualId:id,metric,actual});
@@ -43,7 +44,7 @@ async function read(side:'reference'|'actual',bytes:Buffer,v:Viewport,signal:Abo
         for(const key of ['display','font-family','color'] as const)add(key,style(key));
         add('font-weight',Number(style('font-weight')));add('background',style('background-color'));add('shadow',style('box-shadow'));add('alignment',style('align-items'));
         add('visibility',r.width>0&&r.height>0&&style('visibility')==='visible'&&style('display')!=='none');
-        if(id==='stage'){add('overflow',Math.max(0,w.document.documentElement.scrollWidth-w.innerWidth));add('breakpoint',w.matchMedia('(max-width:600px)').matches?'narrow':'wide');}
+        if(id==='stage'){add('overflow',Math.max(0,w.document.documentElement.scrollWidth-w.innerWidth));add('breakpoint',w.matchMedia('(max-width:600px)').matches?'narrow':w.matchMedia('(max-width:1024px)').matches?'tablet':'wide');}
         if(id==='caption')add('truncation',e.scrollWidth>e.clientWidth&&['hidden','clip'].includes(style('overflow-x')));
         if(id==='action'){
           const left=Math.max(0,r.x),top=Math.max(0,r.y),right=Math.min(w.innerWidth,r.x+r.width),bottom=Math.min(w.innerHeight,r.y+r.height);
@@ -94,11 +95,14 @@ export async function captureUiFidelityLab(mode:Mode,viewport:Viewport,runId:str
     if(options.expectedReferenceDigest!==undefined)check(options.expectedReferenceDigest===digestUiFidelityReference(ref.reference,ref.original));
     const r=await read('actual',actual[mode],viewport,signal,options.pixels===true,ref.clip);
     try{
-      let pixelSummary:{component:string;clip:Clip;expectedDigest:string;actualDigest:string;different:number}|undefined;
+      let pixelSummary:{component:string;clip:Clip;expectedDigest:string;actualDigest:string;different:number;differenceBounds:Clip|null}|undefined;
       if(ref.raster&&r.raster&&ref.clip){
         const a=ref.raster.data,b=r.raster.data;check(a.length===b.length);let different=0;
-        for(let i=0;i<a.length;i+=4)if(a.readUInt32BE(i)!==b.readUInt32BE(i))different++;
-        pixelSummary={component:'action',clip:ref.clip,expectedDigest:hash(a),actualDigest:hash(b),different};
+        let minX=ref.clip.width,minY=ref.clip.height,maxX=-1,maxY=-1;
+        for(let i=0;i<a.length;i+=4){if(a.readUInt32BE(i)===b.readUInt32BE(i))continue;different++;const x=(i/4)%ref.clip.width,y=Math.floor(i/4/ref.clip.width);minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+        // 差异矩形使用裁剪区域内的局部 CSS 像素坐标；一致时无差异区域。
+        const differenceBounds=different?{x:minX,y:minY,width:maxX-minX+1,height:maxY-minY+1}:null;
+        pixelSummary={component:'action',clip:ref.clip,expectedDigest:hash(a),actualDigest:hash(b),different,differenceBounds};
         r.values.push({actualId:'action',metric:'pixel-difference',actual:different});
       }
       const observation:FidelityObservation={protocol:'ui-fidelity-observation/v1',runId,context:r.context,values:r.values};
@@ -106,4 +110,27 @@ export async function captureUiFidelityLab(mode:Mode,viewport:Viewport,runId:str
       return {reference:ref.reference,original:ref.original,observation,observationBytes:Buffer.from(canonicalJson(observation)),actualSourceDigest:hash(actual[mode]),diagnostics,networkRequests:0 as const,pixelSummary};
     }finally{r.raster?.data.fill(0);}
   }finally{ref.raster?.data.fill(0);}
+}
+
+/** 只渲染严格清单编译出的惰性文档；来源固定为原始清单，产物摘要绑定到版本。 */
+export async function captureStaticUiContentReference(bytes:Buffer,viewport:Viewport,signal=AbortSignal.timeout(20000)){
+  check(Object.hasOwn(sizes,viewport));
+  const {compileStaticUiContent}=await import('../../core/ui-reference/static-content.js');
+  const original=Buffer.from(bytes),draft=compileStaticUiContent(original),size=sizes[viewport];
+  return withFixedDocument(draft.document,signal,async(page,browser,_initial,boundary)=>{
+    await page.setViewportSize(size);await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});
+    const snap=await page.evaluate(()=>{
+      const w=globalThis as unknown as {innerWidth:number;innerHeight:number;devicePixelRatio:number;scrollX:number;scrollY:number;visualViewport:{scale:number};getComputedStyle:(e:ElementView)=>Style;document:{documentElement:{lang:string};querySelectorAll:(s:string)=>ArrayLike<ElementView&{getAttribute:(k:string)=>string|null}>}};
+      const nodes=Array.from(w.document.querySelectorAll('[data-component]')).map(e=>{
+        const r=e.getBoundingClientRect(),s=w.getComputedStyle(e);
+        return {id:e.getAttribute('data-component'),x:r.x,y:r.y,width:r.width,height:r.height,color:s.getPropertyValue('color'),display:s.getPropertyValue('display')};
+      });
+      return {nodes,width:w.innerWidth,height:w.innerHeight,dpr:w.devicePixelRatio,scale:w.visualViewport.scale,language:w.document.documentElement.lang,scrollX:w.scrollX,scrollY:w.scrollY};
+    });
+    boundary();check(snap.width===size.width&&snap.height===size.height&&snap.dpr===1&&snap.scale===1&&snap.nodes.length===draft.componentIds.length);
+    const reference:UiFidelityReference={protocol:'ui-fidelity-reference/v1',id:'static-content-'+viewport,revision:draft.documentDigest,kind:'static-document',sourceId:'static-ui-content-v1',sourceDigest:draft.originalDigest,context:{render:{...size,dpr:snap.dpr,language:snap.language,state:'ready',browser,dataRevision:draft.originalDigest,fontRevision:'browser-default',motion:'reduce',scrollX:snap.scrollX,scrollY:snap.scrollY},theme:'light',scale:snap.scale,page:'static-content',scenario:'ready'},targets:snap.nodes.map((n,i)=>{
+      check(n.id&&n.id===draft.componentIds[i]);return {component:n.id,actualId:n.id,mapping:'unmapped',rules:(['x','y','width','height','color','display'] as const).map(metric=>({metric,expected:n[metric],tolerance:0,severity:'major'}))};
+    })};
+    return {reference,original,documentDigest:draft.documentDigest,referenceDigest:digestUiFidelityReference(reference,original),status:'draft' as const,networkRequests:0 as const};
+  });
 }

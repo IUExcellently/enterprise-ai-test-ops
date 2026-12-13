@@ -109,7 +109,7 @@ export function inspectDeclarativePreflight(prepared, scopeReceipt, trust, actua
         }
         else {
             const aid = identifier(a.id);
-            if (assertionIds.has(aid) || (version === 5 ? !validAssertionValue(a.kind, a.expected) : !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean') ||
+            if (assertionIds.has(aid) || ((version === 5 || version === 6) ? !validAssertionValue(a.kind, a.expected) : !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean') ||
                 typeof a.label !== 'string' || a.label.length < 1 || a.label.length > 80 || a.label !== a.label.trim() ||
                 !/^[\p{L}\p{N} ()_-]+$/u.test(a.label))
                 return fail('assertion');

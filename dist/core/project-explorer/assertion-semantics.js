@@ -46,7 +46,7 @@ export function prepareAssertionSemantics(merge, planBytes, mapping, reviewerId,
     const items = new Map();
     for (const raw of p.assertions) {
         const a = obj(raw, 'id stepId kind label expected');
-        if (!id(a.id) || !id(a.stepId) || (version === 5 ? !validAssertionValue(a.kind, a.expected) : !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean') || !desc(a.label, 120) || items.has(String(a.id)))
+        if (!id(a.id) || !id(a.stepId) || ((version === 5 || version === 6) ? !validAssertionValue(a.kind, a.expected) : !acceptsBooleanPredicate(p.version, a.kind) || typeof a.expected !== 'boolean') || !desc(a.label, 120) || items.has(String(a.id)))
             return fail('plan-assertion');
         items.set(String(a.id), a);
     }

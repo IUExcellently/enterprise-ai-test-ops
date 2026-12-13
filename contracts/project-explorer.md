@@ -206,3 +206,12 @@ testops reviewed-batch-report ./approved-result.json --digest '<独立核实的�
 V6 声明式操作只接受流经独立 B/D/E 审核、且处于内置能力表的原生控件、测试值、前置状态和必要断言。当前课程和会议室预约复用同一受信处理器。历史人员 V5 审批保留原协议，不能通过改写版本或换目标迁移许可。
 
 `testops reviewed-batch host-preflight <私有托管配置> <独立给定摘要>` 只读核对。实际前台托管 SDK 仍需由可信适配者传入独立审核链重建的进程内对象；没有消费者注册入口。人工报告命令 `reviewed-batch reconciliation-report <定位文件> <批次公钥> <补登公钥>` 仅重验已经签署的补登，不触发执行。
+
+### 三类视口、受信托管和联合报告
+
+- 工程 UI 增加 `tablet`（768×1024），和 `desktop`（1440×900）、`mobile`（390×844）均记录实际 CSS 尺寸。像素只在适用授权下使用 `--pixels`；报告仅保留差异数、裁剪内边界和摘要，不留图片或差异图。新的映射及上下文须重新核准。
+- `ui-fidelity-lab static-draft <无脚本清单.json> <视口> --digest <独立 sha256:摘要>` 把有限组件清单编译为惰性文档，再在独立禁 IP 浏览器读取真实布局。它不是任意 HTML/CSS/JS 工程加载器，不接受外部图片、字体或脚本。结果只是未映射草案。
+- `ui-fidelity-lab figma-draft … --context <本地渲染上下文.json>` 可把有限可比较设计属性转成同一参考契约的草案。未解析变量、未知坐标关系、图像和无可比规则节点不强行转成精确 CSS。
+- `ai-testops/reviewed-host` 提供可信宿主前台 SDK、私有消费者、配置快照选取和只读交接，不能从普通 JSON 恢复已消耗或未批准的运行。需要独立批准链重建的活对象。 `reviewed-batch handoff-report <定位文件> <批次公钥> [补登公钥]` 只读呈现已有原报告和可信补登记；无需、也不允许重放。
+
+`joint-report prepare <业务批次快照> <UI工程报告> --native-digest <摘要> --ui-digest <摘要> --reviewer <独立审核人>` 生成严格固定两个输入的待签原文。 `render` 使用相同输入，加 `--public-key <独立公钥> --signature <Base64>` 和输出格式，验证后只读生成 JSON、HTML、CSV 或 XLSX。公开显示既有业务门禁、独立 UI 工程差异与候选缺陷；不证明同一目标、同一 Run，不产生联合正式门禁或执行授权。

@@ -172,3 +172,7 @@
 ### 7bf610b 之后：通用控件、V6 与实装高保真工程报告
 
 详见 [通用控件和 UI 工程验证](alpha5-ui-fidelity-checkpoint.md)。下一轮仍由用户安排。建议先把已验证的结构化观测接正式 UI 审批和证据规范，再评估跨 UID 托管；真实业务域名、真实 OAuth 和活动 Chrome 强杀保持独立外验。
+
+### f3acc8f 之后：四主线通用 Web、HTTP 隔离与 UI 联合呈现
+
+详见 [18 项交付对照和实证](alpha5-web-integration-checkpoint.md)。Node 自有端口隔离与 Chrome 直连、UI 联读与正式门禁均分开，不自动续接。

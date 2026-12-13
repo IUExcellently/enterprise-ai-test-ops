@@ -123,10 +123,12 @@ testops table-core-preflight ./input.json --json
 
 ## 项目探索与黑盒待审（Alpha.5 开发）
 
-`testops ui-fidelity-lab` 可在固定离线 Chrome 采集与比较已独立签审的合成 UI 参考，输出双视口工程差异、候选缺陷和 JSON、HTML、CSV、XLSX；默认不截图，不写正式门禁。课程和预约的 V6 声明式能力及只读托管/对账入口见[随包契约](contracts/project-explorer.md)。
+`testops ui-fidelity-lab` 可在固定离线 Chrome 采集与比较已独立签审的合成 UI 参考，输出 PC、平板和移动三种 CSS 视口的工程差异、候选缺陷和 JSON、HTML、CSV、XLSX；默认不截图，不写正式门禁。课程和预约的 V6 声明式能力及只读托管/对账入口见[随包契约](contracts/project-explorer.md)。
 
 由受信托管方以前台方式预注册固定合成任务后，安装包消费者可用 `testops reviewed-runtime health|submit|status <托管方提供的私有接入凭据.json>` 查询与提交。普通 CLI 不启动服务、不创建审批身份、不装后台服务，只支持同机同 UID 工程合成环境。若提交结果未知，不重发；由操作者独立核对原生 Run、许可账本和受理记录。
 
+
+可用 `testops joint-report` 独立签署两个既有报告的联合查看；不生成联合正式门禁。需验证自有回环时用 `project-explore owned-http-lab --synthetic-only`；不接受真实网址。
 
 受信托管方登记并启动固定合成批次后，安装用户可用 `testops reviewed-batch health|submit|status|report <私有接入凭据.json>` 查询、提交一次并报告。新 V5 人员搜索以实际输入文本、结果数量、有序名单分别断言，沿用原生证据与门禁。提交断开不重试；消费者不能注册任务或提供目标。见[随包契约](contracts/project-explorer.md)。
 

@@ -29,3 +29,9 @@ it('拒绝摘要、版本、节点身份和类型漂移，不把混合字体字�
   const badStyle={version:'v3',nodes:{'1:2':{document:{id:'1:2',type:'TEXT',style:{fontSize:'mixed'}}}}};
   expect(()=>read(badStyle)).toThrow();
 });
+it('离线节点转同一参考草案，不擅自映射或应用设计画布绝对坐标、未解析变量',async()=>{
+  const {prepareOfflineFigmaReference}=await import('./figma-offline.js');
+  const bytes=Buffer.from(JSON.stringify(doc)),pin=read(doc).source;
+  const r=prepareOfflineFigmaReference(bytes,pin,{render:{browser:'synthetic',width:768,height:1024,dpr:1,language:'zh-CN',state:'ready',dataRevision:'v3',fontRevision:'unverified',motion:'reduce',scrollX:0,scrollY:0},page:'sample',scale:1,theme:'light',scenario:'ready'});
+  expect(r.state).toBe('draft');expect(r.reference.targets.every(x=>x.mapping==='unmapped')).toBe(true);expect(r.excluded).toContain('1:2/paddingLeft');expect(r.reference.targets[0]?.rules.map(x=>x.metric)).toEqual(['padding-right']);expect(r.omitted.length).toBe(2);
+});

@@ -45,6 +45,7 @@ const HELP_TEXT = (ctx) => [
     '  gate <run-dir> [--json]     对运行快照执行质量门禁',
     '  report <run-dir> [--format json|markdown|html|junit]   生成测试报告',
     '  task-snapshot prepare|resume [--json]   建立或只读恢复待审核任务',
+    '  joint-report            独立核对业务与 UI 工程报告，不改变正式门禁',
     '  ui-fidelity-lab         固定离线合成 UI 高保真工程测试',
     '  reviewed-runtime        查询或提交托管方已登记的本机合成任务',
     '  reviewed-batch           查询或提交托管方已登记的本机合成批次',
@@ -101,6 +102,8 @@ export function runCli(argv, ctx, io, signal) {
         return runEvidenceRetention(argv.slice(1), io);
     if (argv[0] === 'task-snapshot')
         return runTaskSnapshot(argv.slice(1), io);
+    if (argv[0] === 'joint-report')
+        return import('./joint-report.js').then(m => m.runJointReport(argv.slice(1), io));
     if (argv[0] === 'ui-fidelity-lab')
         return import('./ui-fidelity-lab.js').then(m => m.runUiFidelityLab(argv.slice(1), io, signal));
     if (argv[0] === 'reviewed-runtime')

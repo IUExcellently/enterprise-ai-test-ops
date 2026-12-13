@@ -7,9 +7,10 @@ import {setTimeout} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {expect,it} from 'vitest';
 import {canonicalJson} from '../../core/assets/index.js';
+import {runReviewedBatchHandoff} from '../cli/reviewed-batch-handoff.js';
 import {runReviewedReconciliationReport} from '../cli/reviewed-reconciliation-report.js';
 import {callReviewedBatchService} from './reviewed-batch-service.js';
-import {inspectReviewedBatchRecovery,readReviewedReconciliationReport,recordReviewedBatchRecovery} from './reviewed-batch-reconciliation.js';
+import {readReviewedBatchHandoff,inspectReviewedBatchRecovery,readReviewedReconciliationReport,recordReviewedBatchRecovery} from './reviewed-batch-reconciliation.js';
 
 const enabled=process.platform==='darwin'&&process.env.TESTOPS_REVIEWED_KILL_PROBE==='1';
 it.skipIf(!enabled)('专用子进程六处真实强杀，不杀活动浏览器；已完成结果人工补登一次，未知绝不派发',async()=>{
@@ -41,11 +42,17 @@ it.skipIf(!enabled)('专用子进程六处真实强杀，不杀活动浏览器�
       expect(before.state).toBe(({ready:'not-accepted-here',accepted:'batch-accepted-case-not-reserved',spent:'spent-dispatch-unconfirmed',dispatch:'dispatched-outcome-unknown',native:'native-complete-unreconciled',settled:'native-complete-service-settled'} as Record<string,string>)[phase]);
       expect(before.replayAllowed).toBe(false);expect(before.notice.workerExited).toBe(true);
       const k=generateKeyPairSync('ed25519'),review={trust:{reviewerId:'separate-reconciliation',publicKeyPem:k.publicKey.export({format:'pem',type:'spki'}).toString()},signature:sign(null,Buffer.from(canonicalJson(before.notice)),k.privateKey).toString('base64url')};
+      const initial=await readReviewedBatchHandoff(input);
+      expect(initial.rows).toHaveLength(1);expect(initial.rows[0]?.source).toBe(phase==='settled'?'original-service':'pending');
+      expect(initial.originalReport!==null).toBe(phase==='settled');
       if(phase==='native'){
         expect((await recordReviewedBatchRecovery(input,review)).state).toBe('native-complete-manually-reconciled');
         expect((await inspectReviewedBatchRecovery(input)).state).toBe('manual-marker-present');
         expect(await readReviewedReconciliationReport(input,review.trust)).toMatchObject({state:'native-complete-manually-reconciled',
           batchId:input.batchId,runId:input.runId,outcome:before.notice.outcome,ledgerHead:expectedHead,batchGateUpdated:false,replayAllowed:false});
+        const handoff=await readReviewedBatchHandoff(input,review.trust);
+        expect(handoff).toMatchObject({originalReport:null,batchGateUpdated:false,replayAllowed:false,rows:[{source:'independent-manual',outcome:before.notice.outcome}]});
+        expect((await readReviewedBatchHandoff(input)).rows[0]?.source).toBe('pending');
         const {trust,...locator}=input,files=['locator.json','batch.pub','repair.pub'].map(f=>join(dir,f));
         const contents=[JSON.stringify({version:1,...locator,batchReviewerId:trust.reviewerId,repairReviewerId:review.trust.reviewerId}),trust.publicKeyPem,review.trust.publicKeyPem];
         for(const [i,f] of files.entries())writeFileSync(f,contents[i]!,{flag:'wx',mode:0o600});
@@ -53,6 +60,9 @@ it.skipIf(!enabled)('专用子进程六处真实强杀，不杀活动浏览器�
         expect(await runReviewedReconciliationReport(files,io)).toBe(0);
         expect(JSON.parse(stdout)).toEqual(await readReviewedReconciliationReport(input,review.trust));expect(stderr).toBe('');
         expect(await runReviewedReconciliationReport([files[0]!,files[1]!,files[1]!],io)).toBe(1);
+        const handoffLocator=join(dir,'handoff-locator.json');
+        writeFileSync(handoffLocator,JSON.stringify({version:1,directory:input.directory,ledgerRoot:input.ledgerRoot,batchId:input.batchId,expectedHead,batchReviewerId:trust.reviewerId,repairReviewerId:review.trust.reviewerId}),{flag:'wx',mode:0o600});
+        stdout='';expect(await runReviewedBatchHandoff([handoffLocator,files[1]!,files[2]!],io)).toBe(0);expect(JSON.parse(stdout)).toEqual(handoff);
         await expect(readReviewedReconciliationReport(input,{...review.trust,publicKeyPem:opts.trust.publicKeyPem})).rejects.toThrow();
       }
       await expect(recordReviewedBatchRecovery(input,review)).rejects.toThrow();

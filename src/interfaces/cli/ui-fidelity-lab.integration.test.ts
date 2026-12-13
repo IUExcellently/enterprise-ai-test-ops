@@ -12,7 +12,7 @@ const enabled=process.platform==='darwin'&&process.env.TESTOPS_UI_FIDELITY_PROBE
 const allowPixels=process.env.TESTOPS_UI_FIDELITY_PIXELS==='1';
 const exec=promisify(execFile),bin=process.env.TESTOPS_UI_FIDELITY_BIN??fileURLToPath(new URL('../../../bin/testops.js',import.meta.url));
 const sha=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
-it.skipIf(!enabled)('安装入口使用独立签署参考，PC 和移动宽度真实通过/检出/恢复，保留故障文件',async()=>{
+it.skipIf(!enabled)('安装入口使用独立签署参考，PC、平板和移动宽度真实通过/检出/恢复，保留故障文件',async()=>{
   const dir=mkdtempSync('/private/tmp/testops-ui-fidelity-'),keep=process.env.TESTOPS_UI_FIDELITY_KEEP==='1';
   let success=false;
   try{
@@ -22,7 +22,7 @@ it.skipIf(!enabled)('安装入口使用独立签署参考，PC 和移动宽度�
     const call=async(args:string[])=>exec(process.execPath,[bin,'ui-fidelity-lab',...args],{timeout:55000,maxBuffer:2**20});
     const pixels=allowPixels?['--pixels']:[];
     const receipts:Record<string,{file:string;digest:string;width:number;height:number;undefinedOrPixel:unknown;differences:number;candidates:number;status:string;diagnostics:unknown}>={};
-    for(const v of ['desktop','mobile'] as const){
+    for(const v of ['desktop','tablet','mobile'] as const){
       const draft=await call(['prepare',v,'--reviewer',reviewer,...pixels]);
       const prepared=JSON.parse(draft.stdout) as {state:string;referenceDigest:string;signingBytesBase64:string};
       expect(prepared.state).toBe('draft');
@@ -40,7 +40,7 @@ it.skipIf(!enabled)('安装入口使用独立签署参考，PC 和移动宽度�
         expect(report).toMatchObject({mode:m,viewport:v,formalGate:false,nativeRunStore:false,comparison:{
           referenceDigest:prepared.referenceDigest,referenceReview:'approved',status:m==='fault'?'failed':'passed'}});
         const view=report.context as {render:{width:number;height:number;dpr:number;browser:string}};
-        expect(view.render).toMatchObject(v==='desktop'?{width:1440,height:900,dpr:1}:{width:390,height:844,dpr:1});
+        expect(view.render).toMatchObject(v==='desktop'?{width:1440,height:900,dpr:1}:v==='tablet'?{width:768,height:1024,dpr:1}:{width:390,height:844,dpr:1});
         const different=report.comparison.findings.filter(x=>x.outcome==='different');
         if(m==='fault'){
           expect(different.map(x=>x.metric)).toContain('padding-left');
@@ -70,6 +70,12 @@ it.skipIf(!enabled)('安装入口使用独立签署参考，PC 和移动宽度�
       expect(readFileSync(join(dir,v+'-fault.json'))).toEqual(badBefore);
     }
     expect(readdirSync(dir).some(x=>/\.(png|jpg|webp)$/u.test(x))).toBe(false);
+    const source=Buffer.from(JSON.stringify({format:'static-ui-content/v1',components:[{id:'overview',role:'heading',text:'合成参考'},{id:'submit',role:'button',text:'确认'}]}));
+    const local=join(dir,'safe-reference-source.json');
+    writeFileSync(local,source,{mode:0o600,flag:'wx'});
+    const draft=JSON.parse((await call(['static-draft',local,'tablet','--digest','sha256:'+sha(source)])).stdout) as unknown;
+    expect(draft).toMatchObject({status:'draft',networkRequests:0,formalGate:false,reference:{targets:[{mapping:'unmapped'},{mapping:'unmapped'}]}});
+    await expect(call(['static-draft',local,'tablet','--digest','sha256:'+'0'.repeat(64)])).rejects.toMatchObject({code:1});
     const wrong=join(dir,'wrong.json');
     await expect(call(['compare','normal','mobile','--approval',join(dir,'desktop-approval.json'),'--public-key',pub,'--out',wrong])).rejects.toMatchObject({code:1});
     expect(readdirSync(dir)).not.toContain('wrong.json');

@@ -6,7 +6,7 @@ import type {compareUiFidelity} from './fidelity.js';
 type Comparison=ReturnType<typeof compareUiFidelity>;
 export type LabFormat='json'|'html'|'csv'|'xlsx';
 export type LabReportInput={
-  mode:'normal'|'fault'|'recovery'; viewport:'desktop'|'mobile';
+  mode:'normal'|'fault'|'recovery'; viewport:'desktop'|'tablet'|'mobile';
   observationSessionId:string; actualSourceDigest:string; comparison:Comparison;
   context:unknown; diagnostics:unknown; observation:unknown; pixel?:unknown;
 };

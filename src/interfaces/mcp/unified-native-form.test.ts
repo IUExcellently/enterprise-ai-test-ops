@@ -30,3 +30,20 @@ chrome.each([
     expect(JSON.stringify(cp)).not.toMatch(/candidateId|ticket/u);
   }finally{s.close();}
 },30000);
+chrome('排期字段按许可选择日期和多选，并核验焦点、必填及选中关系',async()=>{
+  const s=createUnifiedTools();
+  const frame=(f:Awaited<ReturnType<typeof s.call>>)=>{if(!('candidates' in f)||!f.observation||!('fields' in f.observation))throw Error('fields-required');return {...f,fields:f.observation.fields};};
+  try{
+    let f=frame(await s.call('observe_candidates',{target:'access-form'}));
+    for(const [label,name,want] of [
+      ['生效日期：2026-06-10','生效日期',{valid:true,formName:'合成排期',validationSource:'native-html'}],
+      ['添加适用时段：上午','适用时段',{selectedOptions:['上午']}],['添加适用时段：下午','适用时段',{selectedOptions:['上午','下午']}],
+      ['移除适用时段：上午','适用时段',{selectedOptions:['下午']}],['聚焦主题','主题',{focused:true}],['移出主题','主题',{focused:false}],
+      ['主题：合成搜索','主题',{valid:true,placeholder:'合成主题'}],
+    ] as const){
+      const c=f.candidates.find(x=>x.label===label);expect(c).toBeDefined();
+      f=frame(await s.call('choose_candidate',{candidateId:c!.candidateId}));
+      expect(f.fields.find(x=>x.name===name)).toMatchObject(want);
+    }
+  }finally{s.close();}
+},30000);

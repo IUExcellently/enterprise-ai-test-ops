@@ -39,7 +39,7 @@ export function prepareAssertionSemantics(merge:Merge,planBytes:Uint8Array,mappi
   const items=new Map<string,Obj>();
   for(const raw of p.assertions){
     const a=obj(raw,'id stepId kind label expected');
-    if(!id(a.id)||!id(a.stepId)||(version===5?!validAssertionValue(a.kind,a.expected):!acceptsBooleanPredicate(p.version,a.kind)||typeof a.expected!=='boolean')||!desc(a.label,120)||items.has(String(a.id)))return fail('plan-assertion');
+    if(!id(a.id)||!id(a.stepId)||((version===5||version===6)?!validAssertionValue(a.kind,a.expected):!acceptsBooleanPredicate(p.version,a.kind)||typeof a.expected!=='boolean')||!desc(a.label,120)||items.has(String(a.id)))return fail('plan-assertion');
     items.set(String(a.id),a);
   }
   const m=obj(mapping,'version steps');

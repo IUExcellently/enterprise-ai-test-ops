@@ -24,3 +24,13 @@ it('明确输入白名单、有序状态、断言覆盖与版本隔离',()=>{
   expect(()=>parseReviewedV6({...p,assertions:[assertion]},['one','two'])).toThrow();
   expect(()=>parseReviewedV6({...p,version:5},['one','two'])).toThrow();
 });
+
+it('V6 人员检索仅接受绑定到真实控件的已登记文本、行数和有序项',()=>{
+  const op={kind:'fill-approved',stepId:'one',label:'人员查询',fromText:'',text:'合成甲'};
+  const mk=(kind:string,label:string,expected:unknown)=>({kind,label,expected,id:kind,stepId:'one'});
+  const a=[mk('input-text','人员查询','合成甲'),mk('item-count','查询结果',1),mk('ordered-items','查询结果',['合成甲'])];
+  const p={...plan,targetId:'synthetic-personnel-search',operations:[op],assertions:a};
+  expect(parseReviewedV6(p,['one'])).toEqual([op]);
+  for(const rejected of [mk('ordered-items','查询结果',['合成甲','合成甲']),mk('item-count','查询结果',4),mk('input-text','查询结果','合成甲'),mk('ordered-items','查询结果',['页面任意文本'])])
+    expect(()=>parseReviewedV6({...p,assertions:[rejected]},['one'])).toThrow();
+});

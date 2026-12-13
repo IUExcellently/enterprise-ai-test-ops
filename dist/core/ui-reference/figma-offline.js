@@ -1,3 +1,4 @@
+import { digestUiFidelityReference } from './fidelity.js';
 import { createHash } from 'node:crypto';
 import { parseAssetBytes } from '../assets/index.js';
 const knownTypes = new Set(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'GROUP', 'TEXT', 'RECTANGLE']);
@@ -75,4 +76,38 @@ export function prepareOfflineFigmaNodes(bytes, pin) {
     return { version: 1, state: 'draft', source: { ...pin, kind: 'figma' }, nodes, omitted,
         networkRequests: 0, referenceApproved: false, mappingApproved: false,
         unresolved: ['bound-variables', 'design-to-browser-coordinate-space', 'rendered-fonts', 'image-export', 'compound-paint', 'component-properties'] };
+}
+/** 仅把已有离线节点中能解释的度量装入同一参考契约；坐标系、变量和 DOM 映射不作推断。 */
+export function prepareOfflineFigmaReference(bytes, pin, context) {
+    const draft = prepareOfflineFigmaNodes(bytes, pin);
+    const targets = [];
+    const excluded = [];
+    for (const n of draft.nodes) {
+        const rules = [];
+        const add = (metric, v, field) => {
+            if (v === undefined)
+                return;
+            if (n.boundFields.includes(field)) {
+                excluded.push(n.nodeId + '/' + field);
+                return;
+            }
+            rules.push({ metric, expected: v, tolerance: 0, severity: 'major' });
+        };
+        // 未知缩放、变换或裁切时绝不把画布绝对位置当作浏览器坐标。
+        add('font-size', n.typography.fontSize, 'fontSize');
+        add('line-height', n.typography.lineHeightPx, 'lineHeightPx');
+        add('font-weight', n.typography.fontWeight, 'fontWeight');
+        for (const [k, m] of [['paddingLeft', 'padding-left'], ['paddingRight', 'padding-right'], ['paddingTop', 'padding-top'], ['paddingBottom', 'padding-bottom']])
+            add(m, n.dimensions[k], k);
+        if (!rules.length) {
+            excluded.push(n.nodeId + '/no-comparable-rule');
+            continue;
+        }
+        targets.push({ component: n.nodeId, actualId: 'unmapped-' + n.nodeId, mapping: 'unmapped', rules });
+    }
+    if (!targets.length)
+        return bad();
+    const original = Buffer.from(bytes);
+    const reference = { protocol: 'ui-fidelity-reference/v1', id: 'offline-figma-' + pin.nodeId, revision: pin.revision, kind: 'figma', sourceId: pin.fileKey + '/' + pin.nodeId, sourceDigest: pin.sourceDigest, context, targets };
+    return { reference, original, referenceDigest: digestUiFidelityReference(reference, original), state: 'draft', omitted: draft.omitted, excluded, unresolved: draft.unresolved, networkRequests: 0 };
 }

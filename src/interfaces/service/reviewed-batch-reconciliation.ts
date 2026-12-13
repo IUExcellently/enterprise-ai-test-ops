@@ -85,10 +85,14 @@ export async function inspectReviewedBatchRecovery(o:Input){
     const report=validateReviewedBatchReport(read(join(directory,'report.json'),2**20));
     if(!snapshot||!accepted||canonicalJson(settled)!==canonicalJson({...registration,head,reportDigest:encodeReviewedBatchReport(report).digest})||
       report.batchId!==batchId||report.ledgerHead!==head)return deny();
+    if(canonicalJson(report.cases.map(q=>q.caseId))!==canonicalJson([...message.rows.map(q=>q.id),...(message.excluded??[]).map(q=>q.id)])||
+      (message.excluded??[]).some(pin=>{const q=report.cases.find(c=>c.caseId===pin.id);
+        return !q||q.reason!=='explicit-excluded'||q.assetDigest!==pin.digest||q.caseVersion!==pin.version;}))return deny();
     const c=report.cases.find(x=>x.caseId===row.id);
     if(!c||c.planDigest!==row.expected.planDigest||c.caseVersion!==row.expected.casePin.version||
       (c.runId!==null&&(!receipt||!finish||c.runId!==runId||c.caseGate!==receipt.gate||c.evidenceId!==receipt.evidenceId||c.evidenceDigest!==receipt.evidenceDigest))||
       (c.runId===null&&receipt))return deny();
+    if(receipt&&canonicalJson(c.assertions.map(q=>({id:q.id,stepId:q.stepId,kind:q.kind,expected:q.expected,actual:q.actual,passed:q.passed,observedAt:q.observedAt})))!==canonicalJson(receipt.assertions))return deny();
     if(receipt)return {state:'native-complete-service-settled',notice,noticeDigest:hash(notice),replayAllowed:false as const};
   }
   const stamped=read(join(directory,'reconciled-'+runId+'.json'));
@@ -126,4 +130,30 @@ export async function readReviewedReconciliationReport(o:Input,repairTrust:Trust
   return {version:1,state:'native-complete-manually-reconciled' as const,batchId:r.batchId,runId:r.runId,
     nativeDigest:r.nativeDigest,outcome:r.outcome,ledgerHead:r.head,noticeDigest:result.noticeDigest,
     reviewerId:repairTrust.reviewerId,batchGateUpdated:false,replayAllowed:false};
+}
+
+/** 完整批次交接报表：行集合来自原签名胶囊，逐行核对原账本与证据。人工结论单列，不得重算原门禁。 */
+export async function readReviewedBatchHandoff(o:Omit<Input,'runId'>,repairTrust?:Trust){
+  for(const p of [o.directory,o.ledgerRoot]){const st=lstatSync(p);if(!st.isDirectory()||realpathSync.native(p)!==p||st.uid!==process.getuid?.()||(st.mode&0o777)!==0o700)return deny();}
+  const capsule=read(join(o.directory,'recovery.json'),512*1024);
+  if(!capsule||typeof capsule.signature!=='string')return deny();
+  const m=capsule.message as Message;
+  signed(capsule.signature,o.trust,Buffer.from(canonicalJson(m)));
+  if(!Array.isArray(m.rows)||!m.rows.length||m.rows.length>16)return deny();
+  const rows=[];
+  for(const row of m.rows){
+    const input={...o,runId:row.expected.runId};
+    const probe=await inspectReviewedBatchRecovery(input);
+    const manual=probe.state==='manual-marker-present'&&repairTrust?await readReviewedReconciliationReport(input,repairTrust):null;
+    const original=probe.state==='native-complete-service-settled';
+    rows.push({caseId:row.id,runId:input.runId,state:manual?.state??probe.state,
+      source:manual?'independent-manual':original?'original-service':'pending',
+      outcome:manual?.outcome??(original?probe.notice.outcome:null),noticeDigest:manual?.noticeDigest??null});
+  }
+  const settled=read(join(o.directory,'settled.json'));
+  const originalReport=settled?validateReviewedBatchReport(read(join(o.directory,'report.json'),2**20)):null;
+  if(originalReport&&(!settled||settled.reportDigest!==encodeReviewedBatchReport(originalReport).digest||
+    originalReport.batchId!==o.batchId||originalReport.ledgerHead!==o.expectedHead))return deny();
+  return {version:1,batchId:o.batchId,ledgerHead:o.expectedHead,originalReport,rows,
+    batchGateUpdated:false as const,replayAllowed:false as const};
 }
