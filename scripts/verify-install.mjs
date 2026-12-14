@@ -39,6 +39,8 @@ const REQUIRED_IN_INSTALL = [
   'bin/testops.js',
   'bin/node-version.js',
   'dist/interfaces/cli/main.js',
+  'dist/interfaces/cli/efficient-testing.js',
+  'dist/adapters/source-driven/index.js',
   'dist/interfaces/cli/task-snapshot.js',
   'dist/interfaces/cli/reviewed-batch.js',
   'dist/interfaces/cli/ui-fidelity-lab.js',
@@ -337,6 +339,17 @@ function main() {
       const consumer = join(realpathSync(tmp), 'fresh-consumer');
       mkdirSync(consumer);
       const { cmd } = globalLayout(prefix);
+      const sourceProbe = join(consumer, 'testops-source-probe.ts');
+      writeFileSync(sourceProbe, 'export const visit = () => fetch("/api/visits");\n', {flag:'wx'});
+      const sourceCli = run(cmd, ['efficient-test','source','--project',consumer,'testops-source-probe.ts'], {cwd:consumer,env});
+      assert(sourceCli.status===0, '实际安装的源码 AST CLI 不可用：' + sourceCli.stderr);
+      /** @type {unknown} */
+      const parsedHints=JSON.parse(sourceCli.stdout);
+      const hints=/** @type {{canExecute:boolean,snapshot:{files:{facts:{kind:string,name:string}[]}[]}}} */ (parsedHints);
+      assert(hints.canExecute===false && hints.snapshot.files[0]?.facts.some(
+        /** @param {{kind:string,name:string}} fact */
+        fact=>fact.kind==='api' && fact.name==='/api/visits'), '安装版没有实际解析源码 API 线索');
+      d.push('安装版源码索引使用运行时解析器读取固定合成文件，不执行。');
       for (const apply of [false,true,true]) {
         const args = ['setup','--project',consumer,'--tool','codex','--json',...(apply ? ['--apply'] : [])];
         const result = run(cmd, args, { cwd: consumer, env });

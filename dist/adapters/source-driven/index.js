@@ -1,0 +1,169 @@
+import { createHash } from 'node:crypto';
+import typescript from 'typescript';
+const symbol = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+const resource = /^\/(?!\/)[a-zA-Z0-9_:/-]{0,128}$/;
+const events = new Set(['click', 'change', 'input', 'blur', 'hover', 'mouseenter', 'mouseleave', 'mouseover', 'focus', 'submit']);
+// 只解析显式提供的文本，不加载目标的 tsconfig、插件或模块。事实仅表示实现线索。
+export function analyzeSources(files) {
+    const seen = new Set();
+    let bytes = 0;
+    if (!Array.isArray(files) || !files.length || files.length > 128)
+        throw new Error('源码文件数量越界');
+    for (const file of files) {
+        if (!file || typeof file.path !== 'string' || file.path.length > 240 ||
+            !/^(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_.-]+\.(?:[cm]?[jt]s|[jt]sx|vue)$/u.test(file.path) ||
+            file.path.split('/').some(part => part.startsWith('.') || part === 'node_modules') ||
+            seen.has(file.path) || typeof file.content !== 'string' || Buffer.byteLength(file.content) > 256 * 1024) {
+            throw new Error('仅接受不重复的相对源码路径及有界文本');
+        }
+        seen.add(file.path);
+        bytes += Buffer.byteLength(file.content);
+        if (bytes > 2 * 1024 * 1024)
+            throw new Error('源码总大小越界');
+    }
+    // 解析器从工具侧定位，不能依据被测项目路径解析依赖。
+    const ts = typescript;
+    return { files: files.map(file => indexFile(ts, file)) };
+}
+function indexFile(ts, { path, content }) {
+    const facts = [];
+    const dependencies = new Set();
+    const unresolved = new Set();
+    const offsets = [0];
+    for (const match of content.matchAll(/\r\n?|\n|\u2028|\u2029/g))
+        offsets.push(match.index + match[0].length);
+    function emit(kind, name, owner, offset) {
+        if (facts.length >= 2048)
+            throw new Error('源码事实数量越界');
+        if (name.length > 128 || owner.length > 128) {
+            unresolved.add('long-symbol');
+            return;
+        }
+        let start = 0;
+        let end = offsets.length;
+        while (start + 1 < end) {
+            const mid = (start + end) >>> 1;
+            if (offsets[mid] <= offset)
+                start = mid;
+            else
+                end = mid;
+        }
+        facts.push({ kind, name, owner, line: start + 1 });
+    }
+    function dependency(value) {
+        if (value && value.length <= 240 && /^(?:\.{1,2}\/|@\/)[\p{L}\p{N}_./-]+$/u.test(value)) {
+            if (dependencies.size >= 512)
+                throw new Error('依赖数量越界');
+            dependencies.add(value);
+        }
+        else
+            unresolved.add('external-or-dynamic-import');
+    }
+    function script(text, base, jsx) {
+        const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false, jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+        if (tree.parseDiagnostics.length) {
+            unresolved.add('syntax-error');
+            return;
+        }
+        const literal = (n) => n && ts.isStringLiteralLike(n) ? n.text : undefined;
+        function visit(node, owner, depth) {
+            if (depth > 256)
+                throw new Error('源码嵌套层次越界');
+            const at = base + node.getStart(tree);
+            if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) && node.moduleSpecifier) {
+                dependency(literal(node.moduleSpecifier));
+            }
+            if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) ||
+                ts.isVariableDeclaration(node) && node.initializer && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) {
+                owner = node.name && ts.isIdentifier(node.name) ? node.name.text : '';
+                if (owner)
+                    emit('method', owner, '', at);
+            }
+            if (ts.isCallExpression(node)) {
+                const callee = node.expression.getText(tree);
+                const arg = literal(node.arguments[0]);
+                if (node.expression.kind === ts.SyntaxKind.ImportKeyword || callee === 'require')
+                    dependency(arg);
+                else if (symbol.test(callee)) {
+                    emit('call', callee, owner, at);
+                    if (/^(fetch|(?:axios|api|http)\.(?:get|put|patch|delete|post|head))$/.test(callee)) {
+                        if (arg && resource.test(arg))
+                            emit('api', arg, owner, at);
+                        else
+                            unresolved.add('dynamic-api');
+                    }
+                    if (callee === 'defineStore' || /^use\w+Store$/.test(callee))
+                        emit('store', callee, owner, at);
+                    if (callee.endsWith('.addEventListener')) {
+                        const handler = node.arguments[1];
+                        if (arg && events.has(arg) && handler && ts.isIdentifier(handler))
+                            emit('event', arg, handler.text, at);
+                        else
+                            unresolved.add('dynamic-event');
+                    }
+                }
+                else
+                    unresolved.add('dynamic-call');
+            }
+            if (ts.isPropertyAssignment(node)) {
+                const key = ts.isIdentifier(node.name) ? node.name.text : literal(node.name);
+                if (key === 'path') {
+                    const route = literal(node.initializer);
+                    if (route && resource.test(route))
+                        emit('route', route, owner, at);
+                    else
+                        unresolved.add('dynamic-route');
+                }
+                if (key === 'component' && ts.isIdentifier(node.initializer))
+                    emit('component', node.initializer.text, owner, at);
+                if (key && ['required', 'min', 'max', 'pattern', 'validator', 'rules'].includes(key))
+                    emit('rule', key, owner, at);
+            }
+            ts.forEachChild(node, child => visit(child, owner, depth + 1));
+        }
+        visit(tree, '', 0);
+    }
+    if (!path.endsWith('.vue'))
+        script(content, 0, path.endsWith('x'));
+    else {
+        // 模板只提供保守的候选线索，不把字符串匹配当成 Vue 编译、可达性或业务预期。
+        unresolved.add('vue-template-heuristic');
+        const clean = content.replace(/<!--[\s\S]*?(?:-->|$)/g, m => ' '.repeat(m.length));
+        if ((clean.match(/<script\b/gi)?.length ?? 0) > 2)
+            throw new Error("Vue 脚本块数量越界");
+        const markup = clean.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (whole, attrs, body, i) => {
+            if (/\bsrc\s*=/.test(attrs))
+                unresolved.add('external-script');
+            else
+                script(body, i + whole.indexOf('>') + 1, /\b[jt]sx\b/.test(attrs));
+            return ' '.repeat(whole.length);
+        });
+        if (/<script\b/i.test(markup)) {
+            unresolved.add('invalid-script');
+        }
+        // 不在样式、文档等自定义区块提取事件。嵌套模板只保留候选线索。
+        const start = /<template\b[^>]*>/i.exec(markup);
+        const end = markup.toLowerCase().lastIndexOf('</template>');
+        const scope = start && end > start.index ? markup.slice(start.index, end) : '';
+        if (!scope)
+            unresolved.add('missing-template');
+        for (const tag of scope.matchAll(/<([a-zA-Z][\w-]*)\b([^<>]*)>/g)) {
+            const name = tag[1];
+            const offset = (start?.index ?? 0) + tag.index;
+            if (tag[0].length > 4096) {
+                unresolved.add('long-tag');
+                continue;
+            }
+            if (/^[A-Z]|-/.test(name))
+                emit('component', name, '', offset);
+            for (const attr of tag[2].matchAll(/\s(?:@|v-on:)([\w-]+)(?:\.[\w-]+)*\s*=\s*(["'])(.*?)\2/g)) {
+                const handler = attr[3].trim().replace(/\(\)$/, '');
+                if (events.has(attr[1]) && symbol.test(handler))
+                    emit('event', attr[1], handler, offset);
+                else
+                    unresolved.add('dynamic-event');
+            }
+        }
+    }
+    return { path, sha256: createHash('sha256').update(content).digest('hex'), dependencies: [...dependencies], facts, unresolved: [...unresolved] };
+}

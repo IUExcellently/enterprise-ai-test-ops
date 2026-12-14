@@ -1,5 +1,7 @@
 # 产品路线图
 
+[源码与运行时结构驱动专项](alpha5-efficient-test-planning.md)：离线索引、按摘要复用及受限批次工程化；正式外部环境与真实模型性能对照待验。
+
 专用 Linux 宿主、受限 Web/UI 工程接线、本机合成 HTTPS 和外部 JSON 见 [Alpha.5 本轮接续](alpha5-https-browser-host-checkpoint.md)。
 
 独立合成 HTTP 正常一轮、缓存防御三轮已完成本机正式只读验收；浏览器工作器已有宿主派发及采集实现，未实证隔离。详见 [本轮接续记录](alpha5-independent-http-checkpoint.md)。
@@ -20,6 +22,7 @@
 
 | Change | 状态 | 依赖 | 目标版本 | 说明 |
 |---|---|---|---|---|
+| add-efficient-test-planning | in-progress | add-project-explorer-workflow, add-declarative-web-execution, add-ai-test-benchmark | v0.2 | 结构提示、独立预期、确定性执行、增量规划及性能对照 |
 | add-controlled-api-workflow | in-progress | add-project-explorer-workflow | v0.2 | 复用 API Plan 与原生资产，分离离线导入、设计和实际执行 |
 | add-portable-browser-worker | in-progress | add-isolated-chrome-exploration | v0.2 | 运行平台与托管者解耦，区分工程替身与通过隔离验收的工作器 |
 | establish-project-foundation | archived | - | v0.1 | 项目级规范、ADR、路线图、工程基线、最小 CLI、Git 安装冒烟验证 |

@@ -46,6 +46,7 @@ const HELP_TEXT = (ctx: CliContext): string =>
     '  api-plan <plan.json> --preview | --approved-sha256 <digest>   合成 API 只读计划（实验）',
     '  init <project-dir> [--dry-run] [--json]   创建独立测试区',
     '  doctor [--project <dir>] [--profile core|web] [--json]   只读环境诊断',
+    '  efficient-test <操作>   源码索引与测试方式建议，不授权或运行',
     '  regression-source <base SHA> <target SHA> <mapping.json>   从本地源码生成待审回归建议',
     '  regression-impact <base SHA> <target SHA> <mapping.json>   只读建议变更回归范围',
     '  regression <before> <after> --case <id> --configuration <id>   只读核验回归',
@@ -95,6 +96,7 @@ export function runCli(argv: readonly string[], ctx: CliContext, io: CliIo, sign
   if (argv[0] === 'skills') return runSkills(argv.slice(1),io);
   if (argv[0] === 'init' || argv[0] === 'doctor') return runBootstrap(argv[0], argv.slice(1), io);
   if (argv[0] === 'gate' || argv[0] === 'report') return runAssessment(argv[0],argv.slice(1),io);
+  if (argv[0] === 'efficient-test') return import('./efficient-testing.js').then(m=>m.runEfficientTesting(argv.slice(1),io));
   if (argv[0] === 'regression-source') return import('./regression-source.js').then(m=>m.runRegressionSource(argv.slice(1),io));
   if (argv[0] === 'regression-impact') return import('./regression-impact.js').then(m=>m.runRegressionImpact(argv.slice(1),io));
   if (argv[0] === 'regression') return runRegression(argv.slice(1), io);
