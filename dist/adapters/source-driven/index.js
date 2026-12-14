@@ -73,7 +73,35 @@ function indexFile(ts, { path, content }) {
             return;
         }
         const literal = (n) => n && ts.isStringLiteralLike(n) ? n.text : undefined;
-        function visit(node, owner, depth) {
+        const keyOf = (n) => n && ts.isIdentifier(n) ? n.text : literal(n);
+        function fetchMethod(options) {
+            if (!options)
+                return 'GET';
+            if (!ts.isObjectLiteralExpression(options))
+                return;
+            let method;
+            for (const item of options.properties) {
+                const key = keyOf(item.name);
+                if (!key || key === '__proto__')
+                    return;
+                if (key !== 'method')
+                    continue;
+                if (method || !ts.isPropertyAssignment(item))
+                    return;
+                method = literal(item.initializer)?.toUpperCase();
+                if (!method || !/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method))
+                    return;
+            }
+            return method ?? 'GET';
+        }
+        function visit(node, owner, depth, parent) {
+            // 匿名回调可能延迟执行或根本不执行，不把内部请求归给注册回调的外层方法。
+            if ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
+                !(parent && ts.isVariableDeclaration(parent) && parent.initializer === node)) {
+                if (owner)
+                    unresolved.add('indirect-callback');
+                owner = '';
+            }
             if (depth > 256)
                 throw new Error('源码嵌套层次越界');
             const at = base + node.getStart(tree);
@@ -88,6 +116,9 @@ function indexFile(ts, { path, content }) {
                         for (const binding of bindings.elements)
                             if (!binding.isTypeOnly) {
                                 emit('import', binding.name.text, request, at);
+                                if (!binding.propertyName || ts.isIdentifier(binding.propertyName)) {
+                                    emit('named-import', binding.name.text, binding.propertyName?.text ?? binding.name.text, at);
+                                }
                                 if (binding.propertyName && ts.isIdentifier(binding.propertyName)) {
                                     emit('import-alias', binding.name.text, binding.propertyName.text, at);
                                 }
@@ -117,6 +148,9 @@ function indexFile(ts, { path, content }) {
                     if (['required', 'min', 'max', 'minLength', 'maxLength', 'pattern'].includes(key)) {
                         emit('rule', key, component, at);
                     }
+                    const custom = /^[A-Z]/.test(component) && symbol.test(component);
+                    if (custom && /^[a-zA-Z_$][\w$-]*$/.test(key) && key !== 'data-testid')
+                        emit('prop', key, component, at);
                     if (!/^on[A-Z]/.test(key))
                         continue;
                     const event = key.slice(2).toLowerCase();
@@ -130,6 +164,8 @@ function indexFile(ts, { path, content }) {
                         if (stable)
                             emit('stable-handler', stable + ':' + event, ref, at);
                     }
+                    else if (custom && symbol.test(ref))
+                        emit('callback', key, ref, at);
                     else
                         unresolved.add('dynamic-event');
                 }
@@ -140,6 +176,16 @@ function indexFile(ts, { path, content }) {
                 if (owner)
                     emit('method', owner, '', at);
             }
+            if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer &&
+                ts.isCallExpression(node.initializer) && ['defineAsyncComponent', 'lazy', 'React.lazy'].includes(node.initializer.expression.getText(tree))) {
+                const loader = node.initializer.arguments[0];
+                const request = loader && ts.isArrowFunction(loader) && ts.isCallExpression(loader.body) &&
+                    loader.body.expression.kind === ts.SyntaxKind.ImportKeyword ? literal(loader.body.arguments[0]) : undefined;
+                if (request && dependency(request))
+                    emit('async-component', node.name.text, request, at);
+                else
+                    unresolved.add('dynamic-component');
+            }
             if (ts.isCallExpression(node)) {
                 const callee = node.expression.getText(tree);
                 const arg = literal(node.arguments[0]);
@@ -147,9 +193,29 @@ function indexFile(ts, { path, content }) {
                     dependency(arg);
                 else if (symbol.test(callee)) {
                     emit('call', callee, owner, at);
+                    if (callee === 'defineProps' || callee === 'defineEmits') {
+                        const input = node.arguments[0] ?? node.typeArguments?.[0];
+                        const keys = input && ts.isArrayLiteralExpression(input) ? input.elements.map(literal)
+                            : input && ts.isObjectLiteralExpression(input) ? input.properties.map(p => keyOf(p.name))
+                                : input && ts.isTypeLiteralNode(input) ? input.members.map(p => keyOf(p.name)) : [];
+                        if (!keys.length)
+                            unresolved.add('dynamic-component-contract');
+                        for (const key of keys) {
+                            if (key && /^[a-zA-Z_$][\w$:-]*$/.test(key))
+                                emit(callee === 'defineProps' ? 'prop' : 'emit', key, '', at);
+                            else
+                                unresolved.add('dynamic-component-contract');
+                        }
+                    }
                     if (/^(fetch|(?:axios|api|http)\.(?:get|put|patch|delete|post|head))$/.test(callee)) {
-                        if (arg && resource.test(arg))
+                        if (arg && resource.test(arg)) {
                             emit('api', arg, owner, at);
+                            const method = callee === 'fetch' ? fetchMethod(node.arguments[1]) : callee.split('.')[1].toUpperCase();
+                            if (method)
+                                emit('api-method', method + ' ' + arg, owner, at);
+                            else
+                                unresolved.add('dynamic-api-method');
+                        }
                         else
                             unresolved.add('dynamic-api');
                     }
@@ -180,7 +246,19 @@ function indexFile(ts, { path, content }) {
                 if (key && ['required', 'min', 'max', 'pattern', 'validator', 'rules'].includes(key))
                     emit('rule', key, owner, at);
             }
-            ts.forEachChild(node, child => visit(child, owner, depth + 1));
+            ts.forEachChild(node, child => visit(child, owner, depth + 1, node));
+        }
+        for (const statement of tree.statements) {
+            if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(m => m.kind === ts.SyntaxKind.ExportKeyword) ||
+                ts.getModifiers(statement)?.some(m => m.kind === ts.SyntaxKind.DefaultKeyword))
+                continue;
+            if (ts.isFunctionDeclaration(statement) && statement.name)
+                emit('named-export', statement.name.text, '', base + statement.getStart(tree));
+            if (ts.isVariableStatement(statement))
+                for (const d of statement.declarationList.declarations) {
+                    if (ts.isIdentifier(d.name))
+                        emit('named-export', d.name.text, '', base + d.getStart(tree));
+                }
         }
         visit(tree, '', 0);
     }
@@ -247,11 +325,24 @@ function indexFile(ts, { path, content }) {
                 const rule = /^(?:v-bind:|:)?(required|min|max|minlength|maxlength|pattern|rules)$/.exec(key);
                 if (rule)
                     emit('rule', rule[1], name, offset);
-                const event = /^(?:@|v-on:)([\w-]+)(?:\.[\w-]+)*$/.exec(key);
+                const model = /^v-model(?::([\w-]+))?(?:\.[\w-]+)*$/.exec(key);
+                if (model) {
+                    const binding = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
+                    if (symbol.test(binding))
+                        emit('model', model[1] ?? 'modelValue', binding, offset);
+                    else
+                        unresolved.add('dynamic-model');
+                }
+                else if (key.startsWith('v-model:'))
+                    unresolved.add('dynamic-model');
+                const prop = /^(?:v-bind:|:)([\w-]+)$/.exec(key);
+                if (prop && /^[A-Z]|-/.test(name))
+                    emit('prop', prop[1], name, offset);
+                const event = /^(?:@|v-on:)([\w:-]+)(?:\.[\w-]+)*$/.exec(key);
                 if (!event)
                     continue;
                 const value = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
-                if (!events.has(event[1]) || !value || value.length > 512) {
+                if ((!events.has(event[1]) && !/^[A-Z]|-/.test(name)) || !value || value.length > 512) {
                     unresolved.add('dynamic-event');
                     continue;
                 }
@@ -267,6 +358,10 @@ function indexFile(ts, { path, content }) {
                 const ref = ts.isCallExpression(expr) ? expr.expression : expr;
                 const handler = ref.getText(tree);
                 if (symbol.test(handler)) {
+                    if (!events.has(event[1])) {
+                        emit('callback', event[1], handler, offset);
+                        continue;
+                    }
                     emit('event', event[1], handler, offset);
                     handlers.push([event[1], handler]);
                 }

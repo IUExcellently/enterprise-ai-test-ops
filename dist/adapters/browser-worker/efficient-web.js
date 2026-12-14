@@ -17,6 +17,12 @@ async function bounded(task, signal) {
         signal.removeEventListener('abort', stop);
     }
 }
+// 缺失或非法的展开状态不能当作已收起；仅接受控件明确声明的布尔状态。
+function expanded(value) {
+    if (value !== 'true' && value !== 'false')
+        throw Error('invalid-expanded-state');
+    return value === 'true';
+}
 function locate(page, target) {
     if (target.by === 'label')
         return page.getByLabel(target.name, { exact: true });
@@ -160,7 +166,9 @@ export async function runEfficientWeb(page, input, pinnedDigest, signal, verifyB
                             const timeout = guard();
                             const actual = step.op === 'expect-visible' ? await control.isVisible() :
                                 step.op === 'expect-checked' ? await control.isChecked({ timeout }) :
-                                    step.op === 'expect-text' ? await control.innerText({ timeout }) : await control.inputValue({ timeout });
+                                    step.op === 'expect-enabled' ? await control.isEnabled({ timeout }) :
+                                        step.op === 'expect-expanded' ? expanded(await control.getAttribute('aria-expanded', { timeout })) :
+                                            step.op === 'expect-text' ? await control.innerText({ timeout }) : await control.inputValue({ timeout });
                             if (await control.count() !== 1)
                                 throw Error('ambiguous-observation');
                             matched = actual === step.expected;

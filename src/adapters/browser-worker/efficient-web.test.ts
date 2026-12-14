@@ -109,3 +109,30 @@ it('早于点击的同路径请求、重复请求、缺失请求和桥失真均�
     expect(events.eventNames()).toEqual([]);
   }
 });
+
+it('异步展开与启用只重复读取，不重放点击',async()=>{
+  const {page,element,actions}=fake();
+  let expanded=0,enabled=0;
+  Object.assign(element,{
+    getAttribute:(key:string)=>key==='aria-expanded'?String(++expanded>1):null,
+    isEnabled:()=>++enabled>1,
+  });
+  const plan={...input,steps:[{op:'click',target},{op:'expect-expanded',target,expected:true,...oracle},
+    {op:'expect-enabled',target,expected:true,...oracle,ref:'AC2'}]};
+  expect(await runEfficientWeb(page,plan,compileEfficientWeb(plan).planDigest,AbortSignal.timeout(5000),()=>{}))
+    .toMatchObject({status:'Passed',completed:3,observed:[true,true],modelCalls:0});
+  expect(actions).toEqual(['click']);
+  expect([expanded,enabled]).toEqual([2,2]);
+});
+
+it('未声明及无效的展开状态不是已收起，停止后续操作',async()=>{
+  for(const value of [null,'mixed','false']){
+    const {page,element,actions}=fake();
+    Object.assign(element,{getAttribute:()=>value,isEnabled:()=>false});
+    const plan={...input,steps:[{op:'expect-expanded',target,expected:false,...oracle},
+      {op:'click',target},{op:'expect-enabled',target,expected:false,...oracle,ref:'AC2'}]};
+    const result=await runEfficientWeb(page,plan,compileEfficientWeb(plan).planDigest,AbortSignal.timeout(5000),()=>{});
+    expect(result).toMatchObject(value==='false'?{status:'Passed',observed:[true,true]}:{status:'Unknown',completed:0,observed:[]});
+    expect(actions).toEqual(value==='false'?['click']:[]);
+  }
+});

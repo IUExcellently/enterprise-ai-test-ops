@@ -58,6 +58,10 @@ export function buildSourceGraph(files, aliases = {}) {
         const matches = [...candidates].filter(path => paths.has(path));
         return matches.length === 1 ? matches[0] : undefined;
     }
+    const nodes = new Map();
+    const exports = new Set();
+    const roots = [];
+    const key = (path, name) => path + '#' + name;
     for (const file of files) {
         seen += file.facts.length + file.dependencies.length;
         if (seen > 131072)
@@ -77,13 +81,18 @@ export function buildSourceGraph(files, aliases = {}) {
         const refs = new Map();
         const methods = new Set();
         const ambiguous = new Set();
+        const named = new Map();
         for (const fact of file.facts) {
+            if (fact.kind === 'named-import')
+                named.set(fact.name, fact.owner);
+            if (fact.kind === 'named-export')
+                exports.add(key(file.path, fact.name));
             if (fact.kind === 'method') {
                 if (methods.has(fact.name))
                     ambiguous.add(fact.name);
                 methods.add(fact.name);
             }
-            if (fact.kind !== 'import')
+            if (fact.kind !== 'import' && fact.kind !== 'async-component')
                 continue;
             if (refs.has(fact.name))
                 ambiguous.add(fact.name);
@@ -91,11 +100,18 @@ export function buildSourceGraph(files, aliases = {}) {
             if (target)
                 refs.set(fact.name, target);
         }
+        for (const name of methods)
+            if (!ambiguous.has(name) && !refs.has(name)) {
+                nodes.set(key(file.path, name), { calls: [], apis: [] });
+            }
         // 事件和组件仅提供符号级来源线索。闭包遮蔽、动态导入及重导出仍需人工核对。
         for (const fact of file.facts) {
-            if (!['event', 'component', 'call'].includes(fact.kind))
+            const caller = nodes.get(key(file.path, fact.owner));
+            if (fact.kind === 'api-method')
+                caller?.apis.push(fact.name);
+            if (!['event', 'callback', 'component', 'call'].includes(fact.kind))
                 continue;
-            const symbol = fact.kind === 'event' ? fact.owner : fact.name;
+            const symbol = fact.kind === 'event' || fact.kind === 'callback' ? fact.owner : fact.name;
             const id = symbol.split('.')[0];
             const target = refs.get(id);
             if (ambiguous.has(id) || (target && methods.has(id))) {
@@ -103,10 +119,44 @@ export function buildSourceGraph(files, aliases = {}) {
                 continue;
             }
             if (target || methods.has(id)) {
+                const method = target ? named.get(id) : id;
+                if (method && id === symbol && fact.kind !== 'component') {
+                    const dest = key(target ?? file.path, method);
+                    if (fact.kind === 'call')
+                        caller?.calls.push(dest);
+                    else
+                        roots.push({ from: file.path, to: dest, kind: 'event-api-candidate', symbol: fact.name, line: fact.line });
+                }
                 add({ from: file.path, to: target ?? file.path, kind: fact.kind, symbol, line: fact.line });
             }
             else
                 unresolved.add(file.path);
+        }
+    }
+    let budget = 131072;
+    for (const root of roots) {
+        const queue = [{ id: root.to, from: root.from }];
+        const visited = new Set();
+        while (queue.length) {
+            const { id, from } = queue.pop();
+            const path = id.split('#')[0];
+            const node = nodes.get(id);
+            if (!node || (from !== path && !exports.has(id))) {
+                unresolved.add(root.from);
+                continue;
+            }
+            if (visited.has(id))
+                continue;
+            visited.add(id);
+            budget -= 1 + node.calls.length + node.apis.length;
+            if (budget < 0) {
+                unresolved.add(root.from);
+                break;
+            }
+            for (const api of node.apis)
+                add({ ...root, to: path, symbol: root.symbol + ' → ' + api });
+            for (const next of node.calls)
+                queue.push({ id: next, from: path });
         }
     }
     return { edges, unresolved: [...unresolved].sort(), formalReady: false };

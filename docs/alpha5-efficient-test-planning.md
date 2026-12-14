@@ -73,3 +73,13 @@ testops efficient-test bind-web-api ./plan.json --catalog ./capacity-api-catalog
 `workflow` 展示缺少的材料；遇到已提交或未知，指向对账，不自行执行。内部工程日志对项目和运行身份只允许预留一次，跟换签章或随机数无关；持久化中断不回收。不对抗同 UID 篡改，不是生产消费通道。`report-web-preview` 输出未受信的状态与原生格式步草案，区分未运行、阻断、不可判定和明确失败；不写 RunStore 或质量门禁。`bind-web-api` 只生成独立 GET 的 API Plan v1 送审材料（不直接兼容 NativeHttp 派发契约），不把 UI/Web 结果转换为 API 通过。
 
 现有保护浏览器缺口仍单独保留，不能用工程禁网 Chrome 冒充正式隔离。正式 UI 截图、接口写入、外部业务域名与真实模型逐步基准均未验收。
+
+## 第五轮：由独立文档编译业务断言
+
+`testops efficient-test design-web ./design-input.json` 接受显式的源码和独立文档字节及 SHA-256、动作序列、逐项断言绑定。PRD/UED 每个非空行格式为 `AC-01 | 保存后显示 | "已保存"`；预期只取文档中的 JSON 标量。描述不进入脚本。宿主必须先给出明确定位和动作顺序，不自动执行项目或猜测所有自然语言业务。遗漏、冲突或重复要求都会拒绝。新增 `expect-enabled` 与 `expect-expanded`，后者缺失或无法读取时不默认 false。普通执行仍批量完成，不会为了通过重试动作或调整预期。
+
+`testops efficient-test runtime-epochs ./projection.json` 比较有界、脱敏的同文档批次；支持脚本、样式、分类资源、AX、请求/响应和映射存在性等计数。开发环境真实 Chrome 合成验证不采集正文、Source Map 原件、任意页面 JS 或凭据。节点未出现不代表已删除；导航变化重置基线。
+
+Vue/TSX 组件接口、异步组件、静态请求方法与跨文件候选链已扩充。索引仍是保守提示，未加载项目插件，Vue 模板不是完整运行时语义。旧 v3 快照请用同一显式清单重新索引。独立工程 API 是固定回环 POST/GET/PATCH 数据对照，不可指向业务系统；UI 分区比较只用固定工程内存图片，与真实 Figma、正式截图或证据分开。
+
+功能开发不以环境验收为前置。正式运行按用户决定暂缓；现有授权、RunStore、Evidence 和门禁原样保持。

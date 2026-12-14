@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { compileSemanticBatch } from '../../adapters/browser-worker/efficient-batch.js';
+import { analyzeRuntimeEpochs } from '../../adapters/runtime-structure/epochs.js';
+import { designEfficientWeb } from '../../core/generation/efficient-web-design.js';
 import { analyzeRuntimeStructure } from '../../adapters/runtime-structure/index.js';
 import { correlateRuntime } from '../../adapters/source-driven/runtime-correlation.js';
 import { verifyEfficientWebAdmissionV2, type WebAdmissionBinding } from '../../core/generation/efficient-web-admission.js';
@@ -25,6 +27,8 @@ const HELP = [
   'testops efficient-test route <materials.json>',
   'testops efficient-test source --project <dir> [--prior <snapshot.json>] <relative-source>...',
   'testops efficient-test source-manifest <manifest.json> --project <dir> [--prior <snapshot.json>]',
+  'testops efficient-test design-web <design-input.json>',
+  'testops efficient-test runtime-epochs <batch-projection.json>',
   'testops efficient-test compile-web <plan.json> [--prd <doc>] [--ued <doc>]',
   'testops efficient-test handoff-web <plan.json> --scope <scope.json> --target <loopback> --viewport <WxH>',
   'testops efficient-test review-web-v2 <plan.json> --scope <scope.json> --prd <doc> [--ued <doc>]',
@@ -43,7 +47,7 @@ const MANIFEST_FILES = 256;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 1024 * 1024;
-const INDEX_VERSION = 'source-index-v3-ts6.0.3';
+const INDEX_VERSION = 'source-index-v4-ts6.0.3';
 type SourceRecord = ReturnType<typeof analyzeSources>['files'][number];
 
 function sha256(input: string | Buffer): string {
@@ -209,7 +213,7 @@ export function runEfficientTesting(argv: readonly string[], io: CliIo): ExitCod
     return ExitCode.Success;
   }
   const [mode, ...args] = argv;
-  const singleFileMode = ['route', 'runtime', 'compile', 'compile-web', 'handoff-web', 'review-web-v2', 'reuse-web', 'correlate', 'workflow', 'report-web-preview', 'bind-web-api', 'verify-web-admission'].includes(mode ?? '');
+  const singleFileMode = ['route', 'runtime', 'compile', 'compile-web', 'handoff-web', 'review-web-v2', 'reuse-web', 'correlate', 'workflow', 'report-web-preview', 'bind-web-api', 'verify-web-admission', 'runtime-epochs', 'design-web'].includes(mode ?? '');
   const validOptions = mode === 'compile-web' ? ['prd', 'ued'] : mode === 'handoff-web' ? ['scope', 'target', 'viewport']
     : mode === 'review-web-v2' ? ['prd', 'ued', 'scope'] : mode === 'reuse-web' || mode === 'workflow' ? ['prior']
       : mode === 'bind-web-api' ? ['prd', 'ued', 'catalog', 'catalog-digest']
@@ -289,6 +293,8 @@ export function runEfficientTesting(argv: readonly string[], io: CliIo): ExitCod
     };
     const result = mode === 'source-manifest' ? fromManifest(parsed.values.project!, first, parsed.values.prior)
       : mode === 'compile-web' ? compileWeb()
+      : mode === 'design-web' ? designEfficientWeb(readStrict(first, 512 * 1024))
+      : mode === 'runtime-epochs' ? analyzeRuntimeEpochs(readStrict(first, 512 * 1024))
       : mode === 'review-web-v2' ? prepareEfficientWebReviewV2(readStrict(first), readBounded(parsed.values.scope!, 128 * 1024), readDocuments())
       : mode === 'verify-web-admission' ? verifyAdmission()
       : mode === 'workflow' ? prepareWorkflow(readStrict(first), parsed.values.prior ? readStrict(parsed.values.prior) : undefined)

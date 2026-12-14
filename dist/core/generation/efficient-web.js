@@ -53,7 +53,7 @@ function step(x) {
         return { ...citation, op: x.op, path: route(x.path), expected: x.expected };
     }
     const subject = target(x.target);
-    if ((x.op === 'expect-visible' || x.op === 'expect-checked') && typeof x.expected === 'boolean')
+    if ((x.op === 'expect-visible' || x.op === 'expect-checked' || x.op === 'expect-enabled' || x.op === 'expect-expanded') && typeof x.expected === 'boolean')
         return { ...citation, op: x.op, target: subject, expected: x.expected };
     if ((x.op === 'expect-text' || x.op === 'expect-value') && text(x.expected))
         return { ...citation, op: x.op, target: subject, expected: x.expected };

@@ -9,7 +9,7 @@ export type EfficientWebStep =
   | {op:'press';target:EfficientWebTarget;key:'Escape'}
   | {op:'fill'|'select';target:EfficientWebTarget;value:string}
   | (EfficientWebCitation & {op:'expect-text'|'expect-value';target:EfficientWebTarget;expected:string})
-  | (EfficientWebCitation & {op:'expect-visible'|'expect-checked';target:EfficientWebTarget;expected:boolean})
+  | (EfficientWebCitation & {op:'expect-visible'|'expect-checked'|'expect-enabled'|'expect-expanded';target:EfficientWebTarget;expected:boolean})
   | (EfficientWebCitation & {op:'expect-response';path:string;expected:number});
 export interface EfficientWebPlan {
   version:1;
@@ -61,7 +61,7 @@ function step(x:unknown):EfficientWebStep{
     return {...citation,op:x.op,path:route(x.path),expected:x.expected};
   }
   const subject=target(x.target);
-  if((x.op==='expect-visible'||x.op==='expect-checked')&&typeof x.expected==='boolean')return {...citation,op:x.op,target:subject,expected:x.expected};
+  if((x.op==='expect-visible'||x.op==='expect-checked'||x.op==='expect-enabled'||x.op==='expect-expanded')&&typeof x.expected==='boolean')return {...citation,op:x.op,target:subject,expected:x.expected};
   if((x.op==='expect-text'||x.op==='expect-value')&&text(x.expected))return {...citation,op:x.op,target:subject,expected:x.expected};
   return deny();
 }

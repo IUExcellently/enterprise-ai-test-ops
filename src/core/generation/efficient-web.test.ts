@@ -45,3 +45,15 @@ it('限定 Escape 及勾选断言，不允许提交快捷键、额外字段或�
     expect(()=>compileEfficientWeb({...plan,steps:[row,checked]})).toThrow('invalid-efficient-web-plan');
   }
 });
+
+it('展开和可用性必须绑定独立布尔预期，不允许指定任意属性',()=>{
+  for(const op of ['expect-enabled','expect-expanded']){
+    const row={op,target,expected:false,...citation};
+    const compile=(step:unknown)=>compileEfficientWeb({...input,steps:[step]});
+    expect(compile(row).plan.steps).toEqual([row]);
+    expect(compile(row).planDigest).not.toBe(compile({...row,expected:true}).planDigest);
+    for(const bad of [{...row,expected:'false'},{...row,source:'code'},{...row,attribute:'value'},{op,target,expected:true}]){
+      expect(()=>compile(bad)).toThrow('invalid-efficient-web-plan');
+    }
+  }
+});
