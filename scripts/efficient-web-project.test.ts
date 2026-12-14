@@ -1,5 +1,5 @@
-import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {createHash,generateKeyPairSync,randomBytes,sign} from 'node:crypto';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
 
@@ -9,6 +9,8 @@ import {runEfficientWeb,type EfficientWebBridge} from '../src/adapters/browser-w
 import {dispatchArgs,dispatchWrapper} from '../src/adapters/playwright/reviewed-dispatch-executor.js';
 import {compileEfficientWeb,verifyEfficientWebSources} from '../src/core/generation/efficient-web.js';
 import {runCli} from '../src/interfaces/cli/main.js';
+import {prepareEfficientWebAdmissionV2,verifyEfficientWebAdmissionV2} from '../src/core/generation/efficient-web-admission.js';
+import {reserveEfficientWebAttempt,readEfficientWebAttempt,settleEfficientWebAttempt} from '../src/adapters/fs-run-store/efficient-web-attempt.js';
 
 const pilot = new URL('../examples/independent-efficiency-pilot/',import.meta.url);
 // 文件与地址均为工程测试固定条目，运行计划无法提供其替代值。
@@ -98,11 +100,18 @@ it.runIf(process.env.TESTOPS_EFFICIENT_WEB_PROJECT==='1'&&process.platform==='da
       await writeFile(scope,JSON.stringify({scopeVersion:1,routes:[{method:'GET',path:'/booking',redirect:null}]}));
       expect(await cli('handoff-web',planFile,'--scope',scope,'--target','http://127.0.0.1:8192/booking','--viewport','1280x720'))
         .toMatchObject({outcome:'blocked',executionAuthorized:false,apiAuthorized:false,uiAuthorized:false,securityAuthorized:false});
-      const fixedReview=await cli('review-web-v2',planFile,'--scope',decodeURIComponent(new URL('astra-scope-v2.json',pilot).pathname),
+      const fixedScopePath=decodeURIComponent(new URL('astra-scope-v2.json',pilot).pathname);
+      const fixedScopeBytes=await readFile(fixedScopePath);
+      const fixedReview=await cli('review-web-v2',planFile,'--scope',fixedScopePath,
         '--prd',prdFile,'--ued',uedFile);
       expect(fixedReview).toMatchObject({outcome:'review-only',planDigest:planned.planDigest,
         scriptDigest:planned.scriptDigest,executionAuthorized:false,formalReady:false});
       expect((fixedReview as {steps:unknown[]}).steps).toHaveLength(26);
+      const catalogPath=decodeURIComponent(new URL('capacity-api-catalog.json',pilot).pathname);
+      const catalogDigest=digest(await readFile(catalogPath));
+      const apiHandoff=await cli('bind-web-api',planFile,'--catalog',catalogPath,'--catalog-digest',catalogDigest,
+        '--prd',prdFile,'--ued',uedFile);
+      expect(apiHandoff).toMatchObject({executionAuthorized:false});
       // 缓存所接收的摘要只是调用方的声明；正式使用仍需独立可信的绑定。
       const graphDigest=digest(Buffer.from(JSON.stringify(indexed.graph)));
       const bindings=join(path,'bindings.json'),priorAssets=join(path,'asset-snapshot.json');
@@ -137,12 +146,61 @@ it.runIf(process.env.TESTOPS_EFFICIENT_WEB_PROJECT==='1'&&process.platform==='da
         const doc=assertion.source==='PRD'?prdBytes:uedBytes;
         expect(doc.toString('utf8').split('\n').some(line=>line.startsWith('- '+assertion.ref+' '))).toBe(true);
       }
+      const fixtureDigest=digest(Buffer.from(JSON.stringify(pages.map((p,i)=>[p[0],p[3],digest(bytes[i]!)]))));
+      const executorDigest=digest(await readFile(new URL('../src/adapters/browser-worker/efficient-web.ts',import.meta.url)));
+      const reviewer=generateKeyPairSync('ed25519'),authorizer=generateKeyPairSync('ed25519');
+      const pins={reviewer:{author:'engineering-reviewer',key:reviewer.publicKey},
+        authorizer:{author:'engineering-authorizer',key:authorizer.publicKey}};
+      const materials=[{source:'PRD',bytes:prdBytes},{source:'UED',bytes:uedBytes}] as const;
+      const ledger=join(path,'attempts');
+      await mkdir(ledger,{mode:0o700});
       await writeFile(wrapper,dispatchWrapper,{mode:0o700,flag:'wx'});
       const browser=await chromium.launch({executablePath:wrapper,args:[...dispatchArgs],
         env:{HOME:path,TMPDIR:path,PATH:'/usr/bin:/bin'},timeout:8000});
       try{
         const rounds:{variant:string;ms:number;status:string;observed:number}[]=[];
         for(const variant of ['normal','fault','recovery'] as const)await withCapacity(variant==='fault'?2:4,async pull=>{
+          const now=Date.now();
+          const binding={projectId:'booking-engineering',runId:'run-'+variant,
+            fixtureDigest:digest(Buffer.from(fixtureDigest+':'+String(variant==='fault'?2:4))),executorDigest,isolationDigest:digest(Buffer.from(dispatchWrapper)),
+            evidencePolicyDigest:digest(Buffer.from('engineering-deny-all-evidence')),
+            nonce:randomBytes(32).toString('hex'),notBeforeMs:now-1000,expiresMs:now+60000,
+            timeoutMs:13000,maxRequests:6};
+          // 两个临时工程私钥只为测试断言活着，绝不写盘或充作用户的正式审核。
+          const unsigned=prepareEfficientWebAdmissionV2(planned.plan,fixedScopeBytes,materials,binding,pins);
+          const signatures={reviewer:sign(null,unsigned.reviewerMessage,reviewer.privateKey),
+            authorizer:sign(null,unsigned.authorizerMessage,authorizer.privateKey)};
+          const verified=verifyEfficientWebAdmissionV2(planned.plan,fixedScopeBytes,materials,binding,pins,signatures,Date.now());
+          const packetPath=join(path,'packet-'+variant+'.json'),trustPath=join(path,'trust-'+variant+'.json');
+          const publicPin=(pin:typeof pins.reviewer)=>{
+            const bytes=pin.key.export({type:'spki',format:'der'});
+            return {author:pin.author,publicSpki:bytes.toString('base64'),keyDigest:digest(bytes)};
+          };
+          await writeFile(packetPath,JSON.stringify({binding,reviewer:signatures.reviewer.toString('base64'),
+            authorizer:signatures.authorizer.toString('base64')}),{mode:0o600});
+          await writeFile(trustPath,JSON.stringify({reviewer:publicPin(pins.reviewer),authorizer:publicPin(pins.authorizer)}),{mode:0o600});
+          expect(await cli('verify-web-admission',planFile,'--scope',fixedScopePath,'--packet',packetPath,
+            '--trust',trustPath,'--prd',prdFile,'--ued',uedFile)).toEqual({...verified,trustSource:'caller-supplied-public-pins'});
+          const workflowPath=join(path,'workflow-'+variant+'.json');
+          const workflowPrior=join(path,'checkpoint-'+variant+'.json');
+          const workflow={version:1,projectDigest:digest(Buffer.from(binding.projectId)),policyDigest:binding.evidencePolicyDigest,
+            runtimeDigest:binding.isolationDigest,reviewerDigest:digest(pins.reviewer.key.export({type:'spki',format:'der'})),
+            sourceDigest:binding.fixtureDigest,oracleDigest:digest(Buffer.concat([prdBytes,uedBytes])),
+            planDigest:planned.planDigest,scriptDigest:planned.scriptDigest,reviewDigest:verified.reviewDigest,
+            admissionDigest:null as string|null,hostDigest:null,dispatch:'not-submitted',reportDigest:null};
+          await writeFile(workflowPath,JSON.stringify(workflow));
+          const stage=await cli('workflow',workflowPath);
+          expect(stage).toMatchObject({nextAction:'request-independent-admission',dispatchAllowed:false,replayAllowed:false});
+          await writeFile(workflowPrior,JSON.stringify(stage));
+          workflow.admissionDigest=verified.packageKey;
+          await writeFile(workflowPath,JSON.stringify(workflow));
+          expect(await cli('workflow',workflowPath,'--prior',workflowPrior)).toMatchObject({
+            nextAction:'check-protected-host',state:'blocked',executionAuthorized:false,dispatchAllowed:false,replayAllowed:false,
+          });
+          expect(verified).toMatchObject({executionAllowed:false,executionAuthorized:false,consumed:false});
+          const attempt={attemptDigest:verified.replayKey,admissionDigest:verified.packageKey,executorDigest};
+          reserveEfficientWebAttempt(ledger,attempt);
+          expect(()=>reserveEfficientWebAttempt(ledger,attempt)).toThrow();
           const ctx=await browser.newContext({offline:true,serviceWorkers:'block',acceptDownloads:false,
             viewport:{width:1280,height:720},deviceScaleFactor:1});
           try{
@@ -205,12 +263,22 @@ it.runIf(process.env.TESTOPS_EFFICIENT_WEB_PROJECT==='1'&&process.platform==='da
             expect(page.url()).toBe(origin+'/booking');
             expect(seen.size).toBe(6);
             expect(violations).toBe(0);
+            const projectionFile=join(path,'outcome-'+variant+'.json');
+            await writeFile(projectionFile,JSON.stringify({plan:planned.plan,outcome:result,
+              binding:{planDigest:planned.planDigest,admissionDigest:verified.packageKey,executorDigest}}));
+            const projected=await cli('report-web-preview',projectionFile) as {
+              observationDigest:string;counts:{passed:number;failed:number;blocked:number}
+            };
+            expect(projected).toMatchObject({counts:{passed:mustFail?13:17,failed:mustFail?1:0,blocked:mustFail?3:0},
+              formalReady:false,evidenceEligible:false,nativeRun:null});
+            settleEfficientWebAttempt(ledger,attempt,{kind:'observed',observationDigest:projected.observationDigest});
+            expect(readEfficientWebAttempt(ledger,attempt)).toMatchObject({state:'observed',mayRetry:false});
             rounds.push({variant,ms:elapsedMs,status:result.status,observed:result.observed.length});
           }finally{await ctx.close();}
         });
         console.log(JSON.stringify({kind:'engineering-only',browser:browser.version(),deniedRequests:0,nodeLoopbackGets:3,
           samePlanDigest:planned.planDigest,indexed:3,reused:3,criteria:5,assertions:17,
-          indexAndCompileMs:{coldIndexMs,reusedIndexMs,compileMs},engineModelCalls:0,astraDraftGenerations:1,hostModelCalls:null,hostTokens:null,rounds}));
+          indexAndCompileMs:{coldIndexMs,reusedIndexMs,compileMs},engineModelCalls:0,draftSource:'previous-astra-plan',hostModelCalls:null,hostTokens:null,rounds}));
       }finally{await browser.close();}
     }finally{await rm(path,{recursive:true,force:true});}
   },55000);

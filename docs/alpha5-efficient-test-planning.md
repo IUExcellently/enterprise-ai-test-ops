@@ -58,3 +58,18 @@ testops efficient-test correlate ./source-runtime.json
 `reuse-web` 接收项目、源码图、运行时、适配器、策略的 sha256 绑定、浏览器版本、视口及计划。生成摘要型快照供局部对照，保留新增/删除/改动；任一全局绑定变化时保守失效。调用者自报摘要不等于经验证身份，不储存材料正文，不跳过回归或复用批准。
 
 `examples/independent-modal-pilot/` 是第二个固定合成应用。真实 Chrome 只用于工程交互及 Computed Style/几何比较，不写截图和正式 Evidence。独立 UED 的尺寸/视口不匹配时不可判定；真实业务域名、宿主模型主动选择及逐步 AI 基准仍未验收。
+
+## 第四轮：双签候选、一次尝试和接续
+
+```sh
+testops efficient-test verify-web-admission ./plan.json --scope ./scope-v2.json --packet ./signatures.json --trust ./public-pins.json --prd ./requirements.md --ued ./ued.md
+testops efficient-test workflow ./state.json --prior ./checkpoint.json
+testops efficient-test report-web-preview ./observation-envelope.json
+testops efficient-test bind-web-api ./plan.json --catalog ./capacity-api-catalog.json --catalog-digest sha256:... --prd ./requirements.md --ued ./ued.md
+```
+
+验签包带两处规范 Base64 Ed25519 签章和 binding；独立公开公钥文件分别提供主体、Base64 SPKI、SPKI 的 SHA-256。信任文件不能来自被测系统或待审核的模型输出。核验依据原件、目的和本机时钟，不代替有权操作者和受保护宿主。验签成功仍明确返回不可执行、不可采证、未消费；不将私钥交给工具。
+
+`workflow` 展示缺少的材料；遇到已提交或未知，指向对账，不自行执行。内部工程日志对项目和运行身份只允许预留一次，跟换签章或随机数无关；持久化中断不回收。不对抗同 UID 篡改，不是生产消费通道。`report-web-preview` 输出未受信的状态与原生格式步草案，区分未运行、阻断、不可判定和明确失败；不写 RunStore 或质量门禁。`bind-web-api` 只生成独立 GET 的 API Plan v1 送审材料（不直接兼容 NativeHttp 派发契约），不把 UI/Web 结果转换为 API 通过。
+
+现有保护浏览器缺口仍单独保留，不能用工程禁网 Chrome 冒充正式隔离。正式 UI 截图、接口写入、外部业务域名与真实模型逐步基准均未验收。

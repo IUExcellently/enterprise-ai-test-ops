@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "webPlanDigest": "sha256:59ccc70940ad1b974f8d6615aaa0da51a5a6d9210baa650124ea1cb889b2d155",
+  "webCaseId": "tc-astra-booking-preview",
+  "target": "http://127.0.0.1:8192/",
+  "entries": [
+    {
+      "webStep": 21,
+      "apiCaseId": "tc-booking-capacity-api",
+      "method": "GET",
+      "auth": "none",
+      "path": "/api/capacity",
+      "status": 200,
+      "ref": "AC-03",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a"
+    }
+  ]
+}
