@@ -5,7 +5,11 @@ import { analyzeRuntimeStructure } from './index.js';
 export async function probeFixedRuntimeStructure() {
     if (arguments.length || process.env.TESTOPS_RUNTIME_HINTS_FIXTURE !== '1')
         throw Error('runtime-fixture-disabled');
-    const html = Buffer.from(`<button>Go</button><input><script>
+    const html = Buffer.from(`<style>button:hover{color:red}</style><button>Go</button><input><script>
+    document.body.addEventListener('click',e=>{if(e.target.matches('button'))return;});
+    const previous=new WeakSet([...document.body.children]);
+    const dynamic=document.createElement('button');dynamic.textContent='More';
+    queueMicrotask(()=>document.body.appendChild(dynamic));
     const b=document.querySelector('button'),i=document.querySelector('input');
     b.addEventListener('click',()=>{});b.addEventListener('mouseenter',()=>{});
     for(const type of ['blur','input','change'])i.addEventListener(type,()=>{});
@@ -34,12 +38,23 @@ export async function probeFixedRuntimeStructure() {
                     painted.add(id);
             }
             const body = root.children?.find(n => n.nodeName === 'HTML')?.children?.find(n => n.nodeName === 'BODY');
-            const controls = body?.children?.filter(n => ['BUTTON', 'INPUT'].includes(n.nodeName)).map(n => ({
-                node: n.backendNodeId, tag: n.localName, role: nodes.find(ax => ax.backendDOMNodeId === n.backendNodeId)?.role?.value,
+            if (!body)
+                throw Error('missing-body');
+            // 限定为本包固定页面，仅读取布尔投影，保留 CSS 候选与直接监听的区别。
+            const metadata = await page.evaluate(`(() => {
+        const hover=[...document.styleSheets].flatMap(sheet=>[...sheet.cssRules])
+          .filter(rule=>rule.selectorText==='button:hover').length>0;
+        return [...document.body.children].filter(n=>['BUTTON','INPUT'].includes(n.nodeName)).map(n=>({
+          appeared:!previous.has(n),cssHover:hover&&n.matches('button')
+        }));
+      })()`);
+            const delegated = listeners.filter(l => l.backendNodeId === body.backendNodeId).map(l => l.type);
+            const controls = body.children?.filter(n => ['BUTTON', 'INPUT'].includes(n.nodeName)).map((n, index) => ({
+                ...metadata[index], delegated, node: n.backendNodeId, tag: n.localName, role: nodes.find(ax => ax.backendDOMNodeId === n.backendNodeId)?.role?.value,
                 visible: painted.has(n.backendNodeId), enabled: !n.attributes?.includes('disabled'), listeners: listeners.filter(l => l.backendNodeId === n.backendNodeId).map(l => l.type)
             }));
             boundary();
-            return analyzeRuntimeStructure({ version: 1, controls, resources: [], sourceMapCount: 0 });
+            return analyzeRuntimeStructure({ version: 2, controls, resources: [], sourceMapCount: 0 });
         }
         finally {
             await session.detach();

@@ -5,6 +5,10 @@ import { parseArgs } from 'node:util';
 
 import { compileSemanticBatch } from '../../adapters/browser-worker/efficient-batch.js';
 import { analyzeRuntimeStructure } from '../../adapters/runtime-structure/index.js';
+import { buildSourceGraph } from '../../adapters/source-driven/graph.js';
+import { prepareEfficientWebHandoff } from '../../core/generation/efficient-web-handoff.js';
+import { compileEfficientWeb, verifyEfficientWebSources } from '../../core/generation/efficient-web.js';
+import { parseAssetBytes } from '../../core/assets/parse.js';
 import { analyzeSources } from '../../adapters/source-driven/index.js';
 import { analyzeImpact, routeTestingMode } from '../../core/efficient-testing/index.js';
 import { ExitCode } from '../../shared/exit-codes.js';
@@ -13,15 +17,19 @@ import type { CliIo } from './io.js';
 const HELP = [
   'testops efficient-test route <materials.json>',
   'testops efficient-test source --project <dir> [--prior <snapshot.json>] <relative-source>...',
+  'testops efficient-test source-manifest <manifest.json> --project <dir> [--prior <snapshot.json>]',
+  'testops efficient-test compile-web <plan.json> [--prd <doc>] [--ued <doc>]',
+  'testops efficient-test handoff-web <plan.json> --scope <scope.json> --target <loopback> --viewport <WxH>',
   'testops efficient-test runtime <projection.json>',
   'testops efficient-test compile <synthetic-batch.json>',
   '仅产出待审规划数据；不访问浏览器，不执行，不采证。',
 ].join('\n');
 const MAX_FILES = 24;
+const MANIFEST_FILES = 256;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 1024 * 1024;
-const INDEX_VERSION = 'source-index-v1-ts6.0.3';
+const INDEX_VERSION = 'source-index-v2-ts6.0.3';
 type SourceRecord = ReturnType<typeof analyzeSources>['files'][number];
 
 function sha256(input: string | Buffer): string {
@@ -59,6 +67,12 @@ function readBounded(inputPath: string, cap: number): Buffer {
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const parseJson = (path: string, cap = MAX_JSON_BYTES): unknown => JSON.parse(utf8.decode(readBounded(path, cap)));
 
+function readStrict(path: string): unknown {
+  const parsed = parseAssetBytes(readBounded(path, 128 * 1024), 'input.json', 'json');
+  if (!parsed.ok) throw new Error('输入必须是无重复键且符合限制的 JSON');
+  return parsed.value;
+}
+
 function sourcePath(input: unknown): input is string {
   return typeof input === 'string' && input.length <= 240 &&
     input.split('/').every(part => !part.startsWith('.') && /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u.test(part) &&
@@ -90,13 +104,13 @@ function isSourceRecord(value: unknown): value is SourceRecord {
       Number.isSafeInteger(fact.line) && fact.line > 0);
 }
 
-function readPrior(path: string, project: string): SourceRecord[] {
+function readPrior(path: string, project: string, aliases: unknown): SourceRecord[] {
   const data = parseJson(path);
-  if (!exactRecord(data, ['snapshot', 'snapshotSha256', 'kind', 'impact', 'cache', 'canExecute', 'trust']) ||
+  if (!exactRecord(data, ['snapshot', 'snapshotSha256', 'kind', 'impact', 'cache', 'canExecute', 'trust', 'graph']) ||
       data.kind !== 'source-hints' || data.trust !== 'untrusted-planning-hints' || data.canExecute !== false ||
-      !exactRecord(data.snapshot, ['version', 'project', 'files']) || data.snapshot.version !== INDEX_VERSION ||
-      data.snapshot.project !== project || !Array.isArray(data.snapshot.files) ||
-      data.snapshot.files.length > MAX_FILES || !data.snapshot.files.every(isSourceRecord) ||
+      !exactRecord(data.snapshot, ['version', 'project', 'files', 'aliases']) || data.snapshot.version !== INDEX_VERSION ||
+      JSON.stringify(aliases) !== JSON.stringify(data.snapshot.aliases) || data.snapshot.project !== project || !Array.isArray(data.snapshot.files) ||
+      data.snapshot.files.length > MANIFEST_FILES || !data.snapshot.files.every(isSourceRecord) ||
       new Set(data.snapshot.files.map(file => file.path)).size !== data.snapshot.files.length ||
       data.snapshotSha256 !== sha256(JSON.stringify(data.snapshot))) {
     throw new Error('来源快照损坏、不兼容或来自不同工作目录');
@@ -104,37 +118,74 @@ function readPrior(path: string, project: string): SourceRecord[] {
   return data.snapshot.files;
 }
 
-function indexSources(projectArg: string, args: readonly string[], priorFile?: string) {
+function fromManifest(project: string, path: string, prior?: string) {
+  const data = readStrict(path);
+  if ((!exactRecord(data, ['version', 'files']) && !exactRecord(data, ['version', 'files', 'aliases'])) ||
+      data.version !== 1 || !Array.isArray(data.files) || !data.files.every(sourcePath)) {
+    throw new Error('必须明确提供版本 1 的源码清单，禁止自动扫描');
+  }
+  return indexSources(project, data.files, prior, true, data.aliases);
+}
+
+function indexSources(projectArg: string, args: readonly string[], priorFile?: string, manifest = false, aliases: unknown = {}) {
+  const limit = manifest ? MANIFEST_FILES : MAX_FILES;
   const inputRoot = resolve(projectArg);
   const root = realpathSync.native(inputRoot);
   if (inputRoot !== root || !statSync(root).isDirectory()) throw new Error('项目目录必须为非符号链接的实际目录');
-  if (args.length < 1 || args.length > MAX_FILES || !args.every(sourcePath) ||
+  if (args.length < 1 || args.length > limit || !args.every(sourcePath) ||
       new Set(args.map(path => path.normalize('NFC').toLowerCase())).size !== args.length) {
-    throw new Error('必须提供 1 至 24 个不同且明确的项目相对源码路径');
+    throw new Error(`必须提供 1 至 ${limit} 个不同且明确的项目相对源码路径`);
   }
   const project = sha256(root);
-  const prior = priorFile === undefined ? [] : readPrior(priorFile, project);
+  const prior = priorFile === undefined ? [] : readPrior(priorFile, project, aliases);
   const priorMap = new Map(prior.map(file => [file.path, file]));
   let totalBytes = 0;
   let reused = 0;
-  const files = [...args].sort().map(path => {
+  const sorted = [...args].sort();
+  const files: SourceRecord[] = [];
+  let batches = 0;
+  let snapshotBytes = 0;
+  // 每次解析一个有界分片；热缓存只核对字节，完整影响图仍跨分片重建。
+  let pending: { path: string; content: string; digest: string }[] = [];
+  let pendingBytes = 0;
+  function append(file: SourceRecord) {
+    snapshotBytes += Buffer.byteLength(JSON.stringify(file));
+    if (snapshotBytes > MAX_JSON_BYTES) throw new Error('源码事实过多，请缩小范围');
+    files.push(file);
+  }
+  function flush() {
+    if (!pending.length) return;
+    const parsed = analyzeSources(pending).files;
+    if (parsed.length !== pending.length) throw new Error('源码分片结果缺项');
+    for (const [i, row] of parsed.entries()) {
+      if (!isSourceRecord(row) || row.sha256 !== pending[i]!.digest || row.path !== pending[i]!.path) {
+        throw new Error('源码索引输出不符合当前快照契约');
+      }
+      append(row);
+    }
+    batches++;
+    pending = [];
+    pendingBytes = 0;
+  }
+  for (const path of sorted) {
     const bytes = readBounded(join(root, path), MAX_FILE_BYTES);
     totalBytes += bytes.length;
-    if (totalBytes > MAX_SOURCE_BYTES) throw new Error('项目源码总量超出本次分析限制');
+    if (totalBytes > MAX_SOURCE_BYTES * (manifest ? 8 : 1)) throw new Error('项目源码总量超出本次分析限制');
     const digest = sha256(bytes);
     const cached = priorMap.get(path);
-    if (cached?.sha256 === digest) { reused++; return cached; }
-    const result = analyzeSources([{ path, content: utf8.decode(bytes) }]).files[0];
-    if (!isSourceRecord(result) || result.sha256 !== digest || result.path !== path) {
-      throw new Error('源码索引输出不符合当前快照契约');
-    }
-    return result;
-  });
-  const snapshot = { version: INDEX_VERSION, project, files };
+    if (cached?.sha256 === digest) { reused++; append(cached); continue; }
+    if (pending.length >= MAX_FILES || pendingBytes + bytes.length > MAX_SOURCE_BYTES) flush();
+    pending.push({ path, content: utf8.decode(bytes), digest });
+    pendingBytes += bytes.length;
+  }
+  flush();
+  files.sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const graph = buildSourceGraph(files, aliases);
+  const snapshot = { version: INDEX_VERSION, project, files, aliases };
   const impact = analyzeImpact(prior, files);
   return {
     kind: 'source-hints', trust: 'untrusted-planning-hints', snapshot, snapshotSha256: sha256(JSON.stringify(snapshot)),
-    impact, cache: { reused, indexed: files.length - reused }, canExecute: false,
+    impact, graph, cache: { reused, indexed: files.length - reused, batches }, canExecute: false,
   };
 }
 
@@ -144,22 +195,41 @@ export function runEfficientTesting(argv: readonly string[], io: CliIo): ExitCod
     return ExitCode.Success;
   }
   const [mode, ...args] = argv;
-  const singleFileMode = mode === 'route' || mode === 'runtime' || mode === 'compile';
+  const singleFileMode = mode === 'route' || mode === 'runtime' || mode === 'compile' || mode === 'compile-web' || mode === 'handoff-web';
+  const validOptions = mode === 'compile-web' ? ['prd', 'ued'] : mode === 'handoff-web' ? ['scope', 'target', 'viewport']
+    : singleFileMode ? [] : ['project', 'prior'];
   let parsed;
   try {
     parsed = parseArgs({ args, allowPositionals: true, strict: true, options: {
       project: { type: 'string' }, prior: { type: 'string' },
+      prd: { type: 'string' }, ued: { type: 'string' },
+      scope: { type: 'string' }, target: { type: 'string' }, viewport: { type: 'string' },
     } });
-    if ((singleFileMode && (parsed.positionals.length !== 1 || Object.keys(parsed.values).length !== 0)) ||
+    if (Object.keys(parsed.values).some(key => !validOptions.includes(key)) ||
+        (singleFileMode && parsed.positionals.length !== 1) ||
+        (mode === 'handoff-web' && (!parsed.values.scope || !parsed.values.target || !parsed.values.viewport)) ||
         (mode === 'source' && (!parsed.values.project || !parsed.positionals.length)) ||
-        (mode !== 'source' && !singleFileMode)) throw new Error('用法无效');
+        (mode === 'source-manifest' && (!parsed.values.project || parsed.positionals.length !== 1)) ||
+        (mode !== 'source' && mode !== 'source-manifest' && !singleFileMode)) throw new Error('用法无效');
   } catch {
     io.stderr(HELP + '\n');
     return ExitCode.Usage;
   }
   try {
     const first = parsed.positionals[0]!;
-    const result = mode === 'route' ? routeTestingMode(parseJson(first, 4096))
+    const compileWeb = () => {
+      const compiled = compileEfficientWeb(readStrict(first));
+      const documents = [
+        ...(parsed.values.prd ? [{ source: 'PRD' as const, bytes: readBounded(parsed.values.prd, 4 * 1024 * 1024) }] : []),
+        ...(parsed.values.ued ? [{ source: 'UED' as const, bytes: readBounded(parsed.values.ued, 4 * 1024 * 1024) }] : []),
+      ];
+      return { ...compiled, sourceByteCheck: documents.length ? verifyEfficientWebSources(compiled.plan, documents) : null };
+    };
+    const result = mode === 'source-manifest' ? fromManifest(parsed.values.project!, first, parsed.values.prior)
+      : mode === 'compile-web' ? compileWeb()
+      : mode === 'handoff-web' ? prepareEfficientWebHandoff(readStrict(first), readBounded(parsed.values.scope!, 24 * 1024),
+        parsed.values.target!, [parsed.values.viewport!])
+      : mode === 'route' ? routeTestingMode(parseJson(first, 4096))
       : mode === 'runtime' ? analyzeRuntimeStructure(parseJson(first, 128 * 1024))
         : mode === 'compile' ? compileSemanticBatch(parseJson(first, 24 * 1024))
           : indexSources(parsed.values.project!, parsed.positionals, parsed.values.prior);

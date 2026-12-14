@@ -26,3 +26,19 @@ testops efficient-test compile /private/tmp/reviewed-synthetic-draft.json
 ```
 
 预期来源须另外核对，生成脚本不得跳过授权。异常不重试、不修改断言、不生成正式 Run 或证据。真实 Web、API、防御、UI 仍通过既有签署、隔离、RunStore 和门禁；本轮未接管正式分发。真实 AI 对照、实际 Token 及通用脚本生成仍待验证。
+
+## 第二轮：显式清单与编译计划
+
+`source-manifest` 示例：`{"version":1,"files":["src/router.ts","src/Visit.vue"],"aliases":{"@":"src"}}`。最多 256 文件、8 MiB，每批最多 24 文件或 1 MiB；不读 tsconfig、不执行别名或自动扫描。TS/TSX 使用 AST，Vue 模板仍为保守分析。显式导入可形成文件与符号依赖；动态、全局注册和不支持的表达式保留未知。v1 快照、跨项目或别名变化时重新索引。
+
+```sh
+testops efficient-test source-manifest ./manifest.json --project "$(pwd -P)"
+testops efficient-test compile-web ./plan.json --prd ./requirements.md --ued ./ued.md
+testops efficient-test handoff-web ./plan.json --scope ./scope.json --target http://127.0.0.1:8192/booking --viewport 1280x720
+```
+
+Web 工程计划支持登记导航、Click、Fill、Hover、Blur、Select 及文本/值/可见性和本轮已观测的单次 GET 2xx。不接受自由脚本、任意请求或任意定位表达式。核对原文字节不是语义审签；执行异常停步，不自动重放或覆盖预期。
+
+`handoff-web` 只把无损的导航、label 填写与值断言交给既有 Web 预审。不支持步骤整份阻断，不签发许可。运行时 v2 只增加委托、CSS Hover 和动态出现提示。固定离线探针不读取真实站点、源码、正文或 Source Map。
+
+独立预约工程试点位于 `examples/independent-efficiency-pilot/`。Chrome 保持禁网，三轮仅由本机 Node 单次 GET 合成 API，再把应答中介给 Chrome。没有真实业务写入，没有正式 RunStore、证据或门禁放行。

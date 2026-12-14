@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "caseId": "tc-astra-booking-preview",
+  "sourceFiles": [
+    {
+      "path": "public/app.mjs",
+      "digest": "sha256:998beabf569bdd1a8ce8db1ce6e684f02646e2db8580fc21b6943ee9eb8caeca"
+    },
+    {
+      "path": "public/form.mjs",
+      "digest": "sha256:ae3e86de0d22b3c8f606f7689197e721f622fa46a0382be75b0fd9c572bbbe98"
+    },
+    {
+      "path": "public/routing.mjs",
+      "digest": "sha256:d47e503fa0d941ad4828ebff29e0ac4f68f6917c9d57b699a30756c61f8b339c"
+    }
+  ],
+  "steps": [
+    {
+      "op": "navigate",
+      "path": "/booking"
+    },
+    {
+      "op": "expect-visible",
+      "source": "PRD",
+      "ref": "AC-01",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": true,
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-01",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": false,
+      "target": {
+        "by": "testid",
+        "name": "help-tip"
+      }
+    },
+    {
+      "op": "hover",
+      "target": {
+        "by": "testid",
+        "name": "help-control"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-01",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": true,
+      "target": {
+        "by": "testid",
+        "name": "help-tip"
+      }
+    },
+    {
+      "op": "hover",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-01",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": false,
+      "target": {
+        "by": "testid",
+        "name": "help-tip"
+      }
+    },
+    {
+      "op": "fill",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "value": "合成申请人"
+    },
+    {
+      "op": "expect-value",
+      "source": "PRD",
+      "ref": "AC-01",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": "合成申请人",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      }
+    },
+    {
+      "op": "blur",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      }
+    },
+    {
+      "op": "expect-text",
+      "source": "PRD",
+      "ref": "AC-01",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": "申请人已确认",
+      "target": {
+        "by": "testid",
+        "name": "applicant-state"
+      }
+    },
+    {
+      "op": "select",
+      "target": {
+        "by": "label",
+        "name": "访问方式"
+      },
+      "value": "现场"
+    },
+    {
+      "op": "expect-visible",
+      "source": "PRD",
+      "ref": "AC-02",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": true,
+      "target": {
+        "by": "testid",
+        "name": "seat-note"
+      }
+    },
+    {
+      "op": "expect-text",
+      "source": "PRD",
+      "ref": "AC-02",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": "座位说明",
+      "target": {
+        "by": "testid",
+        "name": "seat-note"
+      }
+    },
+    {
+      "op": "click",
+      "target": {
+        "by": "text",
+        "name": "打开预览"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "PRD",
+      "ref": "AC-02",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": true,
+      "target": {
+        "by": "testid",
+        "name": "preview-title"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-02",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": false,
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-02",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": false,
+      "target": {
+        "by": "label",
+        "name": "访问方式"
+      }
+    },
+    {
+      "op": "expect-text",
+      "source": "UED",
+      "ref": "UI-02",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": "预约预览",
+      "target": {
+        "by": "testid",
+        "name": "preview-title"
+      }
+    },
+    {
+      "op": "click",
+      "target": {
+        "by": "text",
+        "name": "核对名额"
+      }
+    },
+    {
+      "op": "expect-response",
+      "source": "PRD",
+      "ref": "AC-03",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": 200,
+      "path": "/api/capacity"
+    },
+    {
+      "op": "expect-text",
+      "source": "PRD",
+      "ref": "AC-03",
+      "digest": "sha256:666312607d0f39def3217717e0f6164907b3ffdfdaaeb21b89468e14d77b103a",
+      "expected": "可预约 4 位",
+      "target": {
+        "by": "testid",
+        "name": "capacity-state"
+      }
+    },
+    {
+      "op": "click",
+      "target": {
+        "by": "text",
+        "name": "关闭预览"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-02",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": false,
+      "target": {
+        "by": "testid",
+        "name": "preview-title"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-02",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": true,
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      }
+    },
+    {
+      "op": "expect-visible",
+      "source": "UED",
+      "ref": "UI-02",
+      "digest": "sha256:7f960ee010126901d2af7f823b8cf03ecb083747013ddc5e70d47de47273a7af",
+      "expected": true,
+      "target": {
+        "by": "label",
+        "name": "访问方式"
+      }
+    }
+  ]
+}

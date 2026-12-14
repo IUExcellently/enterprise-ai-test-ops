@@ -19,6 +19,21 @@ it('拒绝重复节点、越界、未知事件及额外信息，不转录输入'
 // 合成工程专用：固定无网络页面，批量关联 CDP 后端节点，不接受外部地址或宿主页。
 it.runIf(process.env.TESTOPS_RUNTIME_HINTS_FIXTURE==='1')('固定离线 Chrome 以一次监听器遍历关联多控件',async()=>{
   const result=await probeFixedRuntimeStructure();
-  expect(result.controls.map(x=>x.direct)).toEqual([['click','hover'],['blur','change','input']]);
-  expect(result.controls.map(x=>x.state)).toEqual(['candidate','candidate']);
+  expect(result.controls.map(x=>x.direct)).toEqual([['click','hover'],['blur','change','input'],[]]);
+  expect(result.controls.map(x=>x.state)).toEqual(['candidate','candidate','candidate']);
+  expect(result.controls.map(x=>x.hints)).toMatchObject([
+    {cssHover:true,delegated:['click'],appeared:false},
+    {cssHover:false,delegated:['click'],appeared:false},
+    {cssHover:true,delegated:['click'],appeared:true},
+  ]);
 },15000);
+
+it('委托或 CSS 候选本身不证明可操作或可以执行',()=>{
+  const v={node:1,tag:'div',role:'generic',visible:true,enabled:true,listeners:[],delegated:['click'],cssHover:true,appeared:false};
+  const projection={...sample,version:2,controls:[v]};
+  expect(analyzeRuntimeStructure(projection)).toMatchObject({formalReady:false,controls:[
+    {state:'unknown',events:[],hints:{candidates:['click','hover']}}]});
+  for(const extra of [{delegated:['mouseenter']},{cssHover:'yes'},{appeared:0},{raw:'no'}]){
+    expect(()=>analyzeRuntimeStructure({...projection,controls:[{...v,...extra}]})).toThrow('runtime-projection-invalid');
+  }
+});

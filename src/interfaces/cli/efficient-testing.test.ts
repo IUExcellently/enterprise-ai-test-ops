@@ -94,3 +94,44 @@ describe('高效测试规划入口', () => {
     expect((await cli('compile', f.json('batch.json', batch))).code).toBe(1);
   });
 });
+
+it('清单跨分片传播变更，复用未变化的文件，别名变化不继承旧图', async () => {
+  const f = fixture();
+  const files = Array.from({ length: 53 }, (_, i) => 'part' + String(i).padStart(2, '0') + '.ts');
+  for (const [i, file] of files.entries()) {
+    f.write(file, i === files.length - 1 ? 'export const leaf = 1;' : "import './" + files[i + 1] + "';");
+  }
+  const manifest = f.json('manifest.json', { version: 1, files });
+  const args = ['source-manifest', manifest, '--project', f.root];
+  const initial = await cli(...args);
+  expect(initial.error).toBe('');
+  expect(JSON.parse(initial.out) as unknown).toMatchObject({
+    graph: { formalReady: false }, cache: { reused: 0, indexed: 53, batches: 3 },
+  });
+  const prior = f.write('snapshot.json', initial.out);
+  f.write(files[52]!, 'export const leaf = 2;');
+  const warm = await cli(...args, '--prior', prior);
+  expect(warm.error).toBe('');
+  expect(JSON.parse(warm.out) as unknown).toMatchObject({
+    cache: { reused: 52, indexed: 1, batches: 1 },
+    impact: { changed: ['part52.ts'], affected: files, maySkipRegression: false },
+  });
+  f.json('manifest.json', { version: 1, files, aliases: { '@': 'src' } });
+  expect((await cli(...args, '--prior', prior)).code).toBe(1);
+  f.json('manifest.json', { version: 1, files: [...files, '../other.ts'] });
+  expect((await cli(...args)).code).toBe(1);
+  f.write('manifest.json', '{"version":1,"files":[],"files":["part00.ts"]}');
+  expect((await cli(...args)).code).toBe(1);
+});
+
+it('Web 编译入口仅产出待审核脚本，不授予执行权限', async () => {
+  const f = fixture();
+  const path = f.json('web.json', { version: 1, caseId: 'visit', steps: [
+    { op: 'click', target: { by: 'testid', name: 'open' } },
+    { op: 'expect-text', target: { by: 'testid', name: 'result' }, expected: 'OK', source: 'PRD',
+      ref: 'AC-1', digest: 'sha256:' + 'a'.repeat(64) },
+  ] });
+  const result = await cli('compile-web', path);
+  expect(result.error).toBe('');
+  expect(JSON.parse(result.out) as unknown).toMatchObject({ executionAuthorized: false, formalReady: false });
+});

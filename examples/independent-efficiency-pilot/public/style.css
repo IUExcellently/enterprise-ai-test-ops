@@ -1,0 +1,9 @@
+main { display: grid; gap: 16px; max-width: 760px; margin: auto; }
+[hidden] { display: none !important; }
+.help { max-width: 200px; }
+.help span { display: none; }
+.help:hover span { display: block; }
+label { display: block; margin-block: 8px; }
+
+/* 路由入口和下一页帮助区不在同一指针位置。 */
+#booking .help { margin-block-start: 72px; }

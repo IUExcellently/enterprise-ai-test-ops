@@ -1,6 +1,6 @@
 # 产品路线图
 
-[源码与运行时结构驱动专项](alpha5-efficient-test-planning.md)：离线索引、按摘要复用及受限批次工程化；正式外部环境与真实模型性能对照待验。
+[源码与运行时结构驱动专项](alpha5-efficient-test-planning.md)：显式清单、结构提示 v2、独立预约链路和只读预审交接；正式外部环境与逐步 AI 对照待验。
 
 专用 Linux 宿主、受限 Web/UI 工程接线、本机合成 HTTPS 和外部 JSON 见 [Alpha.5 本轮接续](alpha5-https-browser-host-checkpoint.md)。
 

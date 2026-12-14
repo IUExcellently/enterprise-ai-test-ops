@@ -55,11 +55,13 @@ function indexFile(ts: typeof typescript, { path, content }: SourceInput): Sourc
     }
     facts.push({ kind, name, owner, line: start + 1 });
   }
-  function dependency(value: string | undefined) {
-    if (value && value.length <= 240 && /^(?:\.{1,2}\/|@\/)[\p{L}\p{N}_./-]+$/u.test(value)) {
+  function dependency(value: string | undefined): boolean {
+    if (value && value.length <= 240 && /^(?:\.{1,2}\/|[@~][\w-]*\/|[a-zA-Z][\w-]*\/)[\p{L}\p{N}_./-]+$/u.test(value)) {
       if (dependencies.size >= 512) throw new Error('依赖数量越界');
       dependencies.add(value);
+      return true;
     } else unresolved.add('external-or-dynamic-import');
+    return false;
   }
   function script(text: string, base: number, jsx: boolean) {
     const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false, jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
@@ -72,7 +74,37 @@ function indexFile(ts: typeof typescript, { path, content }: SourceInput): Sourc
       if (depth > 256) throw new Error('源码嵌套层次越界');
       const at = base + node.getStart(tree);
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) && node.moduleSpecifier) {
-        dependency(literal(node.moduleSpecifier));
+        const request = literal(node.moduleSpecifier);
+        if (dependency(request) && request && ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
+          const clause = node.importClause;
+          if (clause?.name) emit('import', clause.name.text, request, at);
+          const bindings = clause?.namedBindings;
+          if (bindings && ts.isNamedImports(bindings)) {
+            for (const binding of bindings.elements) if (!binding.isTypeOnly) {
+              emit('import', binding.name.text, request, at);
+              if (binding.propertyName && ts.isIdentifier(binding.propertyName)) {
+                emit('import-alias', binding.name.text, binding.propertyName.text, at);
+              }
+            }
+          } else if (bindings) emit('import', bindings.name.text, request, at);
+        }
+      }
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const component = node.tagName.getText(tree);
+        if (/^[A-Z]/.test(component) && symbol.test(component)) emit('component', component, owner, at);
+        for (const attr of node.attributes.properties) {
+          if (!ts.isJsxAttribute(attr)) { unresolved.add('jsx-spread'); continue; }
+          const key = attr.name.getText(tree);
+          if (['required', 'min', 'max', 'minLength', 'maxLength', 'pattern'].includes(key)) {
+            emit('rule', key, component, at);
+          }
+          if (!/^on[A-Z]/.test(key)) continue;
+          const event = key.slice(2).toLowerCase();
+          const handler = attr.initializer && ts.isJsxExpression(attr.initializer) ? attr.initializer.expression : undefined;
+          const ref = handler && (ts.isIdentifier(handler) || ts.isPropertyAccessExpression(handler)) ? handler.getText(tree) : '';
+          if (events.has(event) && symbol.test(ref)) emit('event', event, ref, at);
+          else unresolved.add('dynamic-event');
+        }
       }
       if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) ||
           ts.isVariableDeclaration(node) && node.initializer && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) {
@@ -89,7 +121,7 @@ function indexFile(ts: typeof typescript, { path, content }: SourceInput): Sourc
             if (arg && resource.test(arg)) emit('api', arg, owner, at);
             else unresolved.add('dynamic-api');
           }
-          if (callee === 'defineStore' || /^use\w+Store$/.test(callee)) emit('store', callee, owner, at);
+          if (['defineStore', 'useState', 'useReducer', 'useSelector', 'useDispatch', 'reactive', 'ref'].includes(callee) || /^use\w+Store$/.test(callee)) emit('store', callee, owner, at);
           if (callee.endsWith('.addEventListener')) {
             const handler = node.arguments[1];
             if (arg && events.has(arg) && handler && ts.isIdentifier(handler)) emit('event', arg, handler.text, at);
@@ -133,9 +165,35 @@ function indexFile(ts: typeof typescript, { path, content }: SourceInput): Sourc
       const offset = (start?.index ?? 0) + tag.index;
       if (tag[0].length > 4096) { unresolved.add('long-tag'); continue; }
       if (/^[A-Z]|-/.test(name)) emit('component', name, '', offset);
-      for (const attr of tag[2]!.matchAll(/\s(?:@|v-on:)([\w-]+)(?:\.[\w-]+)*\s*=\s*(["'])(.*?)\2/g)) {
-        const handler = attr[3]!.trim().replace(/\(\)$/, '');
-        if (events.has(attr[1]!) && symbol.test(handler)) emit('event', attr[1]!, handler, offset);
+      // 顺序消费完整属性，不能在另一个属性的字符串值中识别指令。
+      const attributes = /\s+([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gy;
+      const raw = tag[2]!;
+      let cursor = 0;
+      while (cursor < raw.length) {
+        const attr = attributes.exec(raw);
+        if (!attr) {
+          if (!/^\s*\/?\s*$/.test(raw.slice(cursor))) unresolved.add('unknown-template-attribute');
+          break;
+        }
+        cursor = attributes.lastIndex;
+        const key = attr[1]!;
+        const rule = /^(?:v-bind:|:)?(required|min|max|minlength|maxlength|pattern|rules)$/.exec(key);
+        if (rule) emit('rule', rule[1]!, name, offset);
+        const event = /^(?:@|v-on:)([\w-]+)(?:\.[\w-]+)*$/.exec(key);
+        if (!event) continue;
+        const value = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
+        if (!events.has(event[1]!) || !value || value.length > 512) { unresolved.add('dynamic-event'); continue; }
+        // 只解析一个静态引用或直接调用，不保留参数，不执行内联表达式。
+        const tree = ts.createSourceFile('event.ts', value, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+        const statement = tree.statements[0];
+        if ((tree as TS.SourceFile & { parseDiagnostics: readonly TS.Diagnostic[] }).parseDiagnostics.length ||
+            tree.statements.length !== 1 || !statement || !ts.isExpressionStatement(statement)) {
+          unresolved.add('dynamic-event'); continue;
+        }
+        const expr = statement.expression;
+        const ref = ts.isCallExpression(expr) ? expr.expression : expr;
+        const handler = ref.getText(tree);
+        if (symbol.test(handler)) emit('event', event[1]!, handler, offset);
         else unresolved.add('dynamic-event');
       }
     }
