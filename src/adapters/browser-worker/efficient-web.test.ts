@@ -1,3 +1,4 @@
+import {EventEmitter} from 'node:events';
 import type {Page} from 'playwright-core';
 import {expect,it} from 'vitest';
 import {compileEfficientWeb} from '../../core/generation/efficient-web.js';
@@ -10,9 +11,9 @@ const input={version:1,caseId:'case1',steps:[
   {op:'fill',target,value:'item'},
   {op:'blur',target},
   {op:'hover',target},
-  {op:'click',target},
   {op:'select',target,value:'A'},
   {op:'expect-visible',target,expected:true,...oracle},
+  {op:'click',target},
   {op:'expect-response',path:'/items',expected:200,...oracle,ref:'AC2'},
   {op:'expect-text',target,expected:'Ready',...oracle,ref:'AC3'},
 ]};
@@ -22,10 +23,18 @@ function fake(){
   const element={waitFor(){},count:()=>1,isVisible:()=>true,innerText:()=>'Ready',
     click:()=>actions.push('click'),blur:()=>actions.push('blur'),hover:()=>actions.push('hover'),
     fill:(v:string)=>actions.push(v),selectOption:({label}:{label:string})=>actions.push(label)};
+  const events=new EventEmitter();
+  const emit=(status:number)=>{
+    const request={url:()=>'https://example.invalid/items',method:()=>'GET',frame:()=>frame,
+      redirectedFrom:()=>null,resourceType:()=>'fetch',postData:()=>null};
+    events.emit('request',request);
+    events.emit('response',{url:request.url,request:()=>request,status:()=>status,fromServiceWorker:()=>false});
+    return status;
+  };
   const page={context:()=>ctx,frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false,
-    getByTestId:()=>element,on(){},off(){}} as unknown as Page;
+    getByTestId:()=>element,url:()=>'https://example.invalid/list',on:events.on.bind(events),off:events.off.bind(events)} as unknown as Page;
   const bridge={navigate:(path:string)=>{actions.push(path);return Promise.resolve();},responseStatus:()=>Promise.resolve(200)};
-  return {page,element,actions,bridge};
+  return {page,element,actions,bridge,emit,events};
 }
 it('无桥或绑定漂移时不开始操作',async()=>{
   const {page,actions,bridge}=fake();
@@ -38,10 +47,11 @@ it('无桥或绑定漂移时不开始操作',async()=>{
 it('九步执行不调用模型，明确失败保留以往断言',async()=>{
   const {planDigest}=compileEfficientWeb(input);
   for(const status of [200,503]){
-    const {page,actions,bridge}=fake();
+    const {page,actions,bridge,emit,element}=fake();
+    element.click=()=>{emit(status);return actions.push('click');};
     bridge.responseStatus=()=>Promise.resolve(status);
     const result=await runEfficientWeb(page,input,planDigest,AbortSignal.timeout(5000),()=>{},bridge);
-    expect(actions).toEqual(['/list','item','blur','hover','click','A']);
+    expect(actions).toEqual(['/list','item','blur','hover','A','click']);
     expect(result).toMatchObject({status:status===200?'Passed':'Failed',modelCalls:0,formalReady:false,
       observed:status===200?[true,true,true]:[true,false],remaining:status===200?0:1});
   }
@@ -63,4 +73,39 @@ it('宿主取消时不继续执行或重试悬挂的桥操作',async()=>{
   expect(await runEfficientWeb(page,input,planDigest,stop.signal,()=>{},bridge))
     .toMatchObject({status:'Unknown',completed:0,remaining:9});
   expect(actions).toEqual([]);
+});
+
+it('勾选、取消和限定 Escape 逐步执行，断言保留布尔值',async()=>{
+  const {page,element,actions}=fake();
+  let checked=false;
+  Object.assign(element,{
+    check(){actions.push('check');checked=true;},
+    uncheck(){actions.push('uncheck');checked=false;},
+    isChecked:()=>checked,
+    press(key:string){actions.push(key);},
+  });
+  const plan={...input,steps:[{op:'check',target},{op:'expect-checked',target,expected:true,...oracle},
+    {op:'uncheck',target},{op:'press',target,key:'Escape'},{op:'expect-checked',target,expected:false,...oracle,ref:'AC2'}]};
+  expect(await runEfficientWeb(page,plan,compileEfficientWeb(plan).planDigest,AbortSignal.timeout(5000),()=>{}))
+    .toMatchObject({status:'Passed',observed:[true,true],completed:5});
+  expect(actions).toEqual(['check','uncheck','Escape']);
+});
+
+it('早于点击的同路径请求、重复请求、缺失请求和桥失真均停止，且回收监听器',async()=>{
+  for(const scenario of ['early','duplicate','missing','mismatch']){
+    const {page,bridge,emit,events,element,actions}=fake();
+    let calls=0;
+    if(scenario==='early')bridge.navigate=()=>{emit(200);return Promise.resolve();};
+    element.click=()=>{
+      if(scenario==='duplicate')emit(200);
+      if(scenario!=='missing')emit(scenario==='mismatch'?503:200);
+      return actions.push('click');
+    };
+    bridge.responseStatus=()=>{calls++;return Promise.resolve(200);};
+    const result=await runEfficientWeb(page,input,compileEfficientWeb(input).planDigest,AbortSignal.timeout(500),()=>{},bridge);
+    expect(result).toMatchObject({status:'Unknown',observed:scenario==='early'?[]:[true]});
+    if(scenario==='early')expect(actions).toEqual([]);
+    expect(calls).toBe(scenario==='mismatch'?1:0);
+    expect(events.eventNames()).toEqual([]);
+  }
 });

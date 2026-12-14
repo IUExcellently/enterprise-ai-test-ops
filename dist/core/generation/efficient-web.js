@@ -31,8 +31,10 @@ function route(x) {
 function step(x) {
     if (exact(x, 'op path') && x.op === 'navigate')
         return { op: x.op, path: route(x.path) };
-    if (exact(x, 'op target') && (x.op === 'click' || x.op === 'hover' || x.op === 'blur'))
+    if (exact(x, 'op target') && (x.op === 'click' || x.op === 'hover' || x.op === 'blur' || x.op === 'check' || x.op === 'uncheck'))
         return { op: x.op, target: target(x.target) };
+    if (exact(x, 'op target key') && x.op === 'press' && x.key === 'Escape')
+        return { op: x.op, target: target(x.target), key: x.key };
     if (exact(x, 'op target value') && (x.op === 'fill' || x.op === 'select') && text(x.value)) {
         if (x.op === 'select' && !x.value)
             return deny();
@@ -51,7 +53,7 @@ function step(x) {
         return { ...citation, op: x.op, path: route(x.path), expected: x.expected };
     }
     const subject = target(x.target);
-    if (x.op === 'expect-visible' && typeof x.expected === 'boolean')
+    if ((x.op === 'expect-visible' || x.op === 'expect-checked') && typeof x.expected === 'boolean')
         return { ...citation, op: x.op, target: subject, expected: x.expected };
     if ((x.op === 'expect-text' || x.op === 'expect-value') && text(x.expected))
         return { ...citation, op: x.op, target: subject, expected: x.expected };
@@ -85,7 +87,7 @@ export function compileEfficientWeb(input) {
         if (!('source' in s))
             return [];
         if (s.op === 'expect-response') {
-            if (responses.has(s.path))
+            if (plan.steps[i - 1]?.op !== 'click' || responses.has(s.path))
                 return deny();
             responses.add(s.path);
         }

@@ -4,6 +4,9 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compileSemanticBatch } from '../../adapters/browser-worker/efficient-batch.js';
 import { analyzeRuntimeStructure } from '../../adapters/runtime-structure/index.js';
+import { correlateRuntime } from '../../adapters/source-driven/runtime-correlation.js';
+import { prepareAssetReuse } from '../../core/efficient-testing/reuse.js';
+import { prepareEfficientWebReviewV2 } from '../../core/generation/efficient-web-review-v2.js';
 import { buildSourceGraph } from '../../adapters/source-driven/graph.js';
 import { prepareEfficientWebHandoff } from '../../core/generation/efficient-web-handoff.js';
 import { compileEfficientWeb, verifyEfficientWebSources } from '../../core/generation/efficient-web.js';
@@ -17,6 +20,9 @@ const HELP = [
     'testops efficient-test source-manifest <manifest.json> --project <dir> [--prior <snapshot.json>]',
     'testops efficient-test compile-web <plan.json> [--prd <doc>] [--ued <doc>]',
     'testops efficient-test handoff-web <plan.json> --scope <scope.json> --target <loopback> --viewport <WxH>',
+    'testops efficient-test review-web-v2 <plan.json> --scope <scope.json> --prd <doc> [--ued <doc>]',
+    'testops efficient-test reuse-web <bindings.json> [--prior <snapshot.json>]',
+    'testops efficient-test correlate <source-runtime.json>',
     'testops efficient-test runtime <projection.json>',
     'testops efficient-test compile <synthetic-batch.json>',
     '仅产出待审规划数据；不访问浏览器，不执行，不采证。',
@@ -26,7 +32,7 @@ const MANIFEST_FILES = 256;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 1024 * 1024;
-const INDEX_VERSION = 'source-index-v2-ts6.0.3';
+const INDEX_VERSION = 'source-index-v3-ts6.0.3';
 function sha256(input) {
     return createHash('sha256').update(input).digest('hex');
 }
@@ -64,8 +70,8 @@ function readBounded(inputPath, cap) {
 }
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const parseJson = (path, cap = MAX_JSON_BYTES) => JSON.parse(utf8.decode(readBounded(path, cap)));
-function readStrict(path) {
-    const parsed = parseAssetBytes(readBounded(path, 128 * 1024), 'input.json', 'json');
+function readStrict(path, cap = 128 * 1024) {
+    const parsed = parseAssetBytes(readBounded(path, cap), 'input.json', 'json');
     if (!parsed.ok)
         throw new Error('输入必须是无重复键且符合限制的 JSON');
     return parsed.value;
@@ -195,9 +201,10 @@ export function runEfficientTesting(argv, io) {
         return ExitCode.Success;
     }
     const [mode, ...args] = argv;
-    const singleFileMode = mode === 'route' || mode === 'runtime' || mode === 'compile' || mode === 'compile-web' || mode === 'handoff-web';
+    const singleFileMode = ['route', 'runtime', 'compile', 'compile-web', 'handoff-web', 'review-web-v2', 'reuse-web', 'correlate'].includes(mode ?? '');
     const validOptions = mode === 'compile-web' ? ['prd', 'ued'] : mode === 'handoff-web' ? ['scope', 'target', 'viewport']
-        : singleFileMode ? [] : ['project', 'prior'];
+        : mode === 'review-web-v2' ? ['prd', 'ued', 'scope'] : mode === 'reuse-web' ? ['prior']
+            : singleFileMode ? [] : ['project', 'prior'];
     let parsed;
     try {
         parsed = parseArgs({ args, allowPositionals: true, strict: true, options: {
@@ -207,6 +214,7 @@ export function runEfficientTesting(argv, io) {
             } });
         if (Object.keys(parsed.values).some(key => !validOptions.includes(key)) ||
             (singleFileMode && parsed.positionals.length !== 1) ||
+            (mode === 'review-web-v2' && (!parsed.values.scope || (!parsed.values.prd && !parsed.values.ued))) ||
             (mode === 'handoff-web' && (!parsed.values.scope || !parsed.values.target || !parsed.values.viewport)) ||
             (mode === 'source' && (!parsed.values.project || !parsed.positionals.length)) ||
             (mode === 'source-manifest' && (!parsed.values.project || parsed.positionals.length !== 1)) ||
@@ -219,21 +227,32 @@ export function runEfficientTesting(argv, io) {
     }
     try {
         const first = parsed.positionals[0];
+        const readDocuments = () => [
+            ...(parsed.values.prd ? [{ source: 'PRD', bytes: readBounded(parsed.values.prd, 4 * 1024 * 1024) }] : []),
+            ...(parsed.values.ued ? [{ source: 'UED', bytes: readBounded(parsed.values.ued, 4 * 1024 * 1024) }] : []),
+        ];
         const compileWeb = () => {
             const compiled = compileEfficientWeb(readStrict(first));
-            const documents = [
-                ...(parsed.values.prd ? [{ source: 'PRD', bytes: readBounded(parsed.values.prd, 4 * 1024 * 1024) }] : []),
-                ...(parsed.values.ued ? [{ source: 'UED', bytes: readBounded(parsed.values.ued, 4 * 1024 * 1024) }] : []),
-            ];
+            const documents = readDocuments();
             return { ...compiled, sourceByteCheck: documents.length ? verifyEfficientWebSources(compiled.plan, documents) : null };
+        };
+        const correlate = () => {
+            const input = readStrict(first, 1024 * 1024);
+            if (!exactRecord(input, ['files', 'runtime', 'keys']) || !Array.isArray(input.files) ||
+                input.files.length > MANIFEST_FILES || !input.files.every(isSourceRecord))
+                throw new Error('关联材料不符合索引契约');
+            return correlateRuntime(input.files, input.runtime, input.keys);
         };
         const result = mode === 'source-manifest' ? fromManifest(parsed.values.project, first, parsed.values.prior)
             : mode === 'compile-web' ? compileWeb()
-                : mode === 'handoff-web' ? prepareEfficientWebHandoff(readStrict(first), readBounded(parsed.values.scope, 24 * 1024), parsed.values.target, [parsed.values.viewport])
-                    : mode === 'route' ? routeTestingMode(parseJson(first, 4096))
-                        : mode === 'runtime' ? analyzeRuntimeStructure(parseJson(first, 128 * 1024))
-                            : mode === 'compile' ? compileSemanticBatch(parseJson(first, 24 * 1024))
-                                : indexSources(parsed.values.project, parsed.positionals, parsed.values.prior);
+                : mode === 'review-web-v2' ? prepareEfficientWebReviewV2(readStrict(first), readBounded(parsed.values.scope, 128 * 1024), readDocuments())
+                    : mode === 'reuse-web' ? prepareAssetReuse(readStrict(first), parsed.values.prior ? readStrict(parsed.values.prior, 512 * 1024) : undefined)
+                        : mode === 'correlate' ? correlate()
+                            : mode === 'handoff-web' ? prepareEfficientWebHandoff(readStrict(first), readBounded(parsed.values.scope, 24 * 1024), parsed.values.target, [parsed.values.viewport])
+                                : mode === 'route' ? routeTestingMode(parseJson(first, 4096))
+                                    : mode === 'runtime' ? analyzeRuntimeStructure(parseJson(first, 128 * 1024))
+                                        : mode === 'compile' ? compileSemanticBatch(parseJson(first, 24 * 1024))
+                                            : indexSources(parsed.values.project, parsed.positionals, parsed.values.prior);
         const output = JSON.stringify(result);
         if (Buffer.byteLength(output) + 1 > MAX_JSON_BYTES)
             throw new Error('输出超出快照大小限制');

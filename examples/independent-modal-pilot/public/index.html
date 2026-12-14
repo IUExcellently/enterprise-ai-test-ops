@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>合成偏好设置</title>
+<style>
+  [hidden] { display:none !important; }
+  [data-testid="settings"] { box-sizing:border-box; width:144px; height:44px; font-size:16px; }
+</style>
+</head>
+<body>
+<main>
+<button type="button" data-testid="settings">偏好设置</button>
+<dialog data-testid="dialog" aria-label="偏好设置">
+  <label for="notice">启用通知</label><input type="checkbox" id="notice" data-testid="notice">
+  <p data-testid="hint" hidden>将显示合成通知</p>
+</dialog>
+</main>
+<script>
+  const modal = document.querySelector('dialog');
+  const notice = document.querySelector('#notice');
+  const hint = document.querySelector('[data-testid="hint"]');
+  function updateNotice() { hint.hidden = !notice.checked; }
+  document.querySelector('[data-testid="settings"]').addEventListener('click', () => modal.showModal());
+  notice.addEventListener('change', updateNotice);
+</script>
+</body>
+</html>

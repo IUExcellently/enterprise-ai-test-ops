@@ -43,6 +43,44 @@ export async function runEfficientWeb(page, input, pinnedDigest, signal, verifyB
     const ctx = page.context(), frame = page.mainFrame();
     let drift = false;
     const invalidate = () => { drift = true; };
+    // 只在本轮监听声明过的路径，不保留正文、头或查询串。桥提供的状态不能替代真实请求。
+    const paths = new Set(plan.steps.flatMap(s => s.op === 'expect-response' ? [s.path] : []));
+    let activePath;
+    const requests = new Map();
+    const statuses = new Map();
+    const onRequest = (request) => {
+        try {
+            const url = new URL(request.url());
+            if (!paths.has(url.pathname))
+                return;
+            const origin = new URL(page.url()).origin;
+            if (activePath !== url.pathname || origin === 'null' || url.href !== origin + url.pathname || requests.has(url.pathname) ||
+                request.frame() !== frame || request.redirectedFrom() || request.method() !== 'GET' || request.postData() !== null ||
+                !['fetch', 'xhr'].includes(request.resourceType()))
+                return invalidate();
+            requests.set(url.pathname, request);
+        }
+        catch {
+            invalidate();
+        }
+    };
+    const onResponse = (response) => {
+        try {
+            const path = new URL(response.url()).pathname;
+            if (!paths.has(path))
+                return;
+            if (activePath !== path || requests.get(path) !== response.request() || statuses.has(path) || response.fromServiceWorker())
+                return invalidate();
+            statuses.set(path, response.status());
+        }
+        catch {
+            invalidate();
+        }
+    };
+    if (paths.size) {
+        page.on('request', onRequest);
+        page.on('response', onResponse);
+    }
     ctx.on('page', invalidate);
     page.on('frameattached', invalidate);
     page.on('download', invalidate);
@@ -67,8 +105,15 @@ export async function runEfficientWeb(page, input, pinnedDigest, signal, verifyB
                 await bounded(bridge.navigate(step.path, budget), budget);
             }
             else if (step.op === 'expect-response') {
+                // 先等页面自己的实际响应，再调用只读核对桥；桥不能触发或补足缺失请求。
+                while (!statuses.has(step.path)) {
+                    guard();
+                    await pause(10, undefined, { signal: budget });
+                }
+                activePath = undefined;
+                guard();
                 const status = await bounded(bridge.responseStatus(step.path, budget), budget);
-                if (!Number.isInteger(status) || status < 100 || status > 599)
+                if (!Number.isInteger(status) || status < 100 || status > 599 || statuses.get(step.path) !== status)
                     throw Error('invalid-observation');
                 matched = status === step.expected;
             }
@@ -79,14 +124,29 @@ export async function runEfficientWeb(page, input, pinnedDigest, signal, verifyB
                 if (await control.count() !== 1)
                     throw Error('ambiguous-control');
                 switch (step.op) {
-                    case 'click':
-                        await control.click({ timeout: guard() });
+                    case 'click': {
+                        const timeout = guard();
+                        const next = plan.steps[completed + 1];
+                        // 只在已核验控件的点击窗口接收紧邻断言声明的路径；此前或此后的同路径请求均为歧义。
+                        if (next?.op === 'expect-response')
+                            activePath = next.path;
+                        await control.click({ timeout });
                         break;
+                    }
                     case 'hover':
                         await control.hover({ timeout: guard() });
                         break;
                     case 'blur':
                         await control.blur({ timeout: guard() });
+                        break;
+                    case 'check':
+                        await control.check({ timeout: guard() });
+                        break;
+                    case 'uncheck':
+                        await control.uncheck({ timeout: guard() });
+                        break;
+                    case 'press':
+                        await control.press(step.key, { timeout: guard() });
                         break;
                     case 'fill':
                         await control.fill(step.value, { timeout: guard() });
@@ -99,7 +159,8 @@ export async function runEfficientWeb(page, input, pinnedDigest, signal, verifyB
                         for (;;) {
                             const timeout = guard();
                             const actual = step.op === 'expect-visible' ? await control.isVisible() :
-                                step.op === 'expect-text' ? await control.innerText({ timeout }) : await control.inputValue({ timeout });
+                                step.op === 'expect-checked' ? await control.isChecked({ timeout }) :
+                                    step.op === 'expect-text' ? await control.innerText({ timeout }) : await control.inputValue({ timeout });
                             if (await control.count() !== 1)
                                 throw Error('ambiguous-observation');
                             matched = actual === step.expected;
@@ -124,6 +185,10 @@ export async function runEfficientWeb(page, input, pinnedDigest, signal, verifyB
         return result('Unknown');
     }
     finally {
+        if (paths.size) {
+            page.off('request', onRequest);
+            page.off('response', onResponse);
+        }
         ctx.off('page', invalidate);
         page.off('frameattached', invalidate);
         page.off('download', invalidate);

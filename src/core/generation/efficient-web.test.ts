@@ -9,7 +9,7 @@ const assertion={op:'expect-value',target,expected:'张三',...citation};
 const input={version:1,caseId:'visit',steps:[
   {op:'navigate',path:'/visits'},{op:'hover',target},{op:'click',target},
   {op:'fill',target,value:'张三'},{op:'blur',target},{op:'select',target:{by:'testid',name:'lang'},value:'zh'},
-  {op:'expect-response',path:'/api/visits',expected:200,...citation},
+  {op:'click',target},{op:'expect-response',path:'/api/visits',expected:200,...citation},
   {op:'expect-visible',target,expected:true,...citation},assertion,
 ]};
 it('预期与动作绑定且无执行权限；跨材料字节不继承',()=>{
@@ -28,7 +28,20 @@ it('拒绝超范围及歧义输入',()=>{
     {...input,sourceFiles:[{path:'src/index.ts',digest:citation.digest}]},
     ...[{op:'navigate',path:'//example.invalid'},{op:'navigate',path:'/../api'},{op:'click',target:{by:'css',name:'body'}},
       {...assertion,source:'source'},{...assertion,action:'extra'},{...assertion,digest:'sha256:'+'0'.repeat(64)},
+      {op:'expect-response',path:'/api',expected:200,...citation},
       {op:'expect-response',path:'/api',expected:400,...citation}].map(row=>({...input,steps:[row,assertion]}))]){
     expect(()=>compileEfficientWeb(bad)).toThrow('invalid-efficient-web-plan');
+  }
+});
+
+it('限定 Escape 及勾选断言，不允许提交快捷键、额外字段或隐式预期',()=>{
+  const checked={op:'expect-checked',target,expected:false,...citation};
+  const press={op:'press',target,key:'Escape'};
+  const plan={...input,steps:[{op:'check',target},{op:'uncheck',target},press,checked]};
+  expect(compileEfficientWeb(plan).plan).toEqual(plan);
+  for(const row of [{...press,key:'Enter'},{...press,key:'Alt+Escape'},{...press,repeat:1},
+    {op:'check',target,force:true},{...checked,expected:'false'},{...checked,source:'code'},
+    {op:'expect-checked',target,expected:true}]){
+    expect(()=>compileEfficientWeb({...plan,steps:[row,checked]})).toThrow('invalid-efficient-web-plan');
   }
 });

@@ -25,6 +25,11 @@ export function analyzeSources(files) {
     const ts = typescript;
     return { files: files.map(file => indexFile(ts, file)) };
 }
+// 索引只留稳定键摘要，不保留属性原文；表达式、展开与重复键不建立关联。
+export function stableDigest(key) {
+    return typeof key === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(key)
+        ? createHash('sha256').update(key).digest('hex') : undefined;
+}
 function indexFile(ts, { path, content }) {
     const facts = [];
     const dependencies = new Set();
@@ -96,6 +101,13 @@ function indexFile(ts, { path, content }) {
                 const component = node.tagName.getText(tree);
                 if (/^[A-Z]/.test(component) && symbol.test(component))
                     emit('component', component, owner, at);
+                const ids = node.attributes.properties.filter(ts.isJsxAttribute)
+                    .filter(a => a.name.getText(tree) === 'data-testid');
+                const id = ids[0]?.initializer;
+                const stable = ids.length === 1 && id && ts.isStringLiteral(id) && !node.attributes.properties.some(ts.isJsxSpreadAttribute)
+                    ? stableDigest(id.text) : undefined;
+                if (stable)
+                    emit('stable-control', stable, component, at);
                 for (const attr of node.attributes.properties) {
                     if (!ts.isJsxAttribute(attr)) {
                         unresolved.add('jsx-spread');
@@ -109,9 +121,15 @@ function indexFile(ts, { path, content }) {
                         continue;
                     const event = key.slice(2).toLowerCase();
                     const handler = attr.initializer && ts.isJsxExpression(attr.initializer) ? attr.initializer.expression : undefined;
-                    const ref = handler && (ts.isIdentifier(handler) || ts.isPropertyAccessExpression(handler)) ? handler.getText(tree) : '';
-                    if (events.has(event) && symbol.test(ref))
+                    // 仅展开无参、单一直接调用的箭头；不保存实参，不猜测条件分支或参数遮蔽。
+                    const target = handler && ts.isArrowFunction(handler) && handler.parameters.length === 0 &&
+                        ts.isCallExpression(handler.body) && !handler.body.questionDotToken ? handler.body.expression : handler;
+                    const ref = target && (ts.isIdentifier(target) || ts.isPropertyAccessExpression(target)) ? target.getText(tree) : '';
+                    if (events.has(event) && symbol.test(ref)) {
                         emit('event', event, ref, at);
+                        if (stable)
+                            emit('stable-handler', stable + ':' + event, ref, at);
+                    }
                     else
                         unresolved.add('dynamic-event');
                 }
@@ -202,16 +220,30 @@ function indexFile(ts, { path, content }) {
             // 顺序消费完整属性，不能在另一个属性的字符串值中识别指令。
             const attributes = /\s+([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gy;
             const raw = tag[2];
+            let stable;
+            let blocked = false;
+            const handlers = [];
             let cursor = 0;
             while (cursor < raw.length) {
                 const attr = attributes.exec(raw);
                 if (!attr) {
-                    if (!/^\s*\/?\s*$/.test(raw.slice(cursor)))
+                    if (!/^\s*\/?\s*$/.test(raw.slice(cursor))) {
+                        blocked = true;
                         unresolved.add('unknown-template-attribute');
+                    }
                     break;
                 }
                 cursor = attributes.lastIndex;
                 const key = attr[1];
+                if (key === 'data-testid') {
+                    if (stable)
+                        blocked = true;
+                    stable = stableDigest(attr[2] ?? attr[3] ?? attr[4]);
+                    if (!stable)
+                        blocked = true;
+                }
+                if (/^(?:v-bind$|v-on$|(?:v-bind:|:)(?:data-testid|dataTestid|\[))/.test(key))
+                    blocked = true;
                 const rule = /^(?:v-bind:|:)?(required|min|max|minlength|maxlength|pattern|rules)$/.exec(key);
                 if (rule)
                     emit('rule', rule[1], name, offset);
@@ -234,10 +266,17 @@ function indexFile(ts, { path, content }) {
                 const expr = statement.expression;
                 const ref = ts.isCallExpression(expr) ? expr.expression : expr;
                 const handler = ref.getText(tree);
-                if (symbol.test(handler))
+                if (symbol.test(handler)) {
                     emit('event', event[1], handler, offset);
+                    handlers.push([event[1], handler]);
+                }
                 else
                     unresolved.add('dynamic-event');
+            }
+            if (stable && !blocked) {
+                emit('stable-control', stable, name, offset);
+                for (const [event, handler] of handlers)
+                    emit('stable-handler', stable + ':' + event, handler, offset);
             }
         }
     }

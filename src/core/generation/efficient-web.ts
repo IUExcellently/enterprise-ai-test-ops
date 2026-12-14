@@ -5,10 +5,11 @@ export type EfficientWebTarget = {by:'label'|'testid'|'text';name:string};
 export type EfficientWebCitation = {source:'PRD'|'UED';ref:string;digest:string};
 export type EfficientWebStep =
   | {op:'navigate';path:string}
-  | {op:'click'|'hover'|'blur';target:EfficientWebTarget}
+  | {op:'click'|'hover'|'blur'|'check'|'uncheck';target:EfficientWebTarget}
+  | {op:'press';target:EfficientWebTarget;key:'Escape'}
   | {op:'fill'|'select';target:EfficientWebTarget;value:string}
   | (EfficientWebCitation & {op:'expect-text'|'expect-value';target:EfficientWebTarget;expected:string})
-  | (EfficientWebCitation & {op:'expect-visible';target:EfficientWebTarget;expected:boolean})
+  | (EfficientWebCitation & {op:'expect-visible'|'expect-checked';target:EfficientWebTarget;expected:boolean})
   | (EfficientWebCitation & {op:'expect-response';path:string;expected:number});
 export interface EfficientWebPlan {
   version:1;
@@ -44,7 +45,8 @@ function route(x:unknown):string{
 
 function step(x:unknown):EfficientWebStep{
   if(exact(x,'op path')&&x.op==='navigate')return {op:x.op,path:route(x.path)};
-  if(exact(x,'op target')&&(x.op==='click'||x.op==='hover'||x.op==='blur'))return {op:x.op,target:target(x.target)};
+  if(exact(x,'op target')&&(x.op==='click'||x.op==='hover'||x.op==='blur'||x.op==='check'||x.op==='uncheck'))return {op:x.op,target:target(x.target)};
+  if(exact(x,'op target key')&&x.op==='press'&&x.key==='Escape')return {op:x.op,target:target(x.target),key:x.key};
   if(exact(x,'op target value')&&(x.op==='fill'||x.op==='select')&&text(x.value)){
     if(x.op==='select'&&!x.value)return deny();
     return {op:x.op,target:target(x.target),value:x.value};
@@ -59,7 +61,7 @@ function step(x:unknown):EfficientWebStep{
     return {...citation,op:x.op,path:route(x.path),expected:x.expected};
   }
   const subject=target(x.target);
-  if(x.op==='expect-visible'&&typeof x.expected==='boolean')return {...citation,op:x.op,target:subject,expected:x.expected};
+  if((x.op==='expect-visible'||x.op==='expect-checked')&&typeof x.expected==='boolean')return {...citation,op:x.op,target:subject,expected:x.expected};
   if((x.op==='expect-text'||x.op==='expect-value')&&text(x.expected))return {...citation,op:x.op,target:subject,expected:x.expected};
   return deny();
 }
@@ -87,7 +89,7 @@ export function compileEfficientWeb(input:unknown){
   const assertions=plan.steps.flatMap((s,i)=>{
     if(!('source' in s))return [];
     if(s.op==='expect-response'){
-      if(responses.has(s.path))return deny();
+      if(plan.steps[i-1]?.op!=='click'||responses.has(s.path))return deny();
       responses.add(s.path);
     }
     const key=s.source+':'+s.ref;

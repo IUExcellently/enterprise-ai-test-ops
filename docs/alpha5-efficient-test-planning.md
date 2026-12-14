@@ -42,3 +42,19 @@ Web 工程计划支持登记导航、Click、Fill、Hover、Blur、Select 及文
 `handoff-web` 只把无损的导航、label 填写与值断言交给既有 Web 预审。不支持步骤整份阻断，不签发许可。运行时 v2 只增加委托、CSS Hover 和动态出现提示。固定离线探针不读取真实站点、源码、正文或 Source Map。
 
 独立预约工程试点位于 `examples/independent-efficiency-pilot/`。Chrome 保持禁网，三轮仅由本机 Node 单次 GET 合成 API，再把应答中介给 Chrome。没有真实业务写入，没有正式 RunStore、证据或门禁放行。
+
+## 第三轮：完整送审、控件关联和资产复用
+
+```sh
+testops efficient-test review-web-v2 ./plan.json --scope ./review-scope.json --prd ./requirements.md --ued ./ued.md
+testops efficient-test reuse-web ./bindings.json --prior ./asset-snapshot.json
+testops efficient-test correlate ./source-runtime.json
+```
+
+逐步范围样例见独立预约项目的 `astra-scope-v2.json`。26 个动作、定位、被动 GET 引用、独立文档，以及目标 Chromium、视口和无采证策略一并核对。V2 只接受合成只读送审，范围声明应独立提供，不是权限证明。旧 `handoff-web` 对复杂动作仍阻断；V2 整包保留。实际业务写入、真实身份和正式 Run/门禁尚未开放。复选框可勾选/取消；键盘只接受 Escape。被动响应必须来自本轮浏览器主框架的唯一同源 GET，且与受信宿主记录一致。
+
+`correlate` 读取 `{files,runtime,keys}`：files 来自同版源码快照，runtime 为现有最小投影，keys 是本轮宿主明示的节点与 testid。仅按稳定键做候选连接；重复、未知、标签不一致或事件委托不能被当成已证明的动作或业务方法。Vue 不是完整 SFC 编译，源码键仅保存摘要；不获取源码映射、页面正文、凭证或任意 CSS/JS。
+
+`reuse-web` 接收项目、源码图、运行时、适配器、策略的 sha256 绑定、浏览器版本、视口及计划。生成摘要型快照供局部对照，保留新增/删除/改动；任一全局绑定变化时保守失效。调用者自报摘要不等于经验证身份，不储存材料正文，不跳过回归或复用批准。
+
+`examples/independent-modal-pilot/` 是第二个固定合成应用。真实 Chrome 只用于工程交互及 Computed Style/几何比较，不写截图和正式 Evidence。独立 UED 的尺寸/视口不匹配时不可判定；真实业务域名、宿主模型主动选择及逐步 AI 基准仍未验收。

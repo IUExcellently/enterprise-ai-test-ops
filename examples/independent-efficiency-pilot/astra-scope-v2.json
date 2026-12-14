@@ -1,0 +1,242 @@
+{
+  "version": 2,
+  "profile": "synthetic-readonly",
+  "target": "http://127.0.0.1:8192/",
+  "browser": "chromium",
+  "viewport": "1280x720",
+  "evidence": "none",
+  "steps": [
+    {
+      "step": 1,
+      "op": "navigate",
+      "path": "/booking",
+      "effect": "local-navigation"
+    },
+    {
+      "step": 2,
+      "op": "expect-visible",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 3,
+      "op": "expect-visible",
+      "target": {
+        "by": "testid",
+        "name": "help-tip"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 4,
+      "op": "hover",
+      "target": {
+        "by": "testid",
+        "name": "help-control"
+      },
+      "effect": "local-ui"
+    },
+    {
+      "step": 5,
+      "op": "expect-visible",
+      "target": {
+        "by": "testid",
+        "name": "help-tip"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 6,
+      "op": "hover",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "effect": "local-ui"
+    },
+    {
+      "step": 7,
+      "op": "expect-visible",
+      "target": {
+        "by": "testid",
+        "name": "help-tip"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 8,
+      "op": "fill",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "effect": "local-ui",
+      "valueDigest": "sha256:c382bc07a651bafdaaa16017e589e6d80b0819bc2d598078a046475403f7a84a"
+    },
+    {
+      "step": 9,
+      "op": "expect-value",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 10,
+      "op": "blur",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "effect": "local-ui"
+    },
+    {
+      "step": 11,
+      "op": "expect-text",
+      "target": {
+        "by": "testid",
+        "name": "applicant-state"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 12,
+      "op": "select",
+      "target": {
+        "by": "label",
+        "name": "访问方式"
+      },
+      "effect": "local-ui",
+      "valueDigest": "sha256:edadda6b37008e3b76b7fce8e7e7b7d8b6b2290862d0cbdc891daac2a8a5bb78"
+    },
+    {
+      "step": 13,
+      "op": "expect-visible",
+      "target": {
+        "by": "testid",
+        "name": "seat-note"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 14,
+      "op": "expect-text",
+      "target": {
+        "by": "testid",
+        "name": "seat-note"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 15,
+      "op": "click",
+      "target": {
+        "by": "text",
+        "name": "打开预览"
+      },
+      "effect": "local-ui"
+    },
+    {
+      "step": 16,
+      "op": "expect-visible",
+      "target": {
+        "by": "testid",
+        "name": "preview-title"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 17,
+      "op": "expect-visible",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 18,
+      "op": "expect-visible",
+      "target": {
+        "by": "label",
+        "name": "访问方式"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 19,
+      "op": "expect-text",
+      "target": {
+        "by": "testid",
+        "name": "preview-title"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 20,
+      "op": "click",
+      "target": {
+        "by": "text",
+        "name": "核对名额"
+      },
+      "effect": "read-get",
+      "path": "/api/capacity"
+    },
+    {
+      "step": 21,
+      "op": "expect-response",
+      "path": "/api/capacity",
+      "afterStep": 20,
+      "effect": "observe"
+    },
+    {
+      "step": 22,
+      "op": "expect-text",
+      "target": {
+        "by": "testid",
+        "name": "capacity-state"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 23,
+      "op": "click",
+      "target": {
+        "by": "text",
+        "name": "关闭预览"
+      },
+      "effect": "local-ui"
+    },
+    {
+      "step": 24,
+      "op": "expect-visible",
+      "target": {
+        "by": "testid",
+        "name": "preview-title"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 25,
+      "op": "expect-visible",
+      "target": {
+        "by": "label",
+        "name": "申请人"
+      },
+      "effect": "observe"
+    },
+    {
+      "step": 26,
+      "op": "expect-visible",
+      "target": {
+        "by": "label",
+        "name": "访问方式"
+      },
+      "effect": "observe"
+    }
+  ]
+}

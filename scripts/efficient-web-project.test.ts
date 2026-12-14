@@ -7,7 +7,7 @@ import {chromium} from 'playwright-core';
 import {expect,it} from 'vitest';
 import {runEfficientWeb,type EfficientWebBridge} from '../src/adapters/browser-worker/efficient-web.js';
 import {dispatchArgs,dispatchWrapper} from '../src/adapters/playwright/reviewed-dispatch-executor.js';
-import {type compileEfficientWeb,verifyEfficientWebSources} from '../src/core/generation/efficient-web.js';
+import {compileEfficientWeb,verifyEfficientWebSources} from '../src/core/generation/efficient-web.js';
 import {runCli} from '../src/interfaces/cli/main.js';
 
 const pilot = new URL('../examples/independent-efficiency-pilot/',import.meta.url);
@@ -98,6 +98,21 @@ it.runIf(process.env.TESTOPS_EFFICIENT_WEB_PROJECT==='1'&&process.platform==='da
       await writeFile(scope,JSON.stringify({scopeVersion:1,routes:[{method:'GET',path:'/booking',redirect:null}]}));
       expect(await cli('handoff-web',planFile,'--scope',scope,'--target','http://127.0.0.1:8192/booking','--viewport','1280x720'))
         .toMatchObject({outcome:'blocked',executionAuthorized:false,apiAuthorized:false,uiAuthorized:false,securityAuthorized:false});
+      const fixedReview=await cli('review-web-v2',planFile,'--scope',decodeURIComponent(new URL('astra-scope-v2.json',pilot).pathname),
+        '--prd',prdFile,'--ued',uedFile);
+      expect(fixedReview).toMatchObject({outcome:'review-only',planDigest:planned.planDigest,
+        scriptDigest:planned.scriptDigest,executionAuthorized:false,formalReady:false});
+      expect((fixedReview as {steps:unknown[]}).steps).toHaveLength(26);
+      // 缓存所接收的摘要只是调用方的声明；正式使用仍需独立可信的绑定。
+      const graphDigest=digest(Buffer.from(JSON.stringify(indexed.graph)));
+      const bindings=join(path,'bindings.json'),priorAssets=join(path,'asset-snapshot.json');
+      await writeFile(bindings,JSON.stringify({version:1,projectDigest:digest(Buffer.from(project)),
+        graphDigest,runtimeDigest:digest(Buffer.from('booking-engineering-observation-contract')),
+        adapterDigest:digest(Buffer.from('engineering-web-v3')),policyDigest:digest(Buffer.from('deny-native-network-v1')),
+        browser:'chromium',browserVersion:'158.0.8127.37',viewport:{width:1280,height:720,dpr:1},plans:[planned.plan]}));
+      await writeFile(priorAssets,JSON.stringify(await cli('reuse-web',bindings)));
+      expect(await cli('reuse-web',bindings,'--prior',priorAssets)).toMatchObject({executionAuthorized:false,maySkipRegression:false,
+        impact:{reuseCandidates:['tc-astra-booking-preview']}});
       expect(planned.assertions).toHaveLength(17);
       expect([...new Set(planned.assertions.map(a=>a.ref))].sort())
         .toEqual(['AC-01','AC-02','AC-03','UI-01','UI-02']);
@@ -199,3 +214,54 @@ it.runIf(process.env.TESTOPS_EFFICIENT_WEB_PROJECT==='1'&&process.platform==='da
       }finally{await browser.close();}
     }finally{await rm(path,{recursive:true,force:true});}
   },55000);
+
+it.runIf(process.env.TESTOPS_EFFICIENT_WEB_PROJECT==='1'&&process.platform==='darwin')(
+  '提前产生的同路径响应不能冒充之后的点击响应',async()=>{
+    const dir=await mkdtemp('/private/tmp/testops-stale-response-');
+    const host='https://testops-early-read.invalid';
+    const wrapper=join(dir,'chrome');
+    try{
+      await writeFile(wrapper,dispatchWrapper,{mode:0o700,flag:'wx'});
+      const browser=await chromium.launch({executablePath:wrapper,args:[...dispatchArgs],
+        env:{HOME:dir,TMPDIR:dir,PATH:'/usr/bin:/bin'},timeout:8000});
+      try{
+        const ctx=await browser.newContext({offline:true,serviceWorkers:'block'});
+        const page=await ctx.newPage(),frame=page.mainFrame();
+        let hits=0,unexpected=0,passiveCallbacks=0;
+        await ctx.route('**/*',async route=>{
+          const r=route.request();
+          if(r.frame()!==frame||r.method()!=='GET'||r.redirectedFrom()||r.postData()!==null){
+            unexpected++;await route.abort();return;
+          }
+          const headers={'content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'"};
+          if(r.url()===host+'/'&&r.resourceType()==='document')
+            await route.fulfill({status:200,contentType:'text/html; charset=utf-8',headers,body:'<!doctype html><meta charset="utf-8"><button id="prefetch">首页加载</button><button data-testid="read">读取</button><script src="/fixed.js"></script>'});
+          else if(r.url()===host+'/fixed.js'&&r.resourceType()==='script')
+            await route.fulfill({status:200,contentType:'text/javascript',headers,
+              body:"document.querySelector('#prefetch').onclick=()=>{ void fetch('/api/capacity'); }"});
+          else if(r.url()===host+'/api/capacity'&&r.resourceType()==='fetch'&&++hits===1)
+            await route.fulfill({status:200,contentType:'application/json',headers,body:'{"available":4}'});
+          else{unexpected++;await route.abort();}
+        });
+        await page.goto(host+'/',{timeout:3000});
+        const target={by:'testid',name:'read'};
+        const input={version:1,caseId:'tc-stale-response',steps:[
+          {op:'navigate',path:'/booking'},
+          {op:'click',target},
+          {op:'expect-response',path:'/api/capacity',expected:200,source:'PRD',ref:'AC-03',digest:'sha256:'+'a'.repeat(64)},
+        ]};
+        const {planDigest}=compileEfficientWeb(input);
+        const outcome=await runEfficientWeb(page,input,planDigest,AbortSignal.timeout(9000),()=>{
+          if(unexpected||page.url()!==host+'/')throw Error('固定夹具边界错误');
+        },{
+          async navigate(){
+            await Promise.all([page.waitForResponse(host+'/api/capacity',{timeout:1600}),
+              page.getByRole('button',{name:'首页加载',exact:true}).click({timeout:1500})]);
+          },
+          responseStatus(){passiveCallbacks++;return Promise.resolve(200);},
+        });
+        expect(outcome).toMatchObject({status:'Unknown',completed:0,observed:[],evidenceCount:0});
+        expect({hits,unexpected,passiveCallbacks}).toEqual({hits:1,unexpected:0,passiveCallbacks:0});
+      }finally{await browser.close();}
+    }finally{await rm(dir,{recursive:true,force:true});}
+  },15000);
