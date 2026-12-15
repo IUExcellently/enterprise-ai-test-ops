@@ -45,6 +45,9 @@
   },
   "files": [
     "bin/",
+    "scripts/chrome-devtools-session.py",
+    "scripts/chrome_devices.py",
+    "scripts/chrome_devtools_batch.py",
     "!bin/**/*.test.*",
     "dist/",
     "!dist/**/*.test.*",

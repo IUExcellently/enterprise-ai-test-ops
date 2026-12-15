@@ -17,3 +17,16 @@ export function prepareApiDataset(sourceBytes:Uint8Array,sheet:Sheet,format:'csv
   return {kind:'synthetic-api-dataset',format,sourceDigest:'sha256:'+createHash('sha256').update(sourceBytes).digest('hex'),
     sheet:sheet.name,rows,executionAuthorized:false};
 }
+
+/** 同一工作表生成一个待审 JSON 数据集，不分片绕过已有限额，不承载业务预期或执行许可。 */
+export function projectReadDataset(dataset:ReturnType<typeof prepareApiDataset>){
+  const {sourceDigest,sheet,format,rows}=dataset;
+  if(rows.length>32)return {status:'too-many-rows' as const,limit:32,executionAuthorized:false as const};
+  const identity=createHash('sha256').update(JSON.stringify([sourceDigest,format,sheet])).digest('hex');
+  const document={version:1 as const,id:'table-'+identity.slice(0,32),
+    rows:rows.map(({id,quantity})=>({key:id,value:quantity}))};
+  const json=JSON.stringify(document)+'\n';
+  return {status:'for-review' as const,executionAuthorized:false as const,json,
+    datasetDigest:'sha256:'+createHash('sha256').update(json).digest('hex'),
+    rowMap:rows.map(({sourceRow,id},index)=>({sourceRow,key:id,sourcePointer:'/rows/'+index}))};
+}

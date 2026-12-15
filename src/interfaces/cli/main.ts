@@ -36,6 +36,7 @@ const HELP_TEXT = (ctx: CliContext): string =>
     '  testops <命令> [参数]',
     '',
     '命令：',
+    '  browser <操作>   本机专用 Chrome 会话与设备模拟（开发测试）',
     '  setup --project <dir> --tool <tool> [--apply]   预演或执行项目接入',
     '  skills install|status|uninstall --tool <tool> --project <dir>   项目级 Skill 接入',
     '  lifecycle <操作> --prefix <dir> [--apply]   专用前缀安装管理',
@@ -86,6 +87,7 @@ const HELP_TEXT = (ctx: CliContext): string =>
  */
 export function runCli(argv: readonly string[], ctx: CliContext, io: CliIo, signal?: AbortSignal): ExitCode | Promise<ExitCode> {
   // 子命令自己解析参数；这里只做分发，不引入 CLI 框架（完整的命令体系由后续 Change 建设）
+  if (argv[0] === 'browser') return import('./browser.js').then(m=>m.runBrowser(argv.slice(1),io,signal));
   if (argv[0] === 'lifecycle') return runLifecycle(argv.slice(1), io);
   if (argv[0] === 'exception') return runException(argv.slice(1), io);
   if (argv[0] === 'plan') return runPlan(argv.slice(1), ctx, io);

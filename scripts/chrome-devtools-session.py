@@ -17,10 +17,13 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
+from chrome_devtools_batch import LEGACY_EFFECTS, run_observation_plan
+
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MAX = 2_000_000
 TIMEOUT = 35
+BROKER_PROTOCOL = 2
 READ_ONLY = {'list_pages', 'take_snapshot', 'select_page'}
 SCOPED_ACTIONS = {'new_page', 'navigate_page', 'click', 'fill', 'fill_form', 'hover',
                   'press_key', 'emulate', 'resize_page', 'close_page'}
@@ -35,18 +38,20 @@ FIELDS = {
 }
 
 
-def allowed_url(url, origins):
+def allowed_url(url, origins, debug_port=None):
     if url == 'about:blank':
         return True
     target = urlsplit(url)
     if target.scheme not in ('http', 'https') or not target.hostname or target.username or target.password:
+        return False
+    if debug_port is not None and target.port == debug_port and target.hostname in ('127.0.0.1', 'localhost', '::1'):
         return False
     if target.hostname == '127.0.0.1' and target.port:
         return True
     return target.scheme + '://' + target.netloc in origins
 
 
-def validate_call(call, origins):
+def validate_call(call, origins, debug_port=None):
     tool, args = call.get('tool'), call.get('args', {})
     if tool not in FIELDS or not isinstance(args, dict) or not args.keys() <= FIELDS[tool]:
         raise RuntimeError('禁止未登记的工具或参数')
@@ -54,7 +59,7 @@ def validate_call(call, origins):
             type(args.get('pageId')) is not int or args['pageId'] < 1):
         raise RuntimeError('必须明确指定已核对的页面编号')
     if tool in ('new_page', 'navigate_page') and (not isinstance(args.get('url'), str)
-            or not allowed_url(args['url'], origins) or args.get('type', 'url') != 'url'):
+            or not allowed_url(args['url'], origins, debug_port) or args.get('type', 'url') != 'url'):
         raise RuntimeError('目标 URL 不在显式批准的来源内')
     if tool in SCOPED_ACTIONS and not re.fullmatch(r'[A-Za-z0-9_.:-]{1,64}', call.get('operationId', '')):
         raise RuntimeError('交互步骤需要独立操作编号；编号不等于批准')
@@ -312,7 +317,7 @@ def serve(args, directory, endpoint):
                         key = req.get('cmd')
                         pending = read_state(pending_file)
                         if key == 'status':
-                            result = {'chromePid': chrome['pid'], 'chrome': chrome['version'],
+                            result = {'brokerProtocol': BROKER_PROTOCOL, 'chromePid': chrome['pid'], 'chrome': chrome['version'],
                                       'mcpPid': broker.process.pid, 'mcpVersion': version,
                                       'address': '127.0.0.1', 'port': chrome['port'],
                                       'mcpAlive': broker.process.poll() is None,
@@ -333,14 +338,21 @@ def serve(args, directory, endpoint):
                                         {**pending, 'outcome': req['outcome']})
                             pending_file.unlink()
                             result = {'resolved': req['id']}
+                        elif key in ('device-apply', 'device-observe', 'device-reset'):
+                            import chrome_devices
+                            check_browser()
+                            result = chrome_devices.handle(req, broker, origins, args.port, pending)
                         elif key == 'tools':
                             result = broker.rpc('tools/list', {})
+                        elif key == 'batch' and isinstance(req.get('calls'), dict):
+                            check_browser()
+                            result = run_observation_plan(req['calls'], origins, broker.tool, args.port)
                         elif key == 'batch':
                             calls = req.get('calls')
                             if not isinstance(calls, list) or not 1 <= len(calls) <= 24:
                                 raise RuntimeError('批次必须包含 1 到 24 步')
                             for call in calls:
-                                validate_call(call, origins)
+                                validate_call(call, origins, args.port)
                             actions = [call for call in calls if call['tool'] in SCOPED_ACTIONS]
                             if len(actions) > 1:
                                 raise RuntimeError('每次最多一次可能产生副作用的操作；后续可带只读断言')
@@ -353,7 +365,8 @@ def serve(args, directory, endpoint):
                                 if tool in SCOPED_ACTIONS:
                                     if pending:
                                         raise RuntimeError('有未对账交互；先核对，不重复执行')
-                                    pending = {'id': call['operationId'], 'tool': tool}
+                                    pending = {'id': call['operationId'], 'tool': tool,
+                                               'effect': LEGACY_EFFECTS[tool]}
                                     write_state(pending_file, pending)
                                 observed = broker.tool(tool, call.get('args'))
                                 result.append(observed)
@@ -406,6 +419,8 @@ def discover_entry():
 def start(args, directory, endpoint):
     try:
         data = request(endpoint, {'cmd': 'status'})
+        if data.get('brokerProtocol') != BROKER_PROTOCOL:
+            raise RuntimeError('会话版本不匹配；先核对待处理操作，再 stop / start，保留专用 Chrome')
         if (not data['mcpAlive'] or data['port'] != args.port
                 or (args.allow_origin and set(args.allow_origin) != set(data.get('allowedOrigins', [])))):
             raise RuntimeError('现有会话不是预期状态，先检查 status；不创建第二个')
@@ -426,7 +441,8 @@ def start(args, directory, endpoint):
     for _ in range(120):
         try:
             data = request(endpoint, {'cmd': 'status'})
-            if data['mcpAlive'] and data['port'] == args.port:
+            if (data.get('brokerProtocol') == BROKER_PROTOCOL and data['mcpAlive'] and data['port'] == args.port
+                    and set(args.allow_origin) == set(data.get('allowedOrigins', []))):
                 return {**data, 'reused': False}
             raise RuntimeError('现有会话状态冲突')
         except (FileNotFoundError, ConnectionRefusedError):
@@ -451,10 +467,17 @@ def main():
         sub.add_parser(name)
     b = sub.add_parser('batch')
     b.add_argument('plan', type=Path)
+    b.add_argument('--v2-only', action='store_true')
     a = sub.add_parser('resolve')
     a.add_argument('id')
     a.add_argument('outcome', choices=('confirmed', 'not_applied', 'cancelled'))
+    import chrome_devices
+    chrome_devices.options(sub)
     args = parser.parse_args()
+    if args.command == 'devices':
+        print(json.dumps({'devices': list(chrome_devices.catalog(args.custom).values()),
+                          'defaults': chrome_devices.DEFAULTS}))
+        return
     directory = private_dir(args.state.expanduser().absolute())
     endpoint = socket_path(directory)
     if args.command == 'serve':
@@ -464,10 +487,19 @@ def main():
         print(json.dumps(start(args, directory, endpoint), ensure_ascii=False))
         return
     payload = {'cmd': args.command}
+    if args.command.startswith('device-'):
+        payload['pageId'] = args.page_id
+        if args.command == 'device-apply':
+            device = chrome_devices.catalog(args.custom).get(args.device_id)
+            if not device:
+                raise RuntimeError('未找到该设备')
+            payload['device'] = device
     if args.command == 'batch':
         if args.plan.stat().st_size > MAX:
             raise RuntimeError('批次文件过大')
         payload['calls'] = json.loads(args.plan.read_text())
+        if args.v2_only and not isinstance(payload['calls'], dict):
+            raise RuntimeError('标准 CLI 只接受只读 V2 计划，不接入旧 MCP 工具数组')
     if args.command == 'resolve':
         payload.update(id=args.id, outcome=args.outcome)
     print(json.dumps(request(endpoint, payload), ensure_ascii=False))

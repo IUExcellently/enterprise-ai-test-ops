@@ -28,6 +28,8 @@ import {
 
 /** 仅明确允许公共 Playwright 子路径声明；其它 TypeScript 源码不发布。 */
 const PUBLIC_UI_TYPES = new Set(['types/playwright-ui-occlusion.d.ts', 'types/playwright-ui-layout.d.ts', 'types/ui-fidelity.d.ts', 'types/formal-ui-preflight.d.ts', 'types/reviewed-host.d.ts']);
+/** 专用 Chrome 工程命令的最小 Python 运行闭包。其它 scripts 不发布。 */
+const PUBLIC_BROWSER_SUPPORT = new Set(['scripts/chrome-devtools-session.py', 'scripts/chrome_devices.py', 'scripts/chrome_devtools_batch.py']);
 /** 安装目录中不应出现的内容。 */
 const FORBIDDEN_IN_INSTALL = [/^openspec\//, /^examples\//, /^scripts\//, /^src\//, /^docs\//, /\.test\.[cm]?[jt]s$/, /__fixtures__/, /\.ts$/, /\.map$/];
 /** 随包分发的 Schema 文件。 */
@@ -39,6 +41,8 @@ const REQUIRED_IN_INSTALL = [
   'bin/testops.js',
   'bin/node-version.js',
   'dist/interfaces/cli/main.js',
+  'dist/interfaces/cli/browser.js',
+  ...PUBLIC_BROWSER_SUPPORT,
   'dist/interfaces/cli/efficient-testing.js',
   'dist/adapters/source-driven/index.js',
   'dist/interfaces/cli/task-snapshot.js',
@@ -119,9 +123,19 @@ function smokeCli(prefix, env, cwd, expectedVersion, details) {
   assert(v.status === 0 && v.stdout.trim() === expectedVersion, `testops --version 输出 "${v.stdout.trim()}"（退出码 ${String(v.status)}），预期 "${expectedVersion}"`);
   const h = run(cmd, ['--help'], { cwd, env });
   assert(h.status === 0 && h.stdout.includes('用法'), `testops --help 异常（退出码 ${String(h.status)}）`);
-  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-consumer', 'table-core-preflight', 'table-batch-preflight', 'project-explore', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle']) {
+  for (const name of ['gate', 'report', 'init', 'doctor', 'setup', 'skills', 'trace', 'draft', 'plan', 'api-plan', 'table-core-consumer', 'table-core-preflight', 'table-batch-preflight', 'project-explore', 'review-bundle', 'task-snapshot', 'regression', 'evidence-retention', 'exception', 'lifecycle', 'browser']) {
     const result = run(cmd, [name, '--help'], { cwd, env });
     assert(result.status === 0 && result.stdout.includes(`testops ${name}`), `安装后的 ${name} 命令不可用`);
+  }
+  if (process.platform === 'darwin' && whichIn('python3', env.PATH ?? '')) {
+    const devices = run(cmd, ['browser', 'devices', '--json'], { cwd, env });
+    assert(devices.status === 0, `安装版 browser devices 退出码 ${String(devices.status)}`);
+    /** @type {unknown} */
+    const raw = JSON.parse(devices.stdout);
+    const catalog = /** @type {{defaults?: string[]}} */ (raw);
+    assert(JSON.stringify(catalog.defaults) === '["iphone-6s","iphone-6-plus"]',
+      '安装版浏览器设备默认配置异常');
+    details.push('安装版 browser devices 正常，不启动 Chrome');
   }
   const u = run(cmd, ['no-such-command'], { cwd, env });
   assert(u.status === 2, `未知命令的退出码为 ${String(u.status)}，预期 2`);
@@ -174,7 +188,7 @@ function checkInstalledFiles(prefix, pkgName, details) {
   // node_modules 是 npm 装入的运行时依赖，单独按依赖闭包检查；其余是本产品的发布文件
   const files = [...hashTree(dir).keys()].filter((f) => !f.startsWith('node_modules/'));
   const missing = REQUIRED_IN_INSTALL.filter((f) => !files.includes(f));
-  const forbidden = files.filter((f) => !PUBLIC_UI_TYPES.has(f) && FORBIDDEN_IN_INSTALL.some((re) => re.test(f)));
+  const forbidden = files.filter((f) => !PUBLIC_UI_TYPES.has(f) && !PUBLIC_BROWSER_SUPPORT.has(f) && FORBIDDEN_IN_INSTALL.some((re) => re.test(f)));
   assert(missing.length === 0, `安装目录缺少：${missing.join('、')}`);
   assert(forbidden.length === 0, `安装目录包含不应分发的文件：${forbidden.join('、')}`);
   const installed = installedPackages(join(dir, 'node_modules'));
@@ -297,7 +311,7 @@ function main() {
       const info = /** @type {{ filename: string, files: { path: string }[], integrity: string }[]} */ (rawPack)[0];
       assert(info !== undefined, 'npm pack 没有输出包信息');
       const paths = info.files.map((f) => f.path);
-      const forbidden = paths.filter((p) => !PUBLIC_UI_TYPES.has(p) && FORBIDDEN_IN_INSTALL.some((re) => re.test(p)));
+      const forbidden = paths.filter((p) => !PUBLIC_UI_TYPES.has(p) && !PUBLIC_BROWSER_SUPPORT.has(p) && FORBIDDEN_IN_INSTALL.some((re) => re.test(p)));
       const missing = REQUIRED_IN_INSTALL.filter((f) => !paths.includes(f));
       assert(forbidden.length === 0, `tarball 包含不应发布的文件：${forbidden.join('、')}`);
       assert(missing.length === 0, `tarball 缺少：${missing.join('、')}`);

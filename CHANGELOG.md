@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Alpha.5：本机专用 Chrome 会话进入安装版 CLI 与 Web SIT Skill；增加设备库、实际视口回读和固定只读断言。CSV/XLSX 预审可输出绑定原件的受限独立 API 数据投影。以上工程能力不产生正式 Run/Evidence。
+
 - Alpha.5：增加组件与 HTTP 静态语义、CDP 批次差量、独立需求逐条编译、启用与展开断言，以及自有合成 API 写后读和视觉局部工程对照。
 
 - Alpha.5：增加 Web V2 双签候选、不可自动重放的尝试状态、工作流续接、原生报告步预览与独立只读 API 送审绑定。工程结果不写入正式 RunStore。

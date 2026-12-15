@@ -33,6 +33,12 @@ testops regression-impact <base完整提交> <target完整提交> ./mapping.json
 
 已验证的课程目录无需修改回环执行器内的业务分支，由宿主审核登记字节及相符的原生用例后使用同一消费者。它仍只支持受控本机合成 GET，不意味着通用 HTTPS、实际认证或业务写入。
 
+### macOS 专用 Chrome 工程入口
+
+安装后可运行 `testops browser doctor --json` 和 `testops browser devices --json`。专用测试窗口只使用本机 CDP，支持配置项目隔离、复用同一 Chrome / MCP、程序化设备回读以及本机 V2 只读断言。首次业务登录仍由用户在专用窗口手动完成；不启用正式执行或证据路径。设备默认建议 iPhone 6s 与 iPhone 6 Plus；可复制的用法及范围见[包内 Web SIT Skill](skills/testops-web-sit/SKILL.md)。
+
+`product-review api-dataset` 的待审输出现在可含 `readWorkflowProjection`。只有 `for-review` 才提供最多 32 行的独立只读 JSON；按 `json` 字符串原样保存以便复核摘要，使用 `rowMap` 回查原表物理行。它不携带独立业务断言、方法、目标或执行许可。
+
 ## 第一次安装：把这段话交给你的 AI
 
 > 在我授权的本地项目接入 AI TestOps。先检测 Node ≥22.12、npm、宿主和已有配置。使用我确认来源的候选包和独立渠道给出的 SHA-256；没有可信包或摘要就停下，不猜 npm 包名或下载地址。核对摘要后在项目外的新专用前缀用 npm 安装（禁用安装脚本，不安装全局工具），直接调用前缀里的 testops 确认版本。先预演 setup，把写入清单给我；我同意后再用同一项目、宿主和 profile 执行 --apply。若预演冲突保留原文件，不覆盖。仅在我选择 Web 并许可后，检查项目自己的 Playwright 和对应浏览器，用可信合成页面实际运行；区分 CLI 可用、宿主已发现、浏览器实跑和业务验收，不把未执行当通过。

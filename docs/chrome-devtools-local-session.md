@@ -30,3 +30,32 @@ python3 -B scripts/smoke-chrome-devtools-session.py
 
 ## 边界
 固定 `127.0.0.1:9222`，逐次验实际监听，无外网绑定、无隧道、不关闭 sandbox、不自动点授权、不改系统策略。CDP 不是对同一台 Mac 中其他本地程序的安全边界。不要让不可信本机进程接触已登录的测试 Chrome；只用专用测试账户。业务审批、连接宿主的必要安全机制及测试范围授权照旧。此能力不接入正式工作器、RunStore、Evidence 或门禁，不替代独立隔离验收，不表示端到端业务验收。
+
+## 标准 CLI 与设备库（下一轮）
+
+macOS 安装版的 `testops browser doctor` 检查本机 Chrome、Python 和锁定 MCP；只检查，不安装。如果缺 MCP，先按工具输出的锁定版本指令获得批准，再安装。默认复用原专用数据目录；新项目用小写 ASCII 项目标识和不同的本机端口，例如：
+
+```sh
+testops browser doctor --json
+testops browser start --project demo --port 9226 --allow-origin https://test.example.invalid --json
+testops browser status --project demo --json
+testops browser devices --json
+testops browser device-apply 2 iphone-6s --project demo --json
+testops browser device-observe 2 --project demo --json
+testops browser device-reset 2 --project demo --json
+testops browser shutdown --project demo --json
+```
+
+例中域名是占位符，页面编号须按已授权专用浏览器的真实标签选择；不复用其他项目的编号或登录授权。对由上一版脚本启动的旧服务，先按原命令 `stop` 仅结束 MCP，再用新版 `start` 接回原 Chrome；不在旁边启动第二个会话。正式项目仍需用户在专用窗口完成首次登录；状态输出只证明进程连接，不证明 SSO 或角色权限。跨设备比较前还需对齐实际页面与基准的语言、数据、状态、页面缩放和交互焦点。
+
+默认建议 iPhone 6s（375×667、DPR 2）与 iPhone 6 Plus（414×736、DPR 3）；另有 SE、现代 iPhone、Pixel、iPad、桌面预设。厂商名称表示测试预设，不宣称复刻特定系统版本、字体、内核或硬件。通过 `devices --custom PATH` 查看受限 JSON 自定义库；对目标标签设置后回读 CSS 尺寸、DPR、UA、触摸、Visual Viewport、媒体查询及屏幕方向。硬性指标不一致时不报告设备匹配。此处是程序化模拟，不等于打开可视化 Device Toolbar，更不等于在真机或飞书 WebView 上跑。
+
+### 确定性只读批次
+
+安装版 CLI 的 `browser batch` 只接受 V2 对象（不是旧脚本的工具数组）。页编号、规范来源和精确路径必须匹配；此版本拒绝带查询或片段的页面，目标不唯一、导航改变或指标不可确定则阻塞，不能报通过。源代码和 UED 用于生成计划，独立预期仍来自验收材料。几何选择器只能是简单 ID 或 data-testid；内部固定只读探针只判断目标唯一性和少数标量，不允许调用方传任意 JavaScript。回传的是状态和计划摘要，不包含原始页面或 CSS 数据。示例：
+
+```json
+{"version":2,"page":{"id":2,"origin":"http://127.0.0.1:8080","path":"/fixture"},"steps":[{"id":"heading","op":"assert-accessible-name","selector":"#title","equals":"预约确认"},{"id":"width","op":"assert-css-metric","selector":"#card","metric":"width","equals":343,"tolerance":1}]}
+```
+
+`testops browser batch <plan.json> --project demo --json` 正常执行只需一次命令，不逐条请求模型。此入口不执行写入或 iframe 内部动作；现有正式写入、一次提交、原生采证和质量门禁均沿用独立审核链。DOM 广域采集、网络/源码记录、必要截图的批准入库、未知状态处理与完整视觉像素链不在本步开放。
