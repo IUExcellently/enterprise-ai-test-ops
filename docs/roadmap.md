@@ -24,7 +24,7 @@
 |---|---|---|---|---|
 | add-efficient-test-planning | in-progress | add-project-explorer-workflow, add-declarative-web-execution, add-ai-test-benchmark | v0.2 | 结构提示、独立预期、确定性执行、增量规划及性能对照 |
 | add-controlled-api-workflow | in-progress | add-project-explorer-workflow | v0.2 | 复用 API Plan 与原生资产，分离离线导入、设计和实际执行 |
-| add-portable-browser-worker | in-progress | add-isolated-chrome-exploration | v0.2 | 运行平台与托管者解耦，区分工程替身与通过隔离验收的工作器 |
+| add-portable-browser-worker | in-progress | add-isolated-chrome-exploration | v0.2 | 运行平台与托管者解耦，区分工程替身与通过隔离验收的工作器；本机开发另见[专用 Chrome 调试会话](chrome-devtools-local-session.md) |
 | establish-project-foundation | archived | - | v0.1 | 项目级规范、ADR、路线图、工程基线、最小 CLI、Git 安装冒烟验证 |
 | define-core-test-asset-model | archived | establish-project-foundation | v0.1 | 需求、验收标准、用例、执行记录、证据、缺陷、门禁策略的 Schema 与稳定 ID |
 | add-demo-target-app | archived | establish-project-foundation | v0.1 | 示例企业应用与可开关的预埋缺陷、已知缺陷清单、基准自检 |
